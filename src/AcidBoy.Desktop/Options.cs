@@ -23,6 +23,10 @@ internal sealed class Options
           --scale <n>         Window scale
           --filter <name>     Video filter: none, scanlines, lcd, crt, smooth
           --mute              Mute audio
+          --link-host [port]  Host a network link-cable game (default port 5738)
+          --link-join <addr>  Join a network link-cable game at host[:port]
+          --link-local <rom>  Link a second game side by side in this window
+          --server <url>      AcidBoy Online server to use for this run
           --headless          Run without a window, echoing serial output (for test ROMs)
           --seconds <n>       Headless: maximum emulated seconds (default: 60)
           --screenshot <png>  Headless: save the final frame to an image
@@ -47,6 +51,8 @@ internal sealed class Options
     public string? LinkJoin { get; private set; }
     /// <summary>Link a second game in the same window.</summary>
     public string? LinkLocalRom { get; private set; }
+    /// <summary>AcidBoy Online server for this run (instead of the saved one).</summary>
+    public Uri? Server { get; private set; }
     public HardwareModel? Model { get; private set; }
 
     /// <summary>True when --model/--dmg was given (Model may still be null for "auto").</summary>
@@ -123,6 +129,12 @@ internal sealed class Options
                     break;
                 case "--link-join": options.LinkJoin = Next(args, ref i); break;
                 case "--link-local": options.LinkLocalRom = Next(args, ref i); break;
+                case "--server":
+                {
+                    string url = Next(args, ref i);
+                    options.Server = Settings.ParseServerUrl(url) ?? throw new ArgumentException($"Invalid server address '{url}'.");
+                    break;
+                }
                 case "--seconds": options.Seconds = double.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
                 case "--screenshot": options.ScreenshotPath = Next(args, ref i); break;
                 default:

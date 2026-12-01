@@ -5,6 +5,8 @@ using AcidBoy.Core.Hardware;
 using AcidBoy.Core.Link;
 using AcidBoy.Desktop.Input;
 using AcidBoy.Desktop.Link;
+using AcidBoy.Desktop.Online;
+using AcidBoy.Online;
 using AcidBoy.Desktop.Ui;
 using AcidBoy.Desktop.Video;
 using Raylib_cs;
@@ -58,6 +60,15 @@ internal sealed class DesktopApp
     private bool _focusOnPartner;
     private VideoFilter? _filterOverride;
 
+    // AcidBoy Online: lobby client, and the match the network link belongs to (if it came from the lobby).
+    private OnlineClient _online = null!;
+    private OnlineMenus _onlineMenus = null!;
+    private ChatOverlay _chat = null!;
+    private readonly ToastStack _toasts = new();
+    private MatchReadyDto? _onlineMatch;
+    private IGameResultTracker? _resultTracker;
+    private int _resultSequence;
+
     public DesktopApp(Options options)
     {
         _options = options;
@@ -99,6 +110,7 @@ internal sealed class DesktopApp
         Raylib.SetWindowMinSize(GameBoy.ScreenWidth, GameBoy.ScreenHeight);
         Raylib.SetExitKey(KeyboardKey.Null); // Esc opens the menu instead of quitting
         _effects.Load();
+        UiText.Load();
         _view.Ensure(GameBoy.ScreenWidth, GameBoy.ScreenHeight, CurrentTextureFilter);
         if (_settings.Fullscreen) Raylib.ToggleBorderlessWindowed();
 
@@ -109,6 +121,7 @@ internal sealed class DesktopApp
         _input = InputManager.Create(_settings);
         _input.Message += ShowMessage;
         Console.WriteLine($"Controller input: {_input.Backend.Name}");
+        SetUpOnline();
 
         if (_options.RomPath is null || !LoadRom(_options.RomPath))
             OpenMainMenu();
@@ -122,6 +135,7 @@ internal sealed class DesktopApp
             _input.Update();
             _ui.Poll(_input);
             if (_menu.IsOpen) _menu.Update(_ui);
+            else if (_chat.IsOpen) _chat.Update(_ui);
             else HandleHotkeys();
 
             Emulate();
@@ -131,12 +145,14 @@ internal sealed class DesktopApp
         _session?.SaveIfDirty(force: true);
         _partner?.SaveIfDirty(force: true);
         _net?.Dispose();
+        _online.Dispose();
         _settings.Save();
         _input.Dispose();
         AudioOutput.Shutdown();
         _effects.Dispose();
         _view.Dispose();
         _partnerView.Dispose();
+        UiText.Unload();
         Raylib.CloseWindow();
         return 0;
     }
@@ -145,6 +161,7 @@ internal sealed class DesktopApp
 
     private void Emulate()
     {
+        _online.Poll();
         PollNetworkLink();
         if (_session is not { } session || _paused || _menu.IsOpen)
         {
@@ -204,9 +221,15 @@ internal sealed class DesktopApp
         complete = true;
         if (NetLinked)
         {
-            long ran = _net!.Run(gb, Ppu.DotsPerFrame, waitMs: 8);
-            complete = !_net.Stalled && ran >= Ppu.DotsPerFrame;
-            if (ran > 0) _view.PushFrame(gb, _settings.FrameBlending);
+            // Run may close the link (its Closed handler clears _net), so keep our own reference.
+            var net = _net!;
+            long ran = net.Run(gb, Ppu.DotsPerFrame, waitMs: 8);
+            complete = !net.Stalled && ran >= Ppu.DotsPerFrame;
+            if (ran > 0)
+            {
+                _view.PushFrame(gb, _settings.FrameBlending);
+                TrackGameResults(gb);
+            }
             return ran > 0;
         }
 
@@ -259,6 +282,8 @@ internal sealed class DesktopApp
     /// </summary>
     private void UpdateInput(GameBoy gb)
     {
+        // While typing in the chat the game keeps running with every button released.
+        if (_chat.IsOpen) _waitForInputRelease = true;
         bool anyHeld = false;
         if (_partner is { } partner)
         {
@@ -340,6 +365,7 @@ internal sealed class DesktopApp
 
             _settings.AddRecentRom(path);
             _settings.Save();
+            _online.SetGame(CurrentGame);
 
             var header = session.Cartridge.Header;
             var model = session.GameBoy.Model;
@@ -425,6 +451,12 @@ internal sealed class DesktopApp
         }
         if (ctrl) return; // don't trigger single-key hotkeys while a modifier is held
 
+        if (_toasts.HandleKeys()) return; // Y / N answered a challenge or invite
+        if (ActionPressed(InputAction.Chat))
+        {
+            OpenChat();
+            return;
+        }
         if (ActionPressed(InputAction.Fullscreen)) ToggleFullscreen();
         if (_session is null) return;
 
@@ -505,6 +537,19 @@ internal sealed class DesktopApp
             Label = "Link cable...",
             Hint = "Connect two games: side by side in this window, or over the network",
             Activate = () => _menu.Push(CreateLinkMenu()),
+        });
+        main.Items.Add(new MenuItem
+        {
+            Label = "Online...",
+            Value = () => _online.State switch
+            {
+                OnlineState.Online => _online.IncomingChallenges.Count > 0 ? "Challenge!" : _online.Account?.DisplayName ?? "",
+                OnlineState.SigningIn or OnlineState.Connecting => "Connecting",
+                OnlineState.Offline => "Offline",
+                _ => "",
+            },
+            Hint = "Sign in, meet players in channels or private rooms, and link over the internet",
+            Activate = () => _menu.Push(_onlineMenus.CreateRoot()),
         });
         main.Items.Add(new MenuItem { Label = "Settings", Activate = () => _menu.Push(CreateSettingsMenu()) });
         main.Items.Add(new MenuItem { Label = "Quit", Activate = () => _quit = true });
@@ -772,7 +817,8 @@ internal sealed class DesktopApp
         return link;
     }
 
-    private long LinkMaxLead => _settings.LinkInternetSync ? Ppu.DotsPerFrame * 4 : Ppu.DotsPerFrame / 2;
+    /// <summary>Online matches always cross the internet, so they get the loose setting.</summary>
+    private long LinkMaxLead => _settings.LinkInternetSync || _onlineMatch is not null ? Ppu.DotsPerFrame * 4 : Ppu.DotsPerFrame / 2;
 
     private bool StartLocalLink(string path)
     {
@@ -811,7 +857,7 @@ internal sealed class DesktopApp
         CloseLinks();
         try
         {
-            SetUpNetworkLink(NetworkLink.Host(port, LinkTitle));
+            SetUpNetworkLink(NetworkLink.Host(port, LinkTitle, romHash: _session?.RomSha1));
             ShowMessage($"Waiting for a player on port {port}");
         }
         catch (SocketException ex)
@@ -825,7 +871,7 @@ internal sealed class DesktopApp
         CloseLinks();
         try
         {
-            SetUpNetworkLink(NetworkLink.Join(address, LinkTitle));
+            SetUpNetworkLink(NetworkLink.Join(address, LinkTitle, _session?.RomSha1));
             ShowMessage($"Connecting to {address}...");
         }
         catch (FormatException ex)
@@ -839,14 +885,20 @@ internal sealed class DesktopApp
         _net = link;
         _netAnnounced = false;
         link.MaxLead = LinkMaxLead;
+        LogLink($"starting: {link.Description}");
         link.Closed += closed =>
         {
             if (closed != _net) return;
-            string message = closed.Error ?? (_netAnnounced ? "The other player disconnected" : "Link closed");
+            string partner = PartnerName;
+            string message = closed.Error is { } error ? $"Link cable: {error}"
+                : _netAnnounced ? $"{partner} unplugged the link cable" : "Link closed";
+            LogLink($"closed: {closed.Error ?? (_netAnnounced ? "partner said goodbye" : "closed before linking")}");
             closed.Dispose();
             _net = null;
             _stalledSince = -1;
+            EndOnlineMatch();
             ShowMessage(message);
+            _toasts.Show(message, 8); // stays visible longer than the corner message
         };
         link.Attach(_session?.GameBoy);
     }
@@ -854,13 +906,72 @@ internal sealed class DesktopApp
     /// <summary>Applies network messages; runs every frame, even while paused or in the menu.</summary>
     private void PollNetworkLink()
     {
+        _net?.SetActivity(_session is null ? LinkActivity.NoGame : _menu.IsOpen ? LinkActivity.InMenu
+            : _paused ? LinkActivity.Paused : LinkActivity.Running);
         _net?.Poll();
-        if (_net is { PeerTitle: { } peer } && !_netAnnounced)
+        if (_net is not { } net) return;
+        if (net.PeerTitle is { } peer && !_netAnnounced)
         {
             _netAnnounced = true;
-            ShowMessage($"Linked with {peer}");
+            ShowMessage($"Linked with {PartnerName} ({peer})");
+            LogLink($"linked with {PartnerName} playing {peer}");
+        }
+        if (net.PeerLagging != _loggedLag)
+        {
+            _loggedLag = net.PeerLagging;
+            LogLink(_loggedLag ? "partner stopped answering" : "partner answering again");
         }
     }
+
+    private bool _loggedLag;
+
+    /// <summary>Who is on the other end: the online opponent's name, else their game.</summary>
+    private string PartnerName => _onlineMatch?.Opponent.DisplayName ?? _net?.PeerTitle ?? "The other player";
+
+    /// <summary>Link events go to the console so a dropped link can be diagnosed afterwards.</summary>
+    private static void LogLink(string text) =>
+        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] link: {text}");
+
+    /// <summary>Why the game is waiting, when it waits on the network partner (null if it is not).</summary>
+    private string? LinkWaitText()
+    {
+        if (_net is not { State: LinkState.Connected } net || _menu.IsOpen) return null;
+        string partner = PartnerName;
+        if (net.PeerLagging) return $"{partner} is not responding ({(int)net.Silence.TotalSeconds}s)...";
+        if (_stalledSince < 0 || Raylib.GetTime() - _stalledSince <= 0.5) return null;
+        return net.PeerActivity switch
+        {
+            LinkActivity.InMenu => $"{partner} is in the menu; waiting...",
+            LinkActivity.Paused => $"{partner} paused the game; waiting...",
+            LinkActivity.NoGame => $"{partner} has no game loaded",
+            _ => $"Waiting for {partner}...",
+        };
+    }
+
+    /// <summary>A small, permanent "linked" indicator in the bottom-right corner.</summary>
+    private void DrawLinkIndicator()
+    {
+        if (_net is not { } net || _menu.IsOpen) return;
+        (string text, Color dot) = net.State switch
+        {
+            LinkState.Connected when net.PeerLagging => ($"{PartnerName}: no answer", new Color(240, 90, 80, 255)),
+            LinkState.Connected when net.PeerTitle is not null => ($"Linked: {PartnerName}", new Color(90, 220, 120, 255)),
+            _ => ("Connecting link...", new Color(240, 200, 80, 255)),
+        };
+        int width = UiText.Measure(text, 14) + 30;
+        int x = Raylib.GetRenderWidth() - width - 8, y = Raylib.GetRenderHeight() - 30;
+        Raylib.DrawRectangleRounded(new Rectangle(x, y, width, 22), 0.5f, 6, new Color(0, 0, 0, 150));
+        Raylib.DrawCircle(x + 12, y + 11, 4, dot);
+        UiText.Draw(text, x + 22, y + 4, 14, new Color(230, 230, 235, 220));
+    }
+
+    /// <summary>For the Online menu: the current link, or null when unplugged.</summary>
+    private string? CurrentLinkText() => _net switch
+    {
+        { State: LinkState.Connected, PeerTitle: not null } => $"Linked with {PartnerName}",
+        not null => "Link cable connecting...",
+        _ => null,
+    };
 
     /// <summary>Unplugs the cable: closes the network connection or the second local game.</summary>
     private void CloseLinks()
@@ -871,6 +982,7 @@ internal sealed class DesktopApp
             net.Dispose();
             _stalledSince = -1;
         }
+        EndOnlineMatch();
         if (_partner is { } partner)
         {
             partner.SaveIfDirty(force: true);
@@ -880,6 +992,99 @@ internal sealed class DesktopApp
             _focusOnPartner = false;
             _partnerView.Dispose();
             FitWindow();
+        }
+    }
+
+    // ------------------------------------------------------------------ online
+
+    private GameInfo? CurrentGame =>
+        _session is null ? null : new GameInfo(_session.DisplayName, Convert.ToHexStringLower(_session.RomSha1));
+
+    private void SetUpOnline()
+    {
+        bool overridden = _options.Server is not null;
+        _online = new OnlineClient(_options.Server ?? Settings.ParseServerUrl(_settings.OnlineServerUrl)!);
+        _onlineMenus = new OnlineMenus(_online, _menu, _settings, overridden, ShowMessage, () =>
+        {
+            _menu.CloseAll();
+            OpenChat();
+        }, CurrentLinkText, () =>
+        {
+            CloseLinks();
+            ShowMessage("Link cable unplugged");
+        });
+        _chat = new ChatOverlay(_online, () => KeyName(InputAction.Chat));
+        _online.Message += message => _toasts.Show(message);
+        _online.RefreshTokenChanged += token =>
+        {
+            if (overridden) return; // the saved sign-in belongs to the saved server
+            _settings.OnlineRefreshToken = token is null ? null : SecretProtector.Protect(token);
+            _settings.Save();
+        };
+        // Challenges and invites are answered from a notification (Y / N) without leaving the game;
+        // they are also listed under Online in the menu.
+        _online.ChallengeReceived += challenge =>
+        {
+            string game = challenge.FromGame?.Title is { Length: > 0 } title ? $" ({title})" : "";
+            _toasts.ShowPrompt($"{challenge.From.DisplayName}{game} wants to link with you",
+                () => _online.RespondToChallenge(challenge, accept: true),
+                () => _online.RespondToChallenge(challenge, accept: false),
+                () => _online.IncomingChallenges.Any(c => c.ChallengeId == challenge.ChallengeId),
+                LobbyLimits.ChallengeTimeout.TotalSeconds);
+        };
+        _online.RoomInviteReceived += invite =>
+            _toasts.ShowPrompt($"{invite.From.DisplayName} invites you to {invite.RoomName}",
+                () => _onlineMenus.JoinRoom(invite.InviteCode, null), () => { }, () => true, 30);
+        _online.MatchReady += StartOnlineMatch;
+        _online.SetGame(CurrentGame);
+        if (!overridden && SecretProtector.Unprotect(_settings.OnlineRefreshToken) is { } refresh)
+            _online.Resume(refresh);
+    }
+
+    /// <summary>Both players accepted: plug the cable into the server's relay.</summary>
+    private void StartOnlineMatch(MatchReadyDto ready)
+    {
+        if (_net is not null) LogLink("replaced by a new online match");
+        CloseLinks();
+        _onlineMatch = ready;
+        _resultSequence = 0;
+        _resultTracker = _session is not null ? GameResultTrackers.For(_session.Cartridge.Header, ready.IsHost) : null;
+        SetUpNetworkLink(NetworkLink.Connect(ct => _online.OpenRelayAsync(ready, ct), LinkTitle, _session?.RomSha1, ready.IsHost,
+            $"Online with {ready.Opponent.DisplayName}"));
+        _menu.CloseAll();
+        ShowMessage($"Connecting the link cable to {ready.Opponent.DisplayName}...");
+    }
+
+    private void OpenChat()
+    {
+        if (!_chat.CanOpen)
+        {
+            _toasts.Show(_online.IsOnline ? "Join a channel or room to chat (Esc > Online)" : "Sign in to chat (Esc > Online)");
+            return;
+        }
+        _chat.Open();
+        _waitForInputRelease = true;
+    }
+
+    /// <summary>The first key bound to an action, for hints ("T: chat").</summary>
+    private string KeyName(InputAction action) =>
+        _settings.KeysFor(action) is [var key, ..] ? key.ToString() : "Esc > Online";
+
+    private void EndOnlineMatch()
+    {
+        _onlineMatch = null;
+        _resultTracker = null;
+    }
+
+    /// <summary>Reports trades and battles seen in the linked game to the match history.</summary>
+    private void TrackGameResults(GameBoy gb)
+    {
+        if (_resultTracker is not { } tracker || _onlineMatch is not { } match) return;
+        tracker.Update(gb);
+        while (tracker.TryTake(out var kind, out string payload))
+        {
+            _online.ReportResult(match.MatchId, new ReportResultRequest(_resultSequence++, kind, payload));
+            ShowMessage(kind == ResultKind.Trade ? "Trade recorded in your match history" : "Battle result recorded");
         }
     }
 
@@ -1002,24 +1207,26 @@ internal sealed class DesktopApp
             DrawGame(_session, _view, new Rectangle(0, 0, width, height));
         }
 
+        if (!_menu.IsOpen) _chat.Draw();
+        DrawLinkIndicator();
         _menu.Draw();
+        _toasts.Draw();
 
         if (_message is not null && Raylib.GetTime() < _messageUntil)
         {
-            int textWidth = Raylib.MeasureText(_message, 16);
+            int textWidth = UiText.Measure(_message, 16);
             Raylib.DrawRectangle(6, 6, textWidth + 12, 26, new Color(0, 0, 0, 200));
-            Raylib.DrawText(_message, 12, 11, 16, Color.RayWhite);
+            UiText.Draw(_message, 12, 11, 16, Color.RayWhite);
         }
-        else if (_stalledSince >= 0 && Raylib.GetTime() - _stalledSince > 0.5 && !_menu.IsOpen)
+        else if (LinkWaitText() is { } waiting)
         {
-            const string waiting = "Waiting for link partner...";
-            Raylib.DrawRectangle(6, 6, Raylib.MeasureText(waiting, 16) + 12, 26, new Color(0, 0, 0, 200));
-            Raylib.DrawText(waiting, 12, 11, 16, Color.RayWhite);
+            Raylib.DrawRectangle(6, 6, UiText.Measure(waiting, 16) + 12, 26, new Color(0, 0, 0, 200));
+            UiText.Draw(waiting, 12, 11, 16, Color.RayWhite);
         }
         else if (_paused && !_menu.IsOpen)
         {
             Raylib.DrawRectangle(6, 6, 80, 26, new Color(0, 0, 0, 200));
-            Raylib.DrawText("PAUSED", 12, 11, 16, Color.RayWhite);
+            UiText.Draw("PAUSED", 12, 11, 16, Color.RayWhite);
         }
 
         Raylib.EndDrawing();
@@ -1030,8 +1237,8 @@ internal sealed class DesktopApp
 
     private static void DrawCentered(string text, int y, int size, Color color)
     {
-        int textWidth = Raylib.MeasureText(text, size);
-        Raylib.DrawText(text, (Raylib.GetRenderWidth() - textWidth) / 2, y, size, color);
+        int textWidth = UiText.Measure(text, size);
+        UiText.Draw(text, (Raylib.GetRenderWidth() - textWidth) / 2, y, size, color);
     }
 
     private void ShowMessage(string message)

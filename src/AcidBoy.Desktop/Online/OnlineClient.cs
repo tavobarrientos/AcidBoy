@@ -1,0 +1,782 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.WebSockets;
+using AcidBoy.Online;
+using Microsoft.AspNetCore.SignalR.Client;
+
+namespace AcidBoy.Desktop.Online;
+
+internal enum OnlineState { SignedOut, SigningIn, Connecting, Online, Offline }
+
+/// <summary>
+/// The emulator's side of AcidBoy Online: sign-in and tokens, the lobby hub connection, and a mirror
+/// of the lobby (current channel or room, chat, friends, challenges) for the menus to show.
+/// <para>
+/// Everything public is used from the main thread. Network work runs on the thread pool and posts
+/// its results back through <see cref="Poll"/>, so the state here only changes inside Poll or a
+/// public method; <see cref="Version"/> counts those changes for screens that redraw lists.
+/// </para>
+/// </summary>
+internal sealed class OnlineClient : IDisposable
+{
+    private readonly ConcurrentQueue<Action> _posted = new();
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    private readonly Lock _tokenLock = new();
+    private readonly Func<HttpMessageHandler>? _handlerFactory;
+    private readonly Func<Uri, CancellationToken, Task<WebSocket>>? _relayConnector;
+    private readonly Action<HttpConnectionOptionsShim>? _hubOptions;
+    private CancellationTokenSource _session = new();
+    private HttpClient _http;
+    private HubConnection? _hub;
+    private string? _accessToken;
+    private DateTimeOffset _accessExpires;
+    private string? _refreshToken;
+    private string? _roomPassword;
+    private GameInfo? _game;
+
+    /// <param name="server">Base URL of the AcidBoy server.</param>
+    /// <param name="handlerFactory">Test hook: HTTP handler for every request (e.g. an in-memory server).</param>
+    /// <param name="relayConnector">Test hook: opens the relay WebSocket.</param>
+    /// <param name="hubOptions">Test hook: adjusts the hub transport.</param>
+    public OnlineClient(Uri server, Func<HttpMessageHandler>? handlerFactory = null,
+        Func<Uri, CancellationToken, Task<WebSocket>>? relayConnector = null, Action<HttpConnectionOptionsShim>? hubOptions = null)
+    {
+        Server = server;
+        _handlerFactory = handlerFactory;
+        _relayConnector = relayConnector;
+        _hubOptions = hubOptions;
+        _http = CreateHttp();
+    }
+
+    public Uri Server { get; private set; }
+    public OnlineState State { get; private set; } = OnlineState.SignedOut;
+    public AccountDto? Account { get; private set; }
+    /// <summary>Why the last sign-in or connection failed.</summary>
+    public string? LastError { get; private set; }
+    public bool IsOnline => State == OnlineState.Online;
+
+    public IReadOnlyList<ProviderDto> Providers { get; private set; } = [];
+    public IReadOnlyList<ChannelDto> Channels { get; private set; } = [];
+    public LobbyDto? Lobby { get; private set; }
+    public List<MemberDto> Members { get; } = [];
+    public List<ChatMessageDto> Chat { get; } = [];
+    public List<FriendDto> Friends { get; } = [];
+    public List<ChallengeDto> IncomingChallenges { get; } = [];
+    /// <summary>The challenge this player sent and is waiting on.</summary>
+    public (Guid Id, AccountDto To)? OutgoingChallenge { get; private set; }
+    public IReadOnlyList<MatchSummaryDto> History { get; private set; } = [];
+
+    /// <summary>Increases whenever anything shown in the menus changes.</summary>
+    public int Version { get; private set; }
+
+    /// <summary>A short message for the player (errors, challenges, friends coming online).</summary>
+    public event Action<string>? Message;
+    /// <summary>A line was added to <see cref="Chat"/>: a player's message or a join/leave notice.</summary>
+    public event Action<ChatMessageDto>? ChatArrived;
+    /// <summary>Someone challenged this player.</summary>
+    public event Action<ChallengeDto>? ChallengeReceived;
+    /// <summary>A friend invited this player to a private room.</summary>
+    public event Action<RoomInviteDto>? RoomInviteReceived;
+    /// <summary>Both players agreed to link: connect to the relay now.</summary>
+    public event Action<MatchReadyDto>? MatchReady;
+    /// <summary>The refresh token changed (null after signing out): save it.</summary>
+    public event Action<string?>? RefreshTokenChanged;
+
+    /// <summary>Runs the work that background tasks posted. Call every frame, even in menus.</summary>
+    public void Poll()
+    {
+        while (_posted.TryDequeue(out var action)) action();
+    }
+
+    private void Post(Action action) => _posted.Enqueue(action);
+
+    private void Changed() => Version++;
+
+    // ------------------------------------------------------------------ sign-in
+
+    /// <summary>Points the client at another server (signs out first).</summary>
+    public void SetServer(Uri server)
+    {
+        if (server == Server) return;
+        SignOut();
+        Server = server;
+        _http.Dispose();
+        _http = CreateHttp();
+        Providers = [];
+        Changed();
+    }
+
+    /// <summary>Fetches the sign-in options the server offers.</summary>
+    public void LoadProviders() => Run(async ct =>
+    {
+        var providers = await _http.GetFromJsonAsync<List<ProviderDto>>("auth/providers", ct) ?? [];
+        Post(() =>
+        {
+            Providers = providers;
+            Changed();
+        });
+    }, "Could not reach the server");
+
+    /// <summary>Signs in through the browser with an OAuth provider.</summary>
+    public void SignIn(string provider, OAuthLoopback loopback)
+    {
+        BeginSignIn();
+        var ct = _session.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromMinutes(5));
+                var result = await loopback.SignInAsync(Server, provider, timeout.Token);
+                var response = await _http.PostAsJsonAsync("auth/token", new TokenRequest(result.Code, result.CodeVerifier), timeout.Token);
+                await CompleteSignInAsync(response, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                FailSignIn(ex is OperationCanceledException ? "Sign-in timed out" : Describe(ex));
+            }
+            catch (Exception) { } // canceled by the player
+        }, ct);
+    }
+
+    /// <summary>Name-only sign-in, offered only by development servers.</summary>
+    public void SignInDev(string name)
+    {
+        BeginSignIn();
+        var ct = _session.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await CompleteSignInAsync(await _http.PostAsJsonAsync("auth/dev", new DevLoginRequest(name), ct), ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                FailSignIn(Describe(ex));
+            }
+            catch (Exception) { }
+        }, ct);
+    }
+
+    /// <summary>Signs in again with a saved refresh token (at startup).</summary>
+    public void Resume(string refreshToken)
+    {
+        BeginSignIn();
+        var ct = _session.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var response = await _http.PostAsJsonAsync("auth/refresh", new RefreshRequest(refreshToken), ct);
+                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    Post(() =>
+                    {
+                        State = OnlineState.SignedOut;
+                        LastError = "Your sign-in expired; please sign in again";
+                        RefreshTokenChanged?.Invoke(null);
+                        Changed();
+                    });
+                    return;
+                }
+                await CompleteSignInAsync(response, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Keep the token: the server may just be down. "Reconnect" tries again.
+                lock (_tokenLock) _refreshToken = refreshToken;
+                FailSignIn(Describe(ex), OnlineState.Offline);
+            }
+            catch (Exception) { }
+        }, ct);
+    }
+
+    /// <summary>Tries the hub connection again after it was lost.</summary>
+    public void Reconnect()
+    {
+        string? refresh;
+        lock (_tokenLock) refresh = _refreshToken;
+        if (refresh is not null) Resume(refresh);
+    }
+
+    public void CancelSignIn()
+    {
+        if (State is OnlineState.SigningIn or OnlineState.Connecting) SignOut(revoke: false);
+    }
+
+    public void SignOut(bool revoke = true)
+    {
+        string? refresh;
+        lock (_tokenLock)
+        {
+            refresh = _refreshToken;
+            _refreshToken = _accessToken = null;
+        }
+        _session.Cancel();
+        _session = new CancellationTokenSource();
+        var hub = _hub;
+        _hub = null;
+        if (hub is not null) _ = hub.DisposeAsync().AsTask();
+        if (revoke && refresh is not null)
+        {
+            var http = _http;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await http.PostAsJsonAsync("auth/logout", new RefreshRequest(refresh));
+                }
+                catch (Exception) { } // the token expires on its own
+            });
+        }
+        bool wasSignedIn = Account is not null;
+        State = OnlineState.SignedOut;
+        Account = null;
+        ClearLobbyState();
+        Friends.Clear();
+        History = [];
+        if (wasSignedIn || refresh is not null) RefreshTokenChanged?.Invoke(null);
+        Changed();
+    }
+
+    private void BeginSignIn()
+    {
+        SignOut(revoke: false);
+        State = OnlineState.SigningIn;
+        LastError = null;
+        Changed();
+    }
+
+    private void FailSignIn(string error, OnlineState state = OnlineState.SignedOut) => Post(() =>
+    {
+        State = state;
+        LastError = error;
+        Message?.Invoke(error);
+        Changed();
+    });
+
+    private async Task CompleteSignInAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(response.StatusCode == HttpStatusCode.NotFound
+                ? "This server does not offer that sign-in" : $"Sign-in failed ({(int)response.StatusCode})");
+        var tokens = (await response.Content.ReadFromJsonAsync<TokenResponse>(ct))!;
+        StoreTokens(tokens);
+        Post(() =>
+        {
+            Account = tokens.Account;
+            State = OnlineState.Connecting;
+            Changed();
+        });
+        await ConnectHubAsync(ct);
+    }
+
+    private void StoreTokens(TokenResponse tokens)
+    {
+        lock (_tokenLock)
+        {
+            _accessToken = tokens.AccessToken;
+            _accessExpires = tokens.AccessTokenExpires;
+            _refreshToken = tokens.RefreshToken;
+        }
+        Post(() => RefreshTokenChanged?.Invoke(tokens.RefreshToken));
+    }
+
+    /// <summary>A valid access token, refreshed when it is about to expire.</summary>
+    private async Task<string> AccessTokenAsync(CancellationToken ct)
+    {
+        lock (_tokenLock)
+            if (_accessToken is not null && _accessExpires - DateTimeOffset.UtcNow > TimeSpan.FromMinutes(1))
+                return _accessToken;
+
+        await _refreshLock.WaitAsync(ct);
+        try
+        {
+            string? refresh;
+            lock (_tokenLock)
+            {
+                if (_accessToken is not null && _accessExpires - DateTimeOffset.UtcNow > TimeSpan.FromMinutes(1))
+                    return _accessToken;
+                refresh = _refreshToken;
+            }
+            if (refresh is null) throw new InvalidOperationException("Not signed in");
+            var response = await _http.PostAsJsonAsync("auth/refresh", new RefreshRequest(refresh), ct);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Post(() => SignOut(revoke: false));
+                throw new InvalidOperationException("Your sign-in expired; please sign in again");
+            }
+            response.EnsureSuccessStatusCode();
+            var tokens = (await response.Content.ReadFromJsonAsync<TokenResponse>(ct))!;
+            StoreTokens(tokens);
+            return tokens.AccessToken;
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+    }
+
+    // ------------------------------------------------------------------ hub
+
+    /// <summary>Lets tests pick the SignalR transport without referencing it from the emulator.</summary>
+    internal sealed class HttpConnectionOptionsShim(Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions options)
+    {
+        public Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions Options { get; } = options;
+    }
+
+    private async Task ConnectHubAsync(CancellationToken ct)
+    {
+        var hub = new HubConnectionBuilder()
+            .WithUrl(new Uri(Server, LobbyServer.Path.TrimStart('/')), o =>
+            {
+                o.AccessTokenProvider = async () => await AccessTokenAsync(CancellationToken.None);
+                if (_handlerFactory is not null) o.HttpMessageHandlerFactory = _ => _handlerFactory();
+                _hubOptions?.Invoke(new HttpConnectionOptionsShim(o));
+            })
+            .WithAutomaticReconnect()
+            .Build();
+
+        hub.On<MemberDto>(LobbyClient.MemberJoined, m => Post(() =>
+        {
+            if (Members.All(x => x.AccountId != m.AccountId)) AddNotice($"{m.DisplayName} joined");
+            UpsertMember(m);
+        }));
+        hub.On<MemberDto>(LobbyClient.MemberUpdated, m => Post(() => UpsertMember(m)));
+        hub.On<Guid>(LobbyClient.MemberLeft, id => Post(() =>
+        {
+            if (Members.Find(m => m.AccountId == id) is { } member) AddNotice($"{member.DisplayName} left");
+            Members.RemoveAll(m => m.AccountId == id);
+            Changed();
+        }));
+        hub.On<ChatMessageDto>(LobbyClient.Chat, message => Post(() =>
+        {
+            if (message.Target != Lobby?.Target) return;
+            AddChat(message);
+        }));
+        hub.On<ChallengeDto>(LobbyClient.ChallengeReceived, challenge => Post(() =>
+        {
+            IncomingChallenges.Add(challenge);
+            Changed();
+            ChallengeReceived?.Invoke(challenge);
+        }));
+        hub.On<Guid, string>(LobbyClient.ChallengeClosed, (id, reason) => Post(() =>
+        {
+            bool mine = OutgoingChallenge?.Id == id;
+            if (mine) OutgoingChallenge = null;
+            int removed = IncomingChallenges.RemoveAll(c => c.ChallengeId == id);
+            if (mine || removed > 0) Message?.Invoke(reason);
+            Changed();
+        }));
+        hub.On<MatchReadyDto>(LobbyClient.MatchReady, ready => Post(() =>
+        {
+            OutgoingChallenge = null;
+            IncomingChallenges.Clear();
+            Changed();
+            MatchReady?.Invoke(ready);
+        }));
+        hub.On<PresenceDto>(LobbyClient.PresenceChanged, presence => Post(() =>
+        {
+            int index = Friends.FindIndex(f => f.Account.Id == presence.AccountId);
+            if (index < 0) return;
+            var friend = Friends[index];
+            if (friend.Presence == PresenceStatus.Offline && presence.Status != PresenceStatus.Offline)
+                Message?.Invoke($"{friend.Account.DisplayName} is online");
+            Friends[index] = friend with { Presence = presence.Status };
+            Changed();
+        }));
+        hub.On<FriendDto>(LobbyClient.FriendUpdated, friend => Post(() =>
+        {
+            int index = Friends.FindIndex(f => f.Account.Id == friend.Account.Id);
+            if (index >= 0) Friends[index] = friend;
+            else Friends.Add(friend);
+            if (friend.Status == FriendshipStatus.Pending && friend.Incoming) Message?.Invoke($"{friend.Account.DisplayName} sent you a friend request");
+            else if (friend.Status == FriendshipStatus.Accepted) Message?.Invoke($"You and {friend.Account.DisplayName} are now friends");
+            Changed();
+        }));
+        hub.On<RoomInviteDto>(LobbyClient.RoomInvite, invite => Post(() => RoomInviteReceived?.Invoke(invite)));
+
+        hub.Reconnecting += _ =>
+        {
+            Post(() =>
+            {
+                if (_hub != hub) return;
+                State = OnlineState.Connecting;
+                Changed();
+            });
+            return Task.CompletedTask;
+        };
+        hub.Reconnected += _ =>
+        {
+            Post(() =>
+            {
+                if (_hub != hub) return;
+                State = OnlineState.Online;
+                Changed();
+                RestoreAfterReconnect();
+            });
+            return Task.CompletedTask;
+        };
+        hub.Closed += error =>
+        {
+            Post(() =>
+            {
+                if (_hub != hub) return;
+                _hub = null;
+                State = OnlineState.Offline;
+                LastError = "Lost the connection to the server";
+                ClearLobbyState();
+                Message?.Invoke(LastError);
+                Changed();
+            });
+            return Task.CompletedTask;
+        };
+
+        await hub.StartAsync(ct);
+        Post(() =>
+        {
+            if (ct.IsCancellationRequested)
+            {
+                _ = hub.DisposeAsync().AsTask();
+                return;
+            }
+            _hub = hub;
+            State = OnlineState.Online;
+            LastError = null;
+            Changed();
+            Message?.Invoke($"Online as {Account?.DisplayName}");
+            if (_game is not null) Invoke(LobbyServer.SetGame, _game);
+            LoadFriends();
+        });
+    }
+
+    /// <summary>After a dropped connection the server has forgotten our lobby; join it again.</summary>
+    private void RestoreAfterReconnect()
+    {
+        Invoke(LobbyServer.SetGame, _game);
+        if (Lobby is not { } lobby) return;
+        if (lobby.InviteCode is { } code) JoinRoom(code, _roomPassword);
+        else if (lobby.Target.StartsWith("channel:", StringComparison.Ordinal)) JoinChannel(lobby.Target["channel:".Length..]);
+    }
+
+    // ------------------------------------------------------------------ lobby
+
+    /// <summary>Tells the server (and the players in the lobby) which game is loaded.</summary>
+    public void SetGame(GameInfo? game)
+    {
+        _game = game;
+        if (IsOnline) Invoke(LobbyServer.SetGame, game);
+    }
+
+    public void LoadChannels() => Hub(async (hub, ct) =>
+    {
+        var channels = await hub.InvokeAsync<List<ChannelDto>>(LobbyServer.ListChannels, ct);
+        Post(() =>
+        {
+            Channels = channels;
+            Changed();
+        });
+    });
+
+    public void JoinChannel(string id, Action? joined = null) => EnterLobby(
+        (hub, ct) => hub.InvokeAsync<LobbyDto>(LobbyServer.JoinChannel, id, ct), null, joined);
+
+    public void CreateRoom(string? password, Action? joined = null) => EnterLobby(
+        (hub, ct) => hub.InvokeAsync<LobbyDto>(LobbyServer.CreateRoom, string.IsNullOrEmpty(password) ? null : password, ct), password, joined);
+
+    public void JoinRoom(string code, string? password, Action? joined = null, Action<string>? failed = null) => EnterLobby(
+        (hub, ct) => hub.InvokeAsync<LobbyDto>(LobbyServer.JoinRoom, code, string.IsNullOrEmpty(password) ? null : password, ct), password, joined, failed);
+
+    private void EnterLobby(Func<HubConnection, CancellationToken, Task<LobbyDto>> enter, string? password, Action? joined, Action<string>? failed = null) =>
+        Hub(async (hub, ct) =>
+        {
+            var lobby = await enter(hub, ct);
+            Post(() =>
+            {
+                Lobby = lobby;
+                _roomPassword = lobby.InviteCode is null ? null : password;
+                Members.Clear();
+                Members.AddRange(lobby.Members);
+                Chat.Clear();
+                Chat.AddRange(lobby.RecentChat);
+                Changed();
+                joined?.Invoke();
+            });
+        }, failed);
+
+    public void LeaveLobby()
+    {
+        ClearLobbyState();
+        Changed();
+        Invoke(LobbyServer.LeaveLobby);
+    }
+
+    public void SendChat(string text) => Invoke(LobbyServer.SendChat, text);
+
+    public void Challenge(AccountDto player) => Hub(async (hub, ct) =>
+    {
+        var id = await hub.InvokeAsync<Guid>(LobbyServer.Challenge, player.Id, ct);
+        Post(() =>
+        {
+            OutgoingChallenge = (id, player);
+            Message?.Invoke($"Challenged {player.DisplayName}; waiting for an answer");
+            Changed();
+        });
+    });
+
+    public void CancelChallenge()
+    {
+        if (OutgoingChallenge is not { } challenge) return;
+        OutgoingChallenge = null;
+        Changed();
+        Invoke(LobbyServer.CancelChallenge, challenge.Id);
+    }
+
+    public void RespondToChallenge(ChallengeDto challenge, bool accept)
+    {
+        IncomingChallenges.RemoveAll(c => c.ChallengeId == challenge.ChallengeId);
+        Changed();
+        Invoke(LobbyServer.RespondToChallenge, challenge.ChallengeId, accept);
+    }
+
+    public void InviteToRoom(AccountDto friend) => Hub(async (hub, ct) =>
+    {
+        await hub.InvokeAsync(LobbyServer.InviteToRoom, friend.Id, ct);
+        Post(() => Message?.Invoke($"Invited {friend.DisplayName}"));
+    });
+
+    /// <summary>Chat lines from <see cref="Guid.Empty"/> are notices (joins, leaves), not player messages.</summary>
+    public static bool IsNotice(ChatMessageDto line) => line.FromId == Guid.Empty;
+
+    private void AddNotice(string text)
+    {
+        if (Lobby is { } lobby) AddChat(new ChatMessageDto(lobby.Target, Guid.Empty, "", text, DateTimeOffset.Now));
+    }
+
+    private void AddChat(ChatMessageDto line)
+    {
+        Chat.Add(line);
+        if (Chat.Count > LobbyLimits.RecentChatCount * 2) Chat.RemoveAt(0);
+        Changed();
+        ChatArrived?.Invoke(line);
+    }
+
+    private void UpsertMember(MemberDto member)
+    {
+        int index = Members.FindIndex(m => m.AccountId == member.AccountId);
+        if (index >= 0) Members[index] = member;
+        else if (Lobby is not null) Members.Add(member);
+        Changed();
+    }
+
+    private void ClearLobbyState()
+    {
+        Lobby = null;
+        _roomPassword = null;
+        Members.Clear();
+        Chat.Clear();
+        IncomingChallenges.Clear();
+        OutgoingChallenge = null;
+    }
+
+    // ------------------------------------------------------------------ friends & history
+
+    public void LoadFriends() => Api(async ct =>
+    {
+        var friends = await GetAsync<List<FriendDto>>("me/friends", ct);
+        Post(() =>
+        {
+            Friends.Clear();
+            Friends.AddRange(friends);
+            Changed();
+        });
+    });
+
+    /// <summary>Sends a friend request, or accepts theirs.</summary>
+    public void AddFriend(AccountDto player) => Api(async ct =>
+    {
+        var response = await SendAsync(HttpMethod.Post, $"me/friends/{player.Id}", ct);
+        response.EnsureSuccessStatusCode();
+        string outcome = (await response.Content.ReadFromJsonAsync<string>(ct)) ?? "";
+        Post(() => Message?.Invoke(outcome switch
+        {
+            "Accepted" or "AlreadyFriends" => $"You and {player.DisplayName} are friends",
+            _ => $"Friend request sent to {player.DisplayName}",
+        }));
+        await LoadFriendsNowAsync(ct);
+    });
+
+    /// <summary>Removes a friend, declines their request or withdraws ours.</summary>
+    public void RemoveFriend(AccountDto player) => Api(async ct =>
+    {
+        await SendAsync(HttpMethod.Delete, $"me/friends/{player.Id}", ct);
+        await LoadFriendsNowAsync(ct);
+    });
+
+    private async Task LoadFriendsNowAsync(CancellationToken ct)
+    {
+        var friends = await GetAsync<List<FriendDto>>("me/friends", ct);
+        Post(() =>
+        {
+            Friends.Clear();
+            Friends.AddRange(friends);
+            Changed();
+        });
+    }
+
+    public void SearchPlayers(string name, Action<IReadOnlyList<AccountDto>> found) => Api(async ct =>
+    {
+        var players = await GetAsync<List<AccountDto>>($"accounts?name={Uri.EscapeDataString(name)}", ct);
+        Post(() => found(players));
+    });
+
+    public void LoadHistory() => Api(async ct =>
+    {
+        var history = await GetAsync<List<MatchSummaryDto>>("me/matches", ct);
+        Post(() =>
+        {
+            History = history;
+            Changed();
+        });
+    });
+
+    /// <summary>Reports a game event seen by this emulator during a match (e.g. a finished trade).</summary>
+    public void ReportResult(Guid matchId, ReportResultRequest report) => Api(async ct =>
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"matches/{matchId}/results") { Content = JsonContent.Create(report) };
+        var response = await SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            // Both players may create the result row at the same moment; one retry settles it.
+            await Task.Delay(200, ct);
+            using var retry = new HttpRequestMessage(HttpMethod.Post, $"matches/{matchId}/results") { Content = JsonContent.Create(report) };
+            await SendAsync(retry, ct);
+        }
+    }, quiet: true);
+
+    // ------------------------------------------------------------------ relay
+
+    /// <summary>Opens the relayed link-cable connection for a match (used by <see cref="Link.NetworkLink.Connect"/>).</summary>
+    public async Task<Stream> OpenRelayAsync(MatchReadyDto ready, CancellationToken ct)
+    {
+        var builder = new UriBuilder(new Uri(Server, $"relay/{ready.MatchId}"))
+        {
+            Query = "ticket=" + Uri.EscapeDataString(ready.RelayTicket),
+        };
+        WebSocket socket;
+        if (_relayConnector is not null)
+        {
+            socket = await _relayConnector(builder.Uri, ct);
+        }
+        else
+        {
+            builder.Scheme = builder.Scheme == Uri.UriSchemeHttps ? "wss" : "ws";
+            var client = new ClientWebSocket();
+            client.Options.KeepAliveInterval = TimeSpan.FromSeconds(10);
+            client.Options.KeepAliveTimeout = TimeSpan.FromSeconds(20); // notice a server that vanished
+            try
+            {
+                await client.ConnectAsync(builder.Uri, ct);
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
+            socket = client;
+        }
+        return WebSocketStream.Create(socket, WebSocketMessageType.Binary, TimeSpan.FromSeconds(2));
+    }
+
+    // ------------------------------------------------------------------ plumbing
+
+    private HttpClient CreateHttp() =>
+        new(_handlerFactory?.Invoke() ?? new SocketsHttpHandler(), disposeHandler: true)
+        {
+            BaseAddress = Server,
+            Timeout = TimeSpan.FromSeconds(20),
+        };
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        return await SendAsync(request, ct);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AccessTokenAsync(ct));
+        return await _http.SendAsync(request, ct);
+    }
+
+    private async Task<T> GetAsync<T>(string url, CancellationToken ct)
+    {
+        var response = await SendAsync(HttpMethod.Get, url, ct);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<T>(ct))!;
+    }
+
+    /// <summary>Runs background work for the current session; failures become a message.</summary>
+    private void Run(Func<CancellationToken, Task> work, string? errorPrefix = null, Action<string>? failed = null, bool quiet = false)
+    {
+        var ct = _session.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await work(ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                string error = errorPrefix is null ? Describe(ex) : $"{errorPrefix}: {Describe(ex)}";
+                if (quiet) return;
+                Post(() =>
+                {
+                    if (failed is not null) failed(error);
+                    else Message?.Invoke(error);
+                });
+            }
+            catch (Exception) { } // canceled: signed out meanwhile
+        }, ct);
+    }
+
+    private void Api(Func<CancellationToken, Task> work, bool quiet = false)
+    {
+        if (Account is null) return;
+        Run(work, quiet: quiet);
+    }
+
+    private void Hub(Func<HubConnection, CancellationToken, Task> work, Action<string>? failed = null)
+    {
+        if (_hub is not { } hub || !IsOnline)
+        {
+            Message?.Invoke("Not connected to the server");
+            return;
+        }
+        Run(ct => work(hub, ct), failed: failed);
+    }
+
+    private void Invoke(string method, params object?[] args) => Hub((hub, ct) => hub.InvokeCoreAsync(method, args, ct));
+
+    /// <summary>Turns exceptions into short messages; hub errors already carry one for the player.</summary>
+    public static string Describe(Exception ex) => ex switch
+    {
+        // "An unexpected error occurred invoking 'X' on the server. HubException: <the server's text>"
+        Microsoft.AspNetCore.SignalR.HubException hub when hub.Message.IndexOf("HubException: ", StringComparison.Ordinal) is var i and >= 0
+            => hub.Message[(i + "HubException: ".Length)..],
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound } => "Not found",
+        HttpRequestException { StatusCode: null, InnerException: { } inner } => inner.Message,
+        TaskCanceledException => "The server did not answer",
+        _ => ex.Message,
+    };
+
+    public void Dispose()
+    {
+        _session.Cancel();
+        if (_hub is { } hub) hub.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
+        _http.Dispose();
+    }
+}

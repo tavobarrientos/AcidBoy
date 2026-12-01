@@ -27,6 +27,7 @@ internal sealed class ControlsScreen : MenuScreen
         (InputAction.ToggleBorder, "Toggle SGB border"),
         (InputAction.Fullscreen, "Fullscreen"),
         (InputAction.SwitchLinkSide, "Switch linked game"),
+        (InputAction.Chat, "Online chat"),
     ];
 
     private readonly Settings _settings;

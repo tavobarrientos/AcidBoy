@@ -12,7 +12,7 @@ namespace AcidBoy.Desktop;
 public enum InputAction
 {
     Right, Left, Up, Down, A, B, Select, Start,
-    FastForward, Pause, Reset, ToggleBorder, Fullscreen, SwitchLinkSide,
+    FastForward, Pause, Reset, ToggleBorder, Fullscreen, SwitchLinkSide, Chat,
 }
 
 /// <summary>Named DMG color schemes offered in the settings screen.</summary>
@@ -38,6 +38,7 @@ internal static class DmgPalettes
 internal sealed class Settings
 {
     public const int MaxRecentRoms = 10;
+    public const string DefaultOnlineServer = "http://localhost:5280/";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -72,6 +73,10 @@ internal sealed class Settings
     public string LinkAddress { get; set; } = "";
     /// <summary>Let linked consoles drift further apart, for high-latency (internet) connections.</summary>
     public bool LinkInternetSync { get; set; }
+    /// <summary>The AcidBoy Online server (lobby, accounts and link relay).</summary>
+    public string OnlineServerUrl { get; set; } = DefaultOnlineServer;
+    /// <summary>Keeps the player signed in to <see cref="OnlineServerUrl"/>; see <see cref="Online.SecretProtector"/>.</summary>
+    public string? OnlineRefreshToken { get; set; }
     public List<string> RecentRoms { get; set; } = [];
     public string? LastRomDirectory { get; set; }
 
@@ -93,6 +98,7 @@ internal sealed class Settings
         [InputAction.ToggleBorder] = [KeyboardKey.B],
         [InputAction.Fullscreen] = [KeyboardKey.F11],
         [InputAction.SwitchLinkSide] = [KeyboardKey.F2],
+        [InputAction.Chat] = [KeyboardKey.T],
     };
 
     /// <summary>
@@ -115,6 +121,7 @@ internal sealed class Settings
         [InputAction.ToggleBorder] = [],
         [InputAction.Fullscreen] = [],
         [InputAction.SwitchLinkSide] = [],
+        [InputAction.Chat] = [],
     };
 
     public PadInput[] PadInputsFor(InputAction action) =>
@@ -136,7 +143,10 @@ internal sealed class Settings
         LastRomDirectory = Path.GetDirectoryName(full);
     }
 
-    /// <summary>Restores every preference except the recent-ROM history and controller-to-player assignments.</summary>
+    /// <summary>
+    /// Restores every preference except the recent-ROM history, controller-to-player assignments,
+    /// link addresses and the online server and sign-in.
+    /// </summary>
     public void RestoreDefaults()
     {
         var defaults = new Settings();
@@ -188,6 +198,9 @@ internal sealed class Settings
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
+            // The file may hold the online sign-in token; on Windows it is DPAPI-encrypted instead.
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -213,8 +226,24 @@ internal sealed class Settings
         StickThreshold = Math.Clamp(StickThreshold, 20, 90);
         if (LinkPort is < 1 or > 65535) LinkPort = Link.NetworkLink.DefaultPort;
         LinkAddress ??= "";
+        if (ParseServerUrl(OnlineServerUrl) is not { } server) OnlineServerUrl = DefaultOnlineServer;
+        else OnlineServerUrl = server.AbsoluteUri;
+        if (string.IsNullOrWhiteSpace(OnlineRefreshToken)) OnlineRefreshToken = null;
         ControllerPlayers ??= [];
         RecentRoms ??= [];
+    }
+
+    /// <summary>An http(s) server address ("host", "host:port" or a full URL), or null if invalid.</summary>
+    public static Uri? ParseServerUrl(string? text)
+    {
+        text = text?.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (!text.Contains("://", StringComparison.Ordinal)) text = "http://" + text;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || uri.Host.Length == 0)
+            return null;
+        // A trailing slash makes relative paths ("auth/dev") resolve under the server's base path.
+        return uri.AbsolutePath.EndsWith('/') ? uri : new Uri(uri.AbsoluteUri + "/");
     }
 
     private static string ConfigDirectory()

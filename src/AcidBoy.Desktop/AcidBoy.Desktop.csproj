@@ -9,10 +9,13 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
+    <ProjectReference Include="..\server\AcidBoy.Online.Contracts\AcidBoy.Online.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" />
     <PackageReference Include="Raylib-cs" Version="8.1.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AcidBoy.Tests" />
