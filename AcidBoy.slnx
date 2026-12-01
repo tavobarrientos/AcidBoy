@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AcidBoy.Core/AcidBoy.Core.csproj" />
+    <Project Path="src/AcidBoy.Desktop/AcidBoy.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AcidBoy.Tests/AcidBoy.Tests.csproj" />
+  </Folder>
+</Solution>

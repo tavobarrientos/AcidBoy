@@ -1,0 +1,1042 @@
+using System.Numerics;
+using AcidBoy.Core;
+using System.Net.Sockets;
+using AcidBoy.Core.Hardware;
+using AcidBoy.Core.Link;
+using AcidBoy.Desktop.Input;
+using AcidBoy.Desktop.Link;
+using AcidBoy.Desktop.Ui;
+using AcidBoy.Desktop.Video;
+using Raylib_cs;
+
+namespace AcidBoy.Desktop;
+
+/// <summary>
+/// The windowed frontend: window, input, audio-driven pacing, the in-app menu (open ROM, recent
+/// ROMs, settings, controls) and persisted settings. Command-line flags override the saved
+/// settings for the current run until the user changes that setting in the menu.
+/// </summary>
+internal sealed class DesktopApp
+{
+    private const int TargetBufferedFrames = 2400; // ~50 ms of audio queued ahead
+    private static readonly string[] ModelChoices = ["auto", "dmg", "mgb", "cgb", "agb", "sgb", "sgb2"];
+
+    private readonly Options _options;
+    private readonly Settings _settings;
+    private readonly MenuSystem _menu = new();
+    private readonly UiInput _ui = new();
+
+    // Command-line overrides (null / false = use the saved setting).
+    private bool _modelOverridden;
+    private HardwareModel? _modelOverride;
+    private string? _paletteOverride;
+    private bool? _borderOverride;
+    private int? _scaleOverride;
+    private bool _muteOverride;
+
+    private EmulatorSession? _session;
+    private readonly GameView _view = new();
+    private string? _message;
+    private double _messageUntil;
+    private bool _paused;
+    private bool _quit;
+    private InputManager _input = null!;
+    private bool _waitForInputRelease;
+    private int _framesSinceSave;
+
+    private readonly VideoEffects _effects = new();
+
+    // Link cable: either a network partner or a second game in this window.
+    private const int LinkSlicesPerFrame = 8;
+    private const int SplitGap = 8;
+    private NetworkLink? _net;
+    private bool _netAnnounced;
+    private double _stalledSince = -1;
+    private EmulatorSession? _partner;
+    private readonly GameView _partnerView = new();
+    private LocalLink? _localLink;
+    private bool _focusOnPartner;
+    private VideoFilter? _filterOverride;
+
+    public DesktopApp(Options options)
+    {
+        _options = options;
+        _settings = Settings.Load();
+
+        if (options.ModelSpecified)
+        {
+            _modelOverridden = true;
+            _modelOverride = options.Model;
+        }
+        if (options.GrayPalette) _paletteOverride = "Gray";
+        if (options.NoBorder) _borderOverride = false;
+        _scaleOverride = options.Scale;
+        _filterOverride = options.Filter;
+        _muteOverride = options.Mute;
+
+        _menu.Closed += () =>
+        {
+            // Keys used in the menu (e.g. Enter) must not leak into the game.
+            _waitForInputRelease = true;
+            UpdateAudioState();
+        };
+    }
+
+    private HardwareModel? EffectiveModel => _modelOverridden ? _modelOverride : _settings.GetModel();
+    private string EffectivePaletteName => _paletteOverride ?? _settings.DmgPalette;
+    private bool EffectiveBorder => _borderOverride ?? _settings.SgbBorder;
+    private int EffectiveScale => _scaleOverride ?? _settings.WindowScale;
+    private int EffectiveVolume => _muteOverride ? 0 : _settings.Volume;
+    private VideoFilter EffectiveFilter => _filterOverride ?? _settings.Filter;
+    private TextureFilter CurrentTextureFilter => VideoEffects.TextureFilterFor(EffectiveFilter);
+    private bool NetLinked => _net is { State: LinkState.Connected };
+
+    public int Run()
+    {
+        Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
+        Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.VSyncHint);
+        Raylib.InitWindow(GameBoy.ScreenWidth * EffectiveScale, GameBoy.ScreenHeight * EffectiveScale, "AcidBoy");
+        Raylib.SetWindowMinSize(GameBoy.ScreenWidth, GameBoy.ScreenHeight);
+        Raylib.SetExitKey(KeyboardKey.Null); // Esc opens the menu instead of quitting
+        _effects.Load();
+        _view.Ensure(GameBoy.ScreenWidth, GameBoy.ScreenHeight, CurrentTextureFilter);
+        if (_settings.Fullscreen) Raylib.ToggleBorderlessWindowed();
+
+        if (!AudioOutput.Initialize())
+            Raylib.SetTargetFPS((int)Math.Round(GameBoy.FramesPerSecond)); // no audio to pace us
+        UpdateAudioState();
+
+        _input = InputManager.Create(_settings);
+        _input.Message += ShowMessage;
+        Console.WriteLine($"Controller input: {_input.Backend.Name}");
+
+        if (_options.RomPath is null || !LoadRom(_options.RomPath))
+            OpenMainMenu();
+        if (_options.LinkLocalRom is { } partnerRom) StartLocalLink(partnerRom);
+        if (_options.LinkHost is { } port) StartHost(port);
+        if (_options.LinkJoin is { } address) StartJoin(address);
+
+        while (!_quit && !Raylib.WindowShouldClose())
+        {
+            HandleDroppedFiles();
+            _input.Update();
+            _ui.Poll(_input);
+            if (_menu.IsOpen) _menu.Update(_ui);
+            else HandleHotkeys();
+
+            Emulate();
+            Draw();
+        }
+
+        _session?.SaveIfDirty(force: true);
+        _partner?.SaveIfDirty(force: true);
+        _net?.Dispose();
+        _settings.Save();
+        _input.Dispose();
+        AudioOutput.Shutdown();
+        _effects.Dispose();
+        _view.Dispose();
+        _partnerView.Dispose();
+        Raylib.CloseWindow();
+        return 0;
+    }
+
+    // ------------------------------------------------------------------ emulation
+
+    private void Emulate()
+    {
+        PollNetworkLink();
+        if (_session is not { } session || _paused || _menu.IsOpen)
+        {
+            _stalledSince = -1;
+            return;
+        }
+
+        GameBoy gb = session.GameBoy;
+        UpdateInput(gb);
+
+        int frames = 0;
+        bool linked = NetLinked || _partner is not null;
+        if (!linked && !_waitForInputRelease && ActionDown(InputAction.FastForward))
+        {
+            for (; frames < _settings.FastForwardSpeed; frames++) StepFrame(gb, out _);
+            DiscardAudio(gb);
+        }
+        else if (AudioOutput.Enabled)
+        {
+            // Audio-driven pacing: emulate until enough audio is queued.
+            while (frames < 4 && AudioOutput.BufferedFrames < TargetBufferedFrames)
+            {
+                bool progressed = StepFrame(gb, out bool complete);
+                if (progressed)
+                {
+                    frames++;
+                    PushAudio(gb);
+                }
+                if (!complete) break; // waiting for the network partner
+            }
+        }
+        else
+        {
+            if (StepFrame(gb, out _)) frames = 1;
+            DiscardAudio(gb);
+        }
+
+        _stalledSince = _net is { Stalled: true } ? (_stalledSince < 0 ? Raylib.GetTime() : _stalledSince) : -1;
+        if (frames > 0) UploadFrames(gb);
+        UpdateRumble(session.Cartridge.RumbleActive);
+
+        if (++_framesSinceSave >= 120)
+        {
+            _framesSinceSave = 0;
+            session.SaveIfDirty();
+            _partner?.SaveIfDirty();
+        }
+    }
+
+    /// <summary>
+    /// Emulates one frame: alone, in lockstep with the network partner (which may stop it early;
+    /// <paramref name="complete"/> is then false), or interleaved with the second local game.
+    /// Returns false if nothing ran.
+    /// </summary>
+    private bool StepFrame(GameBoy gb, out bool complete)
+    {
+        complete = true;
+        if (NetLinked)
+        {
+            long ran = _net!.Run(gb, Ppu.DotsPerFrame, waitMs: 8);
+            complete = !_net.Stalled && ran >= Ppu.DotsPerFrame;
+            if (ran > 0) _view.PushFrame(gb, _settings.FrameBlending);
+            return ran > 0;
+        }
+
+        if (_partner is { } partner)
+        {
+            // Small slices keep the two consoles within ~2 ms of each other.
+            GameBoy other = partner.GameBoy;
+            for (int i = 0; i < LinkSlicesPerFrame; i++)
+            {
+                gb.RunDots(Ppu.DotsPerFrame / LinkSlicesPerFrame);
+                other.RunDots(Ppu.DotsPerFrame / LinkSlicesPerFrame);
+            }
+            _view.PushFrame(gb, _settings.FrameBlending);
+            _partnerView.PushFrame(other, _settings.FrameBlending);
+            return true;
+        }
+
+        gb.RunFrame();
+        _view.PushFrame(gb, _settings.FrameBlending);
+        return true;
+    }
+
+    /// <summary>Queues the sound of the game the player is controlling; the other linked game is muted.</summary>
+    private void PushAudio(GameBoy gb)
+    {
+        if (_partner is { } partner)
+        {
+            AudioOutput.Push(_focusOnPartner ? partner.GameBoy : gb);
+            (_focusOnPartner ? gb : partner.GameBoy).Apu.DiscardSamples();
+        }
+        else AudioOutput.Push(gb);
+    }
+
+    private void DiscardAudio(GameBoy gb)
+    {
+        gb.Apu.DiscardSamples();
+        _partner?.GameBoy.Apu.DiscardSamples();
+    }
+
+    private void UploadFrames(GameBoy gb)
+    {
+        _view.Upload(gb, _settings.FrameBlending, CurrentTextureFilter);
+        if (_partner is { } partner) _partnerView.Upload(partner.GameBoy, _settings.FrameBlending, CurrentTextureFilter);
+    }
+
+    /// <summary>
+    /// Player 1 uses the keyboard and every controller assigned to player 1. Players 2-4 are only
+    /// read by games in Super Game Boy multi-player mode. With two linked games in the window,
+    /// player 1 plays the focused game (switch with F2) and player 2 the other one.
+    /// </summary>
+    private void UpdateInput(GameBoy gb)
+    {
+        bool anyHeld = false;
+        if (_partner is { } partner)
+        {
+            anyHeld |= SetButtons(_focusOnPartner ? partner.GameBoy : gb, inputPlayer: 0);
+            anyHeld |= SetButtons(_focusOnPartner ? gb : partner.GameBoy, inputPlayer: 1);
+        }
+        else
+        {
+            for (int player = 0; player < Joypad.MaxPlayers; player++)
+                if (_input.HasPlayer(player)) anyHeld |= SetButtons(gb, player, player);
+        }
+
+        if (_waitForInputRelease && !anyHeld && !ActionDown(InputAction.FastForward))
+            _waitForInputRelease = false;
+    }
+
+    /// <summary>Copies one input player's controls to a console's joypad. Returns true if anything is held.</summary>
+    private bool SetButtons(GameBoy gb, int inputPlayer, int gamePlayer = 0)
+    {
+        Span<bool> state = stackalloc bool[8];
+        bool Down(InputAction a) => _input.ActionDown(a, inputPlayer);
+
+        state[(int)Button.Right] = Down(InputAction.Right);
+        state[(int)Button.Left] = Down(InputAction.Left);
+        state[(int)Button.Up] = Down(InputAction.Up);
+        state[(int)Button.Down] = Down(InputAction.Down);
+        state[(int)Button.A] = Down(InputAction.A);
+        state[(int)Button.B] = Down(InputAction.B);
+        state[(int)Button.Start] = Down(InputAction.Start);
+        state[(int)Button.Select] = Down(InputAction.Select);
+
+        bool anyHeld = false;
+        foreach (bool held in state) anyHeld |= held;
+        if (_waitForInputRelease) state.Clear();
+        for (int b = 0; b < 8; b++) gb.SetButton(gamePlayer, (Button)b, state[b]);
+        return anyHeld;
+    }
+
+    private bool ActionDown(InputAction action) => _input.ActionDown(action);
+
+    private bool ActionPressed(InputAction action) => _input.ActionPressed(action);
+
+    /// <summary>Rumble cartridges (MBC5) vibrate player 1's controllers.</summary>
+    private void UpdateRumble(bool active) => _input.SetRumble(0, active);
+
+    private void UpdateAudioState()
+    {
+        AudioOutput.Volume = EffectiveVolume / 100f;
+        AudioOutput.Silenced = _session is null || _paused || _menu.IsOpen;
+    }
+
+    // ------------------------------------------------------------------ ROMs
+
+    private GameBoyOptions CreateGameBoyOptions() => new()
+    {
+        Model = EffectiveModel,
+        AudioSampleRate = AudioOutput.SampleRate,
+        SgbBorder = EffectiveBorder,
+    };
+
+    private void HandleDroppedFiles()
+    {
+        if (!Raylib.IsFileDropped()) return;
+        string[] files = Raylib.GetDroppedFiles();
+        if (files.Length > 0 && LoadRom(files[0])) _menu.CloseAll();
+    }
+
+    private bool LoadRom(string path)
+    {
+        try
+        {
+            _session?.SaveIfDirty(force: true);
+            var session = new EmulatorSession(path, CreateGameBoyOptions());
+            _session = session;
+            OnGameBoyCreated(session.GameBoy);
+            _paused = false;
+            AudioOutput.Clear();
+            UpdateAudioState();
+
+            _settings.AddRecentRom(path);
+            _settings.Save();
+
+            var header = session.Cartridge.Header;
+            var model = session.GameBoy.Model;
+            if (!model.CanRun(header))
+                Console.Error.WriteLine($"Warning: {session.DisplayName} is not compatible with {model.Name}; it may not run correctly.");
+            Raylib.SetWindowTitle($"AcidBoy - {session.DisplayName} [{model.ShortName}]");
+            ShowMessage($"{session.DisplayName} ({header.MapperName}, {model.ShortName})");
+            Console.WriteLine($"Loaded '{path}': title='{header.Title}' mapper={header.MapperName} " +
+                              $"rom={header.RomSize / 1024}KiB ram={header.RamSize / 1024}KiB mode={model.ShortName}");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Could not load '{path}': {ex.Message}");
+            ShowMessage(ex.Message);
+            return false;
+        }
+    }
+
+    private void ResetGame()
+    {
+        if (_session is null) return;
+        _session.SaveIfDirty();
+        _session.Reset(CreateGameBoyOptions()); // picks up a changed hardware model
+        if (_partner is { } partner)
+        {
+            partner.SaveIfDirty();
+            partner.Reset(CreateGameBoyOptions());
+            ApplyDisplayOptions(partner.GameBoy);
+            _partnerView.Show(partner.GameBoy, CurrentTextureFilter);
+        }
+        OnGameBoyCreated(_session.GameBoy);
+        Raylib.SetWindowTitle($"AcidBoy - {_session.DisplayName} [{_session.GameBoy.Model.ShortName}]");
+        AudioOutput.Clear();
+        _paused = false;
+        UpdateAudioState();
+        ShowMessage("Reset");
+    }
+
+    /// <summary>Applies display preferences, reconnects the link cable and resizes the window if needed.</summary>
+    private void OnGameBoyCreated(GameBoy gb)
+    {
+        ApplyDisplayOptions(gb);
+        _net?.Attach(gb);
+        RelinkLocal();
+        bool resized = gb.FrameWidth != _view.Width || gb.FrameHeight != _view.Height;
+        _view.Show(gb, CurrentTextureFilter);
+        if (resized) FitWindow();
+    }
+
+    private void ApplyDisplayOptions(GameBoy gb)
+    {
+        gb.Ppu.DmgPalette = DmgPalettes.Get(EffectivePaletteName);
+        if (gb.Sgb is { } sgb) sgb.BorderEnabled = EffectiveBorder;
+    }
+
+    private void ApplyPalette()
+    {
+        _session?.GameBoy.Ppu.DmgPalette = DmgPalettes.Get(EffectivePaletteName);
+        _partner?.GameBoy.Ppu.DmgPalette = DmgPalettes.Get(EffectivePaletteName);
+    }
+
+    // ------------------------------------------------------------------ hotkeys
+
+    private void HandleHotkeys()
+    {
+        bool ctrl = Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl)
+                    || Raylib.IsKeyDown(KeyboardKey.LeftSuper) || Raylib.IsKeyDown(KeyboardKey.RightSuper);
+        if (Raylib.IsKeyPressed(KeyboardKey.Escape) || Raylib.IsKeyPressed(KeyboardKey.F1) || _input.MenuRequested())
+        {
+            OpenMainMenu();
+            return;
+        }
+        if (ctrl && Raylib.IsKeyPressed(KeyboardKey.O))
+        {
+            OpenMenu(CreateFileBrowser());
+            return;
+        }
+        if (ctrl && Raylib.IsKeyPressed(KeyboardKey.Q))
+        {
+            _quit = true;
+            return;
+        }
+        if (ctrl) return; // don't trigger single-key hotkeys while a modifier is held
+
+        if (ActionPressed(InputAction.Fullscreen)) ToggleFullscreen();
+        if (_session is null) return;
+
+        if (ActionPressed(InputAction.SwitchLinkSide) && _partner is not null)
+        {
+            _focusOnPartner = !_focusOnPartner;
+            _waitForInputRelease = true;
+            ShowMessage(_focusOnPartner ? "Controlling the right game" : "Controlling the left game");
+        }
+
+        if (ActionPressed(InputAction.Pause))
+        {
+            _paused = !_paused;
+            UpdateAudioState();
+            ShowMessage(_paused ? "Paused" : "Resumed");
+        }
+        if (ActionPressed(InputAction.Reset)) ResetGame();
+        if (ActionPressed(InputAction.ToggleBorder) && _session.GameBoy.Sgb is not null)
+        {
+            SetBorder(!EffectiveBorder);
+            ShowMessage(EffectiveBorder ? "SGB border on" : "SGB border off");
+        }
+    }
+
+    private void ToggleFullscreen()
+    {
+        Raylib.ToggleBorderlessWindowed();
+        _settings.Fullscreen = Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
+        _settings.Save();
+    }
+
+    private void SetBorder(bool enabled)
+    {
+        _borderOverride = null;
+        _settings.SgbBorder = enabled;
+        bool changed = false;
+        foreach (var (session, view) in new[] { (_session, _view), (_partner, _partnerView) })
+        {
+            if (session?.GameBoy.Sgb is not { } sgb) continue;
+            sgb.BorderEnabled = enabled;
+            view.Show(session.GameBoy, CurrentTextureFilter);
+            changed = true;
+        }
+        if (changed) FitWindow();
+    }
+
+    // ------------------------------------------------------------------ menus
+
+    private void OpenMenu(MenuScreen screen)
+    {
+        _menu.Push(screen);
+        UpdateAudioState();
+    }
+
+    private void OpenMainMenu()
+    {
+        var main = new MenuScreen("AcidBoy");
+        main.Items.Add(new MenuItem { Label = "Resume", Enabled = () => _session is not null, Activate = _menu.CloseAll });
+        main.Items.Add(new MenuItem { Label = "Open ROM...", Hint = "Browse for a .gb / .gbc file (Ctrl+O)", Activate = () => _menu.Push(CreateFileBrowser()) });
+        main.Items.Add(new MenuItem
+        {
+            Label = "Recent ROMs",
+            Enabled = () => _settings.RecentRoms.Count > 0,
+            Activate = () => _menu.Push(CreateRecentMenu()),
+        });
+        main.Items.Add(new MenuItem
+        {
+            Label = "Reset game",
+            Enabled = () => _session is not null,
+            Activate = () =>
+            {
+                ResetGame();
+                _menu.CloseAll();
+            },
+        });
+        main.Items.Add(new MenuItem
+        {
+            Label = "Link cable...",
+            Hint = "Connect two games: side by side in this window, or over the network",
+            Activate = () => _menu.Push(CreateLinkMenu()),
+        });
+        main.Items.Add(new MenuItem { Label = "Settings", Activate = () => _menu.Push(CreateSettingsMenu()) });
+        main.Items.Add(new MenuItem { Label = "Quit", Activate = () => _quit = true });
+        main.Selected = _session is null ? 1 : 0;
+        OpenMenu(main);
+    }
+
+    private FileBrowserScreen CreateFileBrowser()
+    {
+        string? start = _session is not null ? Path.GetDirectoryName(Path.GetFullPath(_session.RomPath)) : _settings.LastRomDirectory;
+        return new FileBrowserScreen(start, path =>
+        {
+            if (LoadRom(path)) _menu.CloseAll();
+        });
+    }
+
+    private MenuScreen CreateRecentMenu()
+    {
+        var recent = new MenuScreen("Recent ROMs");
+        foreach (string path in _settings.RecentRoms)
+        {
+            string p = path;
+            recent.Items.Add(new MenuItem
+            {
+                Label = Path.GetFileName(p),
+                Hint = File.Exists(p) ? p : $"Missing: {p}",
+                Enabled = () => File.Exists(p),
+                Activate = () =>
+                {
+                    if (LoadRom(p)) _menu.CloseAll();
+                },
+            });
+        }
+        recent.Items.Add(new MenuItem
+        {
+            Label = "Clear list",
+            Activate = () =>
+            {
+                _settings.RecentRoms.Clear();
+                _settings.Save();
+                _menu.Pop();
+            },
+        });
+        return recent;
+    }
+
+    private MenuScreen CreateSettingsMenu()
+    {
+        var settings = new MenuScreen("Settings") { Closing = () => _settings.Save() };
+
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Hardware model",
+            Value = () => _modelOverridden ? $"{_modelOverride?.ShortName ?? "Auto"} (cmd line)" : DescribeModel(_settings.Model),
+            Hint = "Applies when a ROM is loaded or reset. Auto: CGB for color games, SGB for SGB games, else DMG",
+            Adjust = d =>
+            {
+                int index = Array.IndexOf(ModelChoices, _settings.Model.ToLowerInvariant());
+                _settings.Model = ModelChoices[(Math.Max(index, 0) + d + ModelChoices.Length) % ModelChoices.Length];
+                _modelOverridden = false;
+            },
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "DMG palette",
+            Value = () => EffectivePaletteName,
+            Hint = "Colors used for original Game Boy games",
+            Adjust = d =>
+            {
+                int index = Array.FindIndex(DmgPalettes.All, p => p.Name.Equals(EffectivePaletteName, StringComparison.OrdinalIgnoreCase));
+                _settings.DmgPalette = DmgPalettes.All[(Math.Max(index, 0) + d + DmgPalettes.All.Length) % DmgPalettes.All.Length].Name;
+                _paletteOverride = null;
+                ApplyPalette();
+            },
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "SGB border",
+            Value = () => EffectiveBorder ? "On" : "Off",
+            Hint = "Show the Super Game Boy frame around the screen",
+            Adjust = _ => SetBorder(!EffectiveBorder),
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Window scale",
+            Value = () => $"{EffectiveScale}x",
+            Adjust = d =>
+            {
+                _settings.WindowScale = Math.Clamp(EffectiveScale + d, 1, 8);
+                _scaleOverride = null;
+                FitWindow();
+            },
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Fullscreen",
+            Value = () => Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode) ? "On" : "Off",
+            Adjust = _ => ToggleFullscreen(),
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Volume",
+            Value = () => EffectiveVolume == 0 ? "Muted" : $"{EffectiveVolume}%",
+            Enabled = () => AudioOutput.Enabled,
+            Adjust = d =>
+            {
+                _settings.Volume = Math.Clamp(EffectiveVolume + d * 10, 0, 100);
+                _muteOverride = false;
+                UpdateAudioState();
+            },
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Fast-forward speed",
+            Value = () => $"{_settings.FastForwardSpeed}x",
+            Adjust = d => _settings.FastForwardSpeed = Math.Clamp(_settings.FastForwardSpeed + d, 2, 10),
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Video effects...",
+            Hint = "Scanlines, LCD grid, CRT, smoothing, frame blending, color correction",
+            Activate = () => _menu.Push(CreateVideoMenu()),
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Controls...",
+            Hint = "Remap keyboard keys and gamepad buttons",
+            Activate = () => _menu.Push(new ControlsScreen(_settings, _input, ShowMessage)),
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Controllers...",
+            Hint = "Players, rumble, stick sensitivity, and setup for unrecognized controllers",
+            Activate = () => _menu.Push(new ControllersScreen(_settings, _input, _menu, ShowMessage)),
+        });
+        settings.Items.Add(new MenuItem
+        {
+            Label = "Restore defaults",
+            Hint = "Reset every setting and control (keeps the recent ROM list)",
+            Activate = () =>
+            {
+                bool fullscreen = Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
+                _settings.RestoreDefaults();
+                _modelOverridden = false;
+                _paletteOverride = null;
+                _scaleOverride = null;
+                _muteOverride = false;
+                if (fullscreen) Raylib.ToggleBorderlessWindowed();
+                ApplyPalette();
+                SetBorder(_settings.SgbBorder);
+                FitWindow();
+                UpdateAudioState();
+                _settings.Save();
+                ShowMessage("Settings restored to defaults");
+            },
+        });
+        return settings;
+    }
+
+    // ------------------------------------------------------------------ link cable
+
+    private string LinkTitle => _session?.DisplayName ?? "(no game)";
+
+    private string LinkStatus()
+    {
+        if (_partner is { } partner) return $"Linked with {partner.DisplayName} in this window (F2 switches game)";
+        if (_net is not { } net) return "Not connected";
+        return net.State switch
+        {
+            LinkState.Connected => $"Linked with {net.PeerTitle ?? "the other player"} ({net.Description.ToLowerInvariant()})",
+            LinkState.Connecting when net.IsHost =>
+                $"Waiting for a player on port {net.Port}" + (_localAddresses is { Count: > 0 } ips ? $"  (this PC: {string.Join(", ", ips)})" : ""),
+            LinkState.Connecting => net.Description + "...",
+            _ => "Not connected",
+        };
+    }
+
+    private IReadOnlyList<string>? _localAddresses;
+
+    private MenuScreen CreateLinkMenu()
+    {
+        _localAddresses = NetworkLink.LocalAddresses();
+        var link = new MenuScreen("Link cable") { Status = LinkStatus, Closing = () => _settings.Save() };
+        bool Idle() => _net is null && _partner is null;
+        string Invariant(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        link.Items.Add(new MenuItem
+        {
+            Label = "Two games in this window...",
+            Hint = "Pick the second game; both run side by side (the same ROM uses a second save, .2.sav)",
+            Enabled = () => Idle() && _session is not null,
+            Activate = () =>
+            {
+                string? start = _session is not null ? Path.GetDirectoryName(Path.GetFullPath(_session.RomPath)) : _settings.LastRomDirectory;
+                _menu.Push(new FileBrowserScreen(start, path =>
+                {
+                    if (StartLocalLink(path)) _menu.CloseAll();
+                }));
+            },
+        });
+        link.Items.Add(new MenuItem
+        {
+            Label = "Host network game",
+            Value = () => $"port {Invariant(_settings.LinkPort)}",
+            Hint = "Wait for the other player to join (allow AcidBoy through the firewall if asked)",
+            Enabled = Idle,
+            Activate = () => StartHost(_settings.LinkPort),
+        });
+        link.Items.Add(new MenuItem
+        {
+            Label = "Join network game...",
+            Value = () => _settings.LinkAddress,
+            Hint = "Connect to a player who is hosting",
+            Enabled = Idle,
+            Activate = () => _menu.Push(new TextInputScreen("Join network game", "Address", _settings.LinkAddress,
+                "The host's IP address or name, optionally with :port", address =>
+                {
+                    try
+                    {
+                        NetworkLink.ParseAddress(address);
+                    }
+                    catch (FormatException ex)
+                    {
+                        return ex.Message;
+                    }
+                    _settings.LinkAddress = address;
+                    StartJoin(address);
+                    return null;
+                })),
+        });
+        link.Items.Add(new MenuItem
+        {
+            Label = "Host port",
+            Value = () => Invariant(_settings.LinkPort),
+            Enabled = Idle,
+            Activate = () => _menu.Push(new TextInputScreen("Host port", "Port", Invariant(_settings.LinkPort),
+                $"TCP port to listen on (default {NetworkLink.DefaultPort})", text =>
+                {
+                    if (!int.TryParse(text, out int port) || port is < 1 or > 65535) return "Enter a number from 1 to 65535";
+                    _settings.LinkPort = port;
+                    return null;
+                }, maxLength: 5)),
+        });
+        link.Items.Add(new MenuItem
+        {
+            Label = "Network sync",
+            Value = () => _settings.LinkInternetSync ? "Internet (loose)" : "LAN (tight)",
+            Hint = "Tight keeps both consoles closest; loose tolerates internet latency but some games may desync",
+            Adjust = _ =>
+            {
+                _settings.LinkInternetSync = !_settings.LinkInternetSync;
+                _net?.MaxLead = LinkMaxLead;
+            },
+        });
+        link.Items.Add(new MenuItem
+        {
+            Label = "Disconnect",
+            Enabled = () => !Idle(),
+            Activate = () =>
+            {
+                CloseLinks();
+                ShowMessage("Link cable unplugged");
+            },
+        });
+        return link;
+    }
+
+    private long LinkMaxLead => _settings.LinkInternetSync ? Ppu.DotsPerFrame * 4 : Ppu.DotsPerFrame / 2;
+
+    private bool StartLocalLink(string path)
+    {
+        if (_session is null) return false;
+        CloseLinks();
+        try
+        {
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            bool sameRom = string.Equals(Path.GetFullPath(path), Path.GetFullPath(_session.RomPath), comparison);
+            _partner = new EmulatorSession(path, CreateGameBoyOptions(), sameRom ? ".2.sav" : ".sav");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
+        {
+            ShowMessage($"Could not load the second game: {ex.Message}");
+            return false;
+        }
+
+        ApplyDisplayOptions(_partner.GameBoy);
+        _partnerView.Show(_partner.GameBoy, CurrentTextureFilter);
+        _focusOnPartner = false;
+        RelinkLocal();
+        FitWindow();
+        ShowMessage($"Linked with {_partner.DisplayName} (F2 switches game)");
+        return true;
+    }
+
+    /// <summary>Re-plugs the cable between the two local games (after a reset or a new game).</summary>
+    private void RelinkLocal()
+    {
+        _localLink?.Disconnect();
+        _localLink = _session is not null && _partner is not null ? new LocalLink(_session.GameBoy.Serial, _partner.GameBoy.Serial) : null;
+    }
+
+    private void StartHost(int port)
+    {
+        CloseLinks();
+        try
+        {
+            SetUpNetworkLink(NetworkLink.Host(port, LinkTitle));
+            ShowMessage($"Waiting for a player on port {port}");
+        }
+        catch (SocketException ex)
+        {
+            ShowMessage($"Could not host on port {port}: {ex.Message}");
+        }
+    }
+
+    private void StartJoin(string address)
+    {
+        CloseLinks();
+        try
+        {
+            SetUpNetworkLink(NetworkLink.Join(address, LinkTitle));
+            ShowMessage($"Connecting to {address}...");
+        }
+        catch (FormatException ex)
+        {
+            ShowMessage(ex.Message);
+        }
+    }
+
+    private void SetUpNetworkLink(NetworkLink link)
+    {
+        _net = link;
+        _netAnnounced = false;
+        link.MaxLead = LinkMaxLead;
+        link.Closed += closed =>
+        {
+            if (closed != _net) return;
+            string message = closed.Error ?? (_netAnnounced ? "The other player disconnected" : "Link closed");
+            closed.Dispose();
+            _net = null;
+            _stalledSince = -1;
+            ShowMessage(message);
+        };
+        link.Attach(_session?.GameBoy);
+    }
+
+    /// <summary>Applies network messages; runs every frame, even while paused or in the menu.</summary>
+    private void PollNetworkLink()
+    {
+        _net?.Poll();
+        if (_net is { PeerTitle: { } peer } && !_netAnnounced)
+        {
+            _netAnnounced = true;
+            ShowMessage($"Linked with {peer}");
+        }
+    }
+
+    /// <summary>Unplugs the cable: closes the network connection or the second local game.</summary>
+    private void CloseLinks()
+    {
+        if (_net is { } net)
+        {
+            _net = null;
+            net.Dispose();
+            _stalledSince = -1;
+        }
+        if (_partner is { } partner)
+        {
+            partner.SaveIfDirty(force: true);
+            _localLink?.Disconnect();
+            _localLink = null;
+            _partner = null;
+            _focusOnPartner = false;
+            _partnerView.Dispose();
+            FitWindow();
+        }
+    }
+
+    private MenuScreen CreateVideoMenu()
+    {
+        VideoFilter[] filters = Enum.GetValues<VideoFilter>();
+        var video = new MenuScreen("Video effects") { Closing = () => _settings.Save() };
+
+        video.Items.Add(new MenuItem
+        {
+            Label = "Filter",
+            Value = () => DescribeFilter(EffectiveFilter),
+            Hint = !_effects.Available
+                ? "Shader effects are unavailable on this GPU; only Smooth works"
+                : "None, Scanlines, LCD grid, CRT or Smooth (bilinear)",
+            Adjust = d =>
+            {
+                int index = Array.IndexOf(filters, EffectiveFilter);
+                _settings.Filter = filters[(index + d + filters.Length) % filters.Length];
+                _filterOverride = null;
+                _view.SetFilter(CurrentTextureFilter);
+                _partnerView.SetFilter(CurrentTextureFilter);
+            },
+        });
+        video.Items.Add(new MenuItem
+        {
+            Label = "Effect strength",
+            Value = () => $"{_settings.EffectStrength}%",
+            Hint = "How strong scanlines, the LCD grid and the CRT look are",
+            Enabled = () => EffectiveFilter is VideoFilter.Scanlines or VideoFilter.LcdGrid or VideoFilter.Crt,
+            Adjust = d => _settings.EffectStrength = Math.Clamp(_settings.EffectStrength + d * 10, 10, 100),
+        });
+        video.Items.Add(new MenuItem
+        {
+            Label = "Frame blending",
+            Value = () => _settings.FrameBlending ? "On" : "Off",
+            Hint = "Mix consecutive frames like the slow original LCD (fixes flickering transparency)",
+            Adjust = _ =>
+            {
+                _settings.FrameBlending = !_settings.FrameBlending;
+                _view.ResetBlending();
+                _partnerView.ResetBlending();
+            },
+        });
+        video.Items.Add(new MenuItem
+        {
+            Label = "GBC color correction",
+            Value = () => _settings.ColorCorrection ? "On" : "Off",
+            Hint = "Softer colors like the Game Boy Color screen (color games only)",
+            Enabled = () => _effects.Available,
+            Adjust = _ => _settings.ColorCorrection = !_settings.ColorCorrection,
+        });
+        return video;
+    }
+
+    private static string DescribeFilter(VideoFilter filter) => filter switch
+    {
+        VideoFilter.LcdGrid => "LCD grid",
+        VideoFilter.Crt => "CRT",
+        _ => filter.ToString(),
+    };
+
+    private static string DescribeModel(string name) =>
+        HardwareModel.FromName(name) is { } model ? $"{model.ShortName} - {model.Name}" : "Auto";
+
+    // ------------------------------------------------------------------ video
+
+    /// <summary>(Re)creates the screen texture when the emulator's frame size changes (e.g. SGB border).</summary>
+    /// <summary>
+    /// Resizes a normal window to the picture (two pictures side by side in a local link) at the
+    /// configured scale, shrinking it to fit the monitor.
+    /// </summary>
+    private void FitWindow()
+    {
+        if (Raylib.IsWindowFullscreen() || Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode)) return;
+
+        int frameWidth = Math.Max(_view.Width, GameBoy.ScreenWidth);
+        int frameHeight = Math.Max(_view.Height, GameBoy.ScreenHeight);
+        int gap = 0;
+        if (_partner is not null)
+        {
+            frameWidth += _partnerView.Width;
+            frameHeight = Math.Max(frameHeight, _partnerView.Height);
+            gap = SplitGap;
+        }
+
+        int monitor = Raylib.GetCurrentMonitor();
+        int maxWidth = (int)(Raylib.GetMonitorWidth(monitor) * 0.9);
+        int maxHeight = (int)(Raylib.GetMonitorHeight(monitor) * 0.85);
+        int scale = EffectiveScale;
+        while (scale > 1 && maxWidth > 0 && maxHeight > 0 &&
+               (frameWidth * scale + gap > maxWidth || frameHeight * scale > maxHeight))
+            scale--;
+        Raylib.SetWindowSize(frameWidth * scale + gap, frameHeight * scale);
+    }
+
+    private void Draw()
+    {
+        int width = Raylib.GetRenderWidth();
+        int height = Raylib.GetRenderHeight();
+
+        Raylib.BeginDrawing();
+        Raylib.ClearBackground(new Color(16, 16, 20, 255));
+
+        if (_session is null)
+        {
+            DrawCentered("AcidBoy", height / 2 - 50, 40, UiStyle.Title);
+            DrawCentered("Press Ctrl+O to open a ROM, or Esc for the menu", height / 2 + 4, 18, UiStyle.Text);
+            DrawCentered("You can also drop a .gb / .gbc file onto this window", height / 2 + 30, 16, UiStyle.Dim);
+        }
+        else if (_partner is { } partner)
+        {
+            float half = (width - SplitGap) / 2f;
+            var left = DrawGame(_session, _view, new Rectangle(0, 0, half, height));
+            var right = DrawGame(partner, _partnerView, new Rectangle(half + SplitGap, 0, half, height));
+            Raylib.DrawRectangleLinesEx(_focusOnPartner ? right : left, 2, UiStyle.Highlight);
+        }
+        else
+        {
+            DrawGame(_session, _view, new Rectangle(0, 0, width, height));
+        }
+
+        _menu.Draw();
+
+        if (_message is not null && Raylib.GetTime() < _messageUntil)
+        {
+            int textWidth = Raylib.MeasureText(_message, 16);
+            Raylib.DrawRectangle(6, 6, textWidth + 12, 26, new Color(0, 0, 0, 200));
+            Raylib.DrawText(_message, 12, 11, 16, Color.RayWhite);
+        }
+        else if (_stalledSince >= 0 && Raylib.GetTime() - _stalledSince > 0.5 && !_menu.IsOpen)
+        {
+            const string waiting = "Waiting for link partner...";
+            Raylib.DrawRectangle(6, 6, Raylib.MeasureText(waiting, 16) + 12, 26, new Color(0, 0, 0, 200));
+            Raylib.DrawText(waiting, 12, 11, 16, Color.RayWhite);
+        }
+        else if (_paused && !_menu.IsOpen)
+        {
+            Raylib.DrawRectangle(6, 6, 80, 26, new Color(0, 0, 0, 200));
+            Raylib.DrawText("PAUSED", 12, 11, 16, Color.RayWhite);
+        }
+
+        Raylib.EndDrawing();
+    }
+
+    private Rectangle DrawGame(EmulatorSession session, GameView view, Rectangle area) =>
+        view.Draw(area, _effects, EffectiveFilter, _settings.EffectStrength / 100f, _settings.ColorCorrection && session.GameBoy.IsColor);
+
+    private static void DrawCentered(string text, int y, int size, Color color)
+    {
+        int textWidth = Raylib.MeasureText(text, size);
+        Raylib.DrawText(text, (Raylib.GetRenderWidth() - textWidth) / 2, y, size, color);
+    }
+
+    private void ShowMessage(string message)
+    {
+        _message = message;
+        _messageUntil = Raylib.GetTime() + 2.5;
+    }
+}

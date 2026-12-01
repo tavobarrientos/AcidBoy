@@ -1,0 +1,142 @@
+using System.Globalization;
+using AcidBoy.Core;
+using AcidBoy.Core.Hardware;
+using AcidBoy.Desktop.Video;
+
+namespace AcidBoy.Desktop;
+
+internal sealed class Options
+{
+    public const string Usage =
+        """
+        AcidBoy - Game Boy / Game Boy Color emulator
+
+        Usage: acidboy [rom] [options]
+
+        Options:
+          --model <name>      Console to emulate: dmg, mgb (Pocket), cgb, agb (GBA),
+                              sgb, sgb2 (Super Game Boy). Default: cgb for color games,
+                              sgb for SGB-enhanced games, dmg otherwise
+          --dmg               Shortcut for --model dmg
+          --no-border         Super Game Boy: show only the colorized screen, no border
+          --gray              Use a grayscale palette for DMG games
+          --scale <n>         Window scale
+          --filter <name>     Video filter: none, scanlines, lcd, crt, smooth
+          --mute              Mute audio
+          --headless          Run without a window, echoing serial output (for test ROMs)
+          --seconds <n>       Headless: maximum emulated seconds (default: 60)
+          --screenshot <png>  Headless: save the final frame to an image
+          -h, --help          Show this help
+
+        Settings chosen in the in-app menu are saved; the options above override them
+        for this run only.
+
+        Menu: Esc or F1 (gamepad: Guide, or Select+Start). Ctrl+O = open ROM, Ctrl+Q = quit.
+        Default keys (remappable in Settings > Controls):
+          Arrows = D-pad   X = A   Z = B   Enter = Start   Backspace/RShift = Select
+          Tab (hold) = fast forward   P = pause   R = reset   B = SGB border   F11 = fullscreen
+          Controllers (Xbox, PlayStation, Switch, 8BitDo, ...) are remappable too; Settings >
+          Controllers assigns them to players 1-4 and sets up unrecognized ones.
+          F2 = switch game in a two-game link. ROMs can also be dragged onto the window.
+        """;
+
+    public string? RomPath { get; private set; }
+    /// <summary>Host a network link game on this port.</summary>
+    public int? LinkHost { get; private set; }
+    /// <summary>Join a network link game at this address.</summary>
+    public string? LinkJoin { get; private set; }
+    /// <summary>Link a second game in the same window.</summary>
+    public string? LinkLocalRom { get; private set; }
+    public HardwareModel? Model { get; private set; }
+
+    /// <summary>True when --model/--dmg was given (Model may still be null for "auto").</summary>
+    public bool ModelSpecified { get; private set; }
+    public bool GrayPalette { get; private set; }
+    public bool NoBorder { get; private set; }
+    public int? Scale { get; private set; }
+    public VideoFilter? Filter { get; private set; }
+    public bool Mute { get; private set; }
+    public bool Headless { get; private set; }
+    public double Seconds { get; private set; } = 60;
+    public string? ScreenshotPath { get; private set; }
+    public bool ShowHelp { get; private set; }
+
+    public GameBoyOptions ToGameBoyOptions(int sampleRate) => new()
+    {
+        Model = Model,
+        SgbBorder = !NoBorder,
+        AudioSampleRate = sampleRate,
+    };
+
+    public static Options Parse(string[] args)
+    {
+        var options = new Options();
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            switch (arg)
+            {
+                case "-h" or "--help": options.ShowHelp = true; break;
+                case "--dmg":
+                    options.Model = HardwareModel.Dmg;
+                    options.ModelSpecified = true;
+                    break;
+                case "--model":
+                {
+                    string name = Next(args, ref i);
+                    options.ModelSpecified = true;
+                    options.Model = null;
+                    if (!name.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                    {
+                        options.Model = HardwareModel.FromName(name) ?? throw new ArgumentException(
+                            $"Unknown model '{name}'. Choose one of: auto, " +
+                            string.Join(", ", HardwareModel.BuiltIn.Select(m => m.ShortName.ToLowerInvariant())) + ".");
+                    }
+                    break;
+                }
+                case "--gray": options.GrayPalette = true; break;
+                case "--no-border": options.NoBorder = true; break;
+                case "--mute": options.Mute = true; break;
+                case "--headless": options.Headless = true; break;
+                case "--scale": options.Scale = Math.Clamp(int.Parse(Next(args, ref i), CultureInfo.InvariantCulture), 1, 10); break;
+                case "--filter":
+                {
+                    string name = Next(args, ref i);
+                    options.Filter = name.ToLowerInvariant() switch
+                    {
+                        "none" => VideoFilter.None,
+                        "scanlines" => VideoFilter.Scanlines,
+                        "lcd" or "lcdgrid" or "grid" => VideoFilter.LcdGrid,
+                        "crt" => VideoFilter.Crt,
+                        "smooth" => VideoFilter.Smooth,
+                        _ => throw new ArgumentException($"Unknown filter '{name}'. Choose one of: none, scanlines, lcd, crt, smooth."),
+                    };
+                    break;
+                }
+                case "--link-host":
+                    options.LinkHost = Link.NetworkLink.DefaultPort;
+                    if (i + 1 < args.Length && int.TryParse(args[i + 1], out int port))
+                    {
+                        options.LinkHost = port is > 0 and < 65536 ? port : throw new ArgumentException($"Invalid port {port}.");
+                        i++;
+                    }
+                    break;
+                case "--link-join": options.LinkJoin = Next(args, ref i); break;
+                case "--link-local": options.LinkLocalRom = Next(args, ref i); break;
+                case "--seconds": options.Seconds = double.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
+                case "--screenshot": options.ScreenshotPath = Next(args, ref i); break;
+                default:
+                    if (arg.StartsWith('-')) throw new ArgumentException($"Unknown option '{arg}'.");
+                    options.RomPath = arg;
+                    break;
+            }
+        }
+        return options;
+    }
+
+    private static string Next(string[] args, ref int i)
+    {
+        if (i + 1 >= args.Length) throw new ArgumentException($"Option '{args[i]}' requires a value.");
+        return args[++i];
+    }
+}

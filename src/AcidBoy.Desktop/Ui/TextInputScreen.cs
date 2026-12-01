@@ -1,0 +1,63 @@
+using Raylib_cs;
+
+namespace AcidBoy.Desktop.Ui;
+
+/// <summary>
+/// A one-line text field (e.g. the address to join). Enter submits; the callback returns an
+/// error message to keep the screen open, or null to close it.
+/// </summary>
+internal sealed class TextInputScreen : MenuScreen
+{
+    private readonly Func<string, string?> _submit;
+    private readonly string _hint;
+    private readonly int _maxLength;
+    private string _text;
+    private string? _error;
+
+    public TextInputScreen(string title, string label, string initial, string hint, Func<string, string?> submit, int maxLength = 100)
+        : base(title)
+    {
+        _submit = submit;
+        _hint = hint;
+        _maxLength = maxLength;
+        _text = initial;
+        Items.Add(new MenuItem
+        {
+            Label = label,
+            Value = () => _text + (Raylib.GetTime() % 1.0 < 0.5 ? "_" : " "),
+        });
+    }
+
+    public override string? Subtitle => _error ?? _hint;
+
+    protected override string HelpText => "Type   Backspace: delete   Ctrl+V: paste   Enter: OK   Esc: cancel";
+
+    protected override bool HandleInput(MenuSystem menu, UiInput input)
+    {
+        if (input.Back) return false; // default handling closes the screen
+
+        bool ctrl = Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl)
+                    || Raylib.IsKeyDown(KeyboardKey.LeftSuper) || Raylib.IsKeyDown(KeyboardKey.RightSuper);
+        if (ctrl && Raylib.IsKeyPressed(KeyboardKey.V))
+            Append(Raylib.GetClipboardText_() ?? "");
+        else if (!ctrl)
+            Append(input.TypedText);
+
+        if (input.Parent && _text.Length > 0) _text = _text[..^1];
+        if (Raylib.IsKeyPressed(KeyboardKey.Delete)) _text = "";
+
+        if (input.Confirm)
+        {
+            _error = _submit(_text.Trim());
+            if (_error is null) menu.Pop();
+        }
+        return true;
+    }
+
+    private void Append(string text)
+    {
+        foreach (char c in text)
+            if (c is >= ' ' and < (char)127 && _text.Length < _maxLength) _text += c;
+        if (text.Length > 0) _error = null;
+    }
+}

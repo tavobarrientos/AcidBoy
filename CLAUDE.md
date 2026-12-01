@@ -1,0 +1,89 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx`.
+
+```sh
+dotnet build AcidBoy.slnx
+dotnet test tests/AcidBoy.Tests                                          # all xUnit tests
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one class
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
+dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windowed (no ROM: opens the menu)
+dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
+```
+
+There is no linter config. Test ROMs (Blargg, Mooneye, dmg-acid2/cgb-acid2) are not in the repo. Run them by hand in headless mode, which prints serial output and stops early on Blargg `Passed`/`Failed` or the Mooneye success signature. Note that `dmg-acid2` reference images match only with `--gray` (the default palette is green).
+
+Running the desktop app or `SettingsTests`-style code writes to the real settings directory: `%APPDATA%\AcidBoy`, `~/Library/Application Support/AcidBoy` or `~/.config/AcidBoy`.
+
+## Architecture
+
+### Core (`src/AcidBoy.Core`)
+
+The core has no dependencies and is platform independent. `InternalsVisibleTo` exposes its internals to the tests.
+
+- **Timing is driven by the CPU's memory accesses.**
+  - `Cpu.Step()` runs one instruction. Every memory access or internal delay calls `Bus.Tick()`.
+  - `Bus.Tick()` advances the timer, serial port, PPU, APU and (if `Cartridge.RequiresTick`) the cartridge by one M-cycle.
+  - Time is counted in 4 MHz "dots" (`Bus.ElapsedDots`). The PPU and APU get 2 dots per M-cycle in CGB double speed, while the timer and serial port follow the CPU clock.
+  - `GameBoy.RunFrame()` and `RunDots(n)` are the only entry points that run the emulator. Both return early while `Serial.WaitingForLink` is set.
+- **No `IsCgb` checks.** Every difference between consoles goes through `Hardware.HardwareModel`:
+  - `Features` flags, RAM bank counts, post-boot registers, clock rate and `CanRun(header)`.
+  - Built-in singletons: `Dmg`, `Mgb`, `Cgb`, `Agb`, `Sgb`, `Sgb2`.
+  - Components query capabilities (`Model.Supports(HardwareFeatures.X)`).
+  - There is no boot ROM. The model supplies the state the boot ROM would have left.
+- **SGB** (`Sgb/`):
+  - Hooks the joypad register: `SgbPacketReceiver` decodes P1 writes into packets.
+  - Hooks the PPU: it reads `Ppu.ShadeFrame` and colorizes it per 8x8 cell, adding an optional 256x224 border.
+  - The output size is variable, so use `GameBoy.FrameWidth`/`FrameHeight` rather than the screen constants.
+- **Cartridges** (`Cartridges/`):
+  - To add a mapper, subclass `Cartridge` and register its type codes in `Cartridge.Load`.
+  - Battery state beyond plain RAM goes through `ExportSaveData`/`ImportSaveData`. MBC3's RTC appends the 48-byte VBA-M/BGB footer.
+- **Link cable** (`Link/`, `Serial.cs`):
+  - `ISerialLink.TransferStarted(byte)` is called when the internally clocked side starts a transfer.
+  - The partner answers through `Serial.ReceiveFromMaster(byte)`. That method returns its SB and completes the transfer only if it is armed with the external clock.
+  - The master gets the answer through `SetReply(byte)`. If no reply has arrived by completion, `WaitingForLink` stalls the console.
+  - `LocalLink` wires two in-process `Serial`s together.
+  - Transfers move whole bytes; individual bits are not clocked.
+
+### Desktop (`src/AcidBoy.Desktop`)
+
+Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`) handles gamepads only.
+
+- **`DesktopApp`** is the hub: main loop, pacing, menus, hotkeys and the link-cable modes.
+  - Emulation is paced by audio: `Emulate()` runs frames until `AudioOutput` has enough buffered.
+  - `StepFrame` has three paths:
+    - Network: `NetworkLink.Run`.
+    - Local link: two consoles interleaved in 8 slices per frame.
+    - Plain `RunFrame`.
+- **`EmulatorSession`** owns one loaded ROM plus its `.sav` file. A local link holds a second session (`_partner`). Linking a ROM with itself uses `.2.sav` for the second save.
+- **`Link/NetworkLink`** is a BGB-style lockstep over TCP (default port 5738):
+  - Each side runs slices of 1/8 frame and reports `Time`. It may not run more than `MaxLead` dots ahead of its peer.
+  - The message format is versioned by `ProtocolVersion`. Bump it when the wire format changes.
+  - `Poll()` must run every loop iteration, even while paused or in a menu.
+- **`Input/`** abstracts controllers behind `IInputBackend`/`IGamepad`:
+  - `SdlInput` is the primary backend and `RaylibInput` the fallback when SDL3 fails to load.
+  - `InputManager` maps settings bindings to `InputAction`s per player (the keyboard is always player 1) and handles rumble.
+  - Pad bindings are by **position** (`PadInput.South/East/...`), not by printed label. Labels come from `GamepadKind`. Menu confirm/cancel swap on Nintendo pads.
+  - `ControllerMapping` and `MappingRecorder` write SDL mapping strings to `gamecontrollerdb.txt` next to `settings.json`.
+- **`Settings`** is JSON in the per-OS settings directory. Fields added there must also be handled in `Normalize()`/`RestoreDefaults`. Command-line `Options` override settings for a single run only.
+- **`Ui/`** is an immediate-mode menu toolkit:
+  - `MenuSystem` keeps a stack of `MenuScreen`s built from `MenuItem`s (Label/Value/Hint/Enabled/Activate/Adjust).
+  - `UiInput` merges keyboard, mouse and every controller.
+  - Specialized screens (file browser, controls, controllers, mapping wizard, text input) subclass `MenuScreen` and override `HandleInput`.
+- **`Video/`** holds:
+  - `GameView`: a texture plus a `FrameBlender` per displayed console.
+  - `VideoEffects`: a GLSL 3.30 shader for scanlines/LCD/CRT that falls back to unfiltered output if compilation fails.
+
+### Tests (`tests/AcidBoy.Tests`)
+
+- `TestRoms.Create(cartridgeType, romBanks, ..., program:)` builds synthetic ROMs with a valid header. Each bank's first byte is its number, and `program` is placed at 0x100. Most core tests run tiny hand-assembled programs this way.
+- Desktop logic is tested through fakes: `FakeBackend`/`FakePad` for input, and loopback `NetworkLink`s bound to `IPAddress.Loopback`. Keep network tests on loopback so they don't trigger firewall prompts.
+
+## Conventions
+
+- Keep `README.md` in sync when adding user-visible features. It holds the status table, controls, CLI options, layout and known limitations.
+- The project is a git repository hosted at github.com/tavobarrientos/AcidBoy.

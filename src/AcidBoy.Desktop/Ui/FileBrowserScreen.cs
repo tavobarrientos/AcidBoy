@@ -1,0 +1,140 @@
+namespace AcidBoy.Desktop.Ui;
+
+/// <summary>
+/// Cross-platform ROM picker: lists folders and Game Boy ROMs (.gb, .gbc, .sgb). On Windows, going
+/// up from a drive root shows the list of drives. Type a letter to jump to matching entries;
+/// Backspace goes to the parent folder.
+/// </summary>
+internal sealed class FileBrowserScreen : MenuScreen
+{
+    private static readonly string[] RomExtensions = [".gb", ".gbc", ".sgb", ".cgb"];
+
+    private readonly Action<string> _onFileChosen;
+    private string? _directory; // null = drive list (Windows)
+    private string? _error;
+
+    public FileBrowserScreen(string? startDirectory, Action<string> onFileChosen) : base("Open ROM")
+    {
+        _onFileChosen = onFileChosen;
+        _directory = startDirectory is not null && Directory.Exists(startDirectory)
+            ? Path.GetFullPath(startDirectory)
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    }
+
+    public override string? Subtitle => _error ?? _directory ?? "Drives";
+
+    protected override bool SubtitleIsPath => _error is null;
+
+    protected override string HelpText => "Enter: open   Backspace: parent folder   Type: jump   Esc: back";
+
+    public override void OnShow()
+    {
+        if (Items.Count == 0) Navigate(_directory, selectName: null);
+    }
+
+    protected override bool HandleInput(MenuSystem menu, UiInput input)
+    {
+        if (input.Parent)
+        {
+            GoUp();
+            return true;
+        }
+
+        if (input.Typed is { } c && !char.IsWhiteSpace(c))
+        {
+            JumpTo(c);
+            return true;
+        }
+        return false;
+    }
+
+    private void GoUp()
+    {
+        if (_directory is null) return;
+        string current = _directory;
+        string? parent = Directory.GetParent(current)?.FullName;
+        if (parent is not null) Navigate(parent, Path.GetFileName(current.TrimEnd(Path.DirectorySeparatorChar)));
+        else if (OperatingSystem.IsWindows()) Navigate(null, current);
+    }
+
+    /// <summary>Selects the next entry (after the current one) whose name starts with <paramref name="c"/>.</summary>
+    private void JumpTo(char c)
+    {
+        for (int i = 1; i <= Items.Count; i++)
+        {
+            int index = (Selected + i) % Items.Count;
+            string label = Items[index].Label.TrimStart('[');
+            if (label.Length > 0 && char.ToUpperInvariant(label[0]) == char.ToUpperInvariant(c))
+            {
+                Selected = index;
+                EnsureVisible();
+                return;
+            }
+        }
+    }
+
+    private void Navigate(string? directory, string? selectName)
+    {
+        var items = new List<MenuItem>();
+        try
+        {
+            if (directory is null)
+            {
+                foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
+                {
+                    string root = drive.RootDirectory.FullName;
+                    string label = string.IsNullOrEmpty(drive.VolumeLabel) ? root : $"{root}  ({drive.VolumeLabel})";
+                    items.Add(new MenuItem { Label = label, Activate = () => Navigate(root, null) });
+                }
+            }
+            else
+            {
+                var info = new DirectoryInfo(directory);
+                if (info.Parent is not null || OperatingSystem.IsWindows())
+                    items.Add(new MenuItem { Label = "..", Hint = "Parent folder", Activate = GoUp });
+
+                foreach (var dir in info.EnumerateDirectories()
+                             .Where(d => !IsHidden(d))
+                             .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    string path = dir.FullName;
+                    items.Add(new MenuItem { Label = dir.Name + "/", Activate = () => Navigate(path, null) });
+                }
+
+                foreach (var file in info.EnumerateFiles()
+                             .Where(f => !IsHidden(f) && RomExtensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase))
+                             .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    string path = file.FullName;
+                    long kib = Math.Max(1, file.Length / 1024);
+                    items.Add(new MenuItem
+                    {
+                        Label = file.Name,
+                        Value = () => kib >= 1024 ? $"{kib / 1024} MiB" : $"{kib} KiB",
+                        Activate = () => _onFileChosen(path),
+                    });
+                }
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            _error = $"Cannot open {directory}: {ex.Message}";
+            return; // stay in the current folder
+        }
+
+        _error = null;
+        _directory = directory;
+        Items.Clear();
+        Items.AddRange(items);
+        if (Items.Count == 0)
+            Items.Add(new MenuItem { Label = "(no ROMs or folders here)", Enabled = () => false });
+
+        ResetScroll();
+        Selected = selectName is null ? 0 : Math.Max(0, Items.FindIndex(i => i.Label.TrimEnd('/') == selectName || i.Label.StartsWith(selectName, StringComparison.Ordinal)));
+        if (selectName is null && Items.Count > 1 && Items[0].Label == "..") Selected = 1;
+        EnsureVisible();
+    }
+
+    private static bool IsHidden(FileSystemInfo info) =>
+        info.Name.StartsWith('.') || (info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0;
+}

@@ -1,0 +1,146 @@
+using AcidBoy.Core.Hardware;
+using AcidBoy.Core.Link;
+
+namespace AcidBoy.Core;
+
+/// <summary>
+/// Serial port (SB 0xFF01, SC 0xFF02) and the console's end of the link cable.
+/// <para>
+/// With no cable (<see cref="Link"/> null), transfers driven by the internal clock complete after
+/// 8 bits and shift in 0xFF; transfers waiting for an external clock never complete.
+/// </para>
+/// <para>
+/// With a cable, the console that starts a transfer with its internal clock is the master: its
+/// byte is sent to the partner when the transfer starts (<see cref="ISerialLink.TransferStarted"/>)
+/// and the partner's byte is shifted in when the 8 bits are done. The partner (slave) receives the
+/// byte through <see cref="ReceiveFromMaster"/>, which completes its transfer if it was waiting
+/// for an external clock. If the reply has not arrived when the master's transfer ends (network
+/// play), <see cref="WaitingForLink"/> is set and the console pauses until <see cref="SetReply"/>.
+/// </para>
+/// Every outgoing byte is also reported via <see cref="ByteTransferred"/>, which is how test ROMs
+/// (e.g. Blargg's) print their results.
+/// </summary>
+public sealed class Serial
+{
+    private readonly Interrupts _interrupts;
+    private readonly bool _fastSerial;
+    private byte _data;
+    private byte _control;
+    private int _remaining;
+    private bool _transferring;
+    private byte? _reply;
+
+    public Serial(Interrupts interrupts, HardwareModel model)
+    {
+        _interrupts = interrupts;
+        _fastSerial = model.Supports(HardwareFeatures.FastSerial);
+    }
+
+    public event Action<byte>? ByteTransferred;
+
+    /// <summary>The cable's other end, or null when nothing is plugged in.</summary>
+    public ISerialLink? Link { get; set; }
+
+    /// <summary>
+    /// True while a master transfer has finished shifting but the partner's byte has not arrived.
+    /// <see cref="GameBoy.RunFrame"/> and <see cref="GameBoy.RunDots"/> stop until it does.
+    /// </summary>
+    public bool WaitingForLink { get; private set; }
+
+    /// <summary>True while this console is armed to receive a transfer clocked by the partner.</summary>
+    public bool WaitingForExternalClock => (_control & 0x81) == 0x80;
+
+    public void Tick(int cycles)
+    {
+        if (!_transferring || WaitingForLink) return;
+        _remaining -= cycles;
+        if (_remaining > 0) return;
+
+        if (Link is not null && _reply is null)
+        {
+            WaitingForLink = true;
+            return;
+        }
+        Complete(_reply ?? 0xFF);
+    }
+
+    /// <summary>The partner's byte for the current master transfer (may arrive before or after it ends).</summary>
+    public void SetReply(byte data)
+    {
+        if (!_transferring) return;
+        _reply = data;
+        if (WaitingForLink) Complete(data);
+    }
+
+    /// <summary>
+    /// The partner (as master) clocked a byte into this console. Returns the byte this console
+    /// shifted out. If this console was armed for an external clock, its transfer completes with
+    /// <paramref name="data"/>; otherwise its registers are left alone.
+    /// </summary>
+    public byte ReceiveFromMaster(byte data)
+    {
+        byte outgoing = _data;
+        if (!WaitingForExternalClock) return outgoing;
+
+        ByteTransferred?.Invoke(outgoing);
+        _data = data;
+        _control &= 0x7F;
+        _interrupts.Request(InterruptFlags.Serial);
+        return outgoing;
+    }
+
+    /// <summary>
+    /// Unplugs <paramref name="link"/> if it is the attached cable. A master transfer waiting for
+    /// a reply completes as if nothing were connected (0xFF).
+    /// </summary>
+    public void Disconnect(ISerialLink link)
+    {
+        if (!ReferenceEquals(Link, link)) return;
+        Link = null;
+        if (WaitingForLink) Complete(0xFF);
+    }
+
+    public byte Read(ushort address) => address switch
+    {
+        0xFF01 => _data,
+        0xFF02 => (byte)(_control | (_fastSerial ? 0x7C : 0x7E)),
+        _ => 0xFF,
+    };
+
+    public void Write(ushort address, byte value)
+    {
+        if (address == 0xFF01)
+        {
+            _data = value;
+            return;
+        }
+
+        _control = (byte)(value & (_fastSerial ? 0x83 : 0x81));
+        if ((_control & 0x81) != 0x81)
+        {
+            // Stopping a transfer (or switching to the external clock) cancels our own one.
+            _transferring = false;
+            WaitingForLink = false;
+            return;
+        }
+
+        ByteTransferred?.Invoke(_data);
+        // 8192 Hz shift clock -> 512 CPU clocks per bit (fast serial mode: 32x faster).
+        int perBit = _fastSerial && (_control & 0x02) != 0 ? 16 : 512;
+        _remaining = perBit * 8;
+        _transferring = true;
+        WaitingForLink = false;
+        _reply = null;
+        Link?.TransferStarted(_data);
+    }
+
+    private void Complete(byte incoming)
+    {
+        _transferring = false;
+        WaitingForLink = false;
+        _reply = null;
+        _data = incoming;
+        _control &= 0x7F;
+        _interrupts.Request(InterruptFlags.Serial);
+    }
+}
