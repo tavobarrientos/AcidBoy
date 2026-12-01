@@ -1,0 +1,69 @@
+# AcidBoy documentation
+
+AcidBoy is a Game Boy / Game Boy Color emulator written in C# (.NET 10). AcidBoy Online adds
+accounts, lobbies, chat and link-cable play over the internet, with an admin dashboard for the
+people who run the server.
+
+```mermaid
+flowchart LR
+    subgraph PC1["Player 1's PC"]
+        E1["AcidBoy emulator<br/>(AcidBoy.Desktop + AcidBoy.Core)"]
+    end
+    subgraph PC2["Player 2's PC"]
+        E2["AcidBoy emulator"]
+    end
+    subgraph Server["AcidBoy server (ASP.NET Core)"]
+        API["REST API<br/>/auth, /me, /leaderboards"]
+        Hub["Lobby hub (SignalR)<br/>/hubs/lobby"]
+        Relay["Link relay (WebSocket)<br/>/relay/{matchId}"]
+        Admin["Admin dashboard (Blazor)<br/>/admin"]
+    end
+    DB[(PostgreSQL)]
+    GH["GitHub / Discord / Google<br/>(OAuth)"]
+    Staff["Staff browser"]
+
+    E1 -- HTTPS --> API
+    E2 -- HTTPS --> API
+    E1 <-- WebSocket --> Hub
+    E2 <-- WebSocket --> Hub
+    E1 <-- "link cable bytes" --> Relay
+    Relay <-- "link cable bytes" --> E2
+    Staff -- HTTPS --> Admin
+    API --- DB
+    Hub --- DB
+    Relay --- DB
+    Admin --- DB
+    API -. sign-in .-> GH
+    Admin -. sign-in .-> GH
+```
+
+## Contents
+
+| | Page | What it covers |
+|---|---|---|
+| Start here | [Getting started](getting-started.md) | Build, run, test; set up a local server with sign-in and two linked emulators |
+| Emulator | [Emulator core](emulator/core.md) | CPU, bus timing, PPU, APU, hardware models, Super Game Boy, cartridges and saves |
+| | [Desktop app](emulator/desktop-app.md) | Window, main loop, menus, settings, controls, controllers, video effects, command line |
+| | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 4) |
+| | [Online client](emulator/online-client.md) | Sign-in, lobby, chat, challenges, friends, match history, records and leaderboards in the emulator |
+| | [Win detection](emulator/win-detection.md) | Result trackers for Tetris, Dr. Mario and Pokémon, and how to add a game |
+| Game server | [Server overview](server/overview.md) | Components, configuration, deployment |
+| | [Authentication](server/authentication.md) | OAuth for a desktop app (loopback + PKCE), tokens, the dev login, bans |
+| | [REST API](server/api.md) | Every HTTP endpoint and its data |
+| | [Lobby hub](server/lobby-hub.md) | The real-time lobby: presence, channels, rooms, chat, challenges |
+| | [Link relay](server/relay.md) | How two emulators' link cables are joined through the server |
+| | [Data model and results](server/data-model.md) | Database tables, match outcomes, records, leaderboards |
+| Admin panel | [Admin dashboard](admin/dashboard.md) | Access, roles, every page, moderation and its effects, security, styling |
+| Contributing | [Development guide](development.md) | Repository layout, tests, conventions and how to extend each part |
+| | [Troubleshooting](troubleshooting.md) | Common problems and how to diagnose them |
+
+## Projects at a glance
+
+| Project | Path | Role |
+|---|---|---|
+| `AcidBoy.Core` | `src/AcidBoy.Core` | The emulator itself; no dependencies, platform independent |
+| `AcidBoy.Desktop` | `src/AcidBoy.Desktop` | The `acidboy` app: window, audio, input, menus, link cable, AcidBoy Online client |
+| `AcidBoy.Online.Contracts` | `src/server/AcidBoy.Online.Contracts` | Data types and hub method names shared by the server and the emulator |
+| `AcidBoy.Server` | `src/server/AcidBoy.Server` | The game server: auth, lobby, relay, results, admin dashboard |
+| `AcidBoy.Tests` | `tests/AcidBoy.Tests` | Emulator and desktop tests |
+| `AcidBoy.Server.Tests` | `tests/AcidBoy.Server.Tests` | Server integration tests (PostgreSQL in Docker) |

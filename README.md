@@ -2,6 +2,15 @@
 
 A Game Boy / Game Boy Color emulator written in C# (.NET 10). Runs on Windows, macOS and Linux.
 
+**Full documentation is in [`docs/`](docs/README.md):**
+- [getting started](docs/getting-started.md);
+- the emulator: [core](docs/emulator/core.md), [desktop app](docs/emulator/desktop-app.md),
+  [link cable](docs/emulator/link-cable.md), [online client](docs/emulator/online-client.md) and
+  [win detection](docs/emulator/win-detection.md);
+- the [game server](docs/server/overview.md);
+- the [admin dashboard](docs/admin/dashboard.md);
+- [development](docs/development.md) and [troubleshooting](docs/troubleshooting.md).
+
 ## Status
 
 | Component | Notes |
@@ -13,6 +22,7 @@ A Game Boy / Game Boy Color emulator written in C# (.NET 10). Runs on Windows, m
 | APU | 2 square channels (one with sweep), wave, noise; stereo panning; high-pass output filter |
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
 | AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
+| Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 Verified with: Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `halt_bug`; `dmg-acid2` and `cgb-acid2`;
@@ -187,9 +197,14 @@ Main menu > **Link cable...** connects two games for trading, battles and versus
 Network play runs in **lockstep**: each side reports how far it has emulated and never runs more than
 half a frame ahead of the other (**Network sync: LAN**), so games see the same timing as with a real
 cable. Latency therefore slows both games down; **Network sync: Internet** allows four frames of drift,
-which keeps high-latency links playable but can upset games with tight link timing. When a side
-stops (menu, pause, slow connection) the other shows "Waiting for link partner...". Fast forward is
-off while linked.
+which keeps high-latency links playable. Link transfers are timestamped and a listening game never
+runs ahead of its partner, so link protocols stay correct at any drift (see
+[Link cable](docs/emulator/link-cable.md)). When a side stops, the other says why:
+- "X is in the menu";
+- "X paused the game";
+- "X is not responding" (after 20 s of silence the link closes).
+
+A permanent indicator in the bottom-right corner shows the link state. Fast forward is off while linked.
 
 ## AcidBoy Online
 
@@ -213,11 +228,40 @@ ports. It needs an AcidBoy server (see [Running the server](#running-the-server)
   **Internet** sync. Challenges and room invites pop up in the top-right corner, even mid-game.
   Press **Y** to accept or **N** to decline, or answer from **Online** in the menu.
 - **Friends**: search players by name, send and accept requests, see who is online or linked.
-- **Match history** lists who you linked with, the games, the duration and how the session ended.
-  For the English releases of Pokémon Red/Blue/Yellow and Gold/Silver/Crystal, AcidBoy also
-  records finished **trades** (who gave which Pokémon) and **link battle** winners. Both emulators
-  report what they saw, and the result is marked *verified* when the reports match. Species are shown
-  by the games' internal index numbers.
+- **Match history** lists who you linked with, the games, the duration and how the session ended,
+  with a W/L/D badge and the score when a winner was detected. Open a match to see every round,
+  battle and trade, and who ended the link.
+- **My records** shows your wins, losses and draws in each game. **Leaderboards** ranks players per
+  game by verified match wins.
+
+#### Win detection
+
+While two players are linked, AcidBoy watches the game's memory and reports each round, set and
+trade. Both emulators report what they saw, and a result only counts (*verified*) when both reports
+match. A set result decides the match at once. Otherwise the player with more verified round wins
+when the match ends is the winner.
+
+| Game | What is detected |
+|---|---|
+| Tetris | Each 2-player round (win, loss or draw) and the set (first to 5 wins) |
+| Dr. Mario | Each 2-player round (win, loss or draw) and the match (first to 3 wins) |
+| Pokémon Red, Blue, Yellow (English) | Link battle winners with both lead Pokémon, and trades (by name) |
+| Pokémon Gold, Silver, Crystal (English) | Link battle winners with both lead Pokémon, and trades (by name) |
+
+The trackers use addresses from public disassemblies:
+- **Tetris:** kaspermeerts/tetris.
+- **Dr. Mario:** gbbolt/drmario-gbbolt.
+- **Pokémon:** pret.
+
+More PvP games can be added one at a time:
+- puzzle games: Tetris DX, Yoshi, Yoshi's Cookie, Kirby's Star Stacker, Tetris Attack, Pokémon Puzzle Challenge, Puyo Puyo;
+- sports games: Tennis, Golf, Baseball, Mario Tennis, Mario Golf, F-1 Race;
+- others: Wario Blast, Super Mario Bros. Deluxe, the Pokémon Trading Card Game, Dragon Warrior Monsters.
+
+The admin dashboard lists the most-played linked games that have no tracker yet. To find where a new
+game keeps its state:
+1. Run a Debug build and press **F9** at two moments, for example mid-round and on the "you win" screen. Each press writes a RAM dump to `<settings folder>/ram-dumps`.
+2. Run `acidboy --ram-diff a.ram b.ram` to list the bytes that changed.
 
 ### Running the server
 
@@ -254,12 +298,74 @@ Put the server behind HTTPS (a reverse proxy is fine; `X-Forwarded-*` headers ar
 state (who is in which channel, chat, rooms and challenges) lives in memory, so run a single
 instance. Accounts, friendships, matches and results are stored in PostgreSQL.
 
+### Admin dashboard
+
+`https://<your server>/admin` is a web dashboard for staff only. Its pages:
+
+- **Overview:** players online, live links, and charts for matches, sign-ups, how matches ended and the top games. It also shows win-detection coverage and the popular games that still have no tracker.
+- **Live:** channels and rooms with their players, and the links being relayed.
+- **Players:** search players and open their profiles, with each player's W/L record per game.
+- **Matches:** filter by player, game, outcome and date. Each match page shows:
+  - both players with their ROM fingerprints;
+  - a timeline, including who ended the link;
+  - the winner and score;
+  - every result, with both players' reports side by side when they disagree.
+- **Leaderboards:** the top players in each game.
+- **Chat:** recent messages in every channel and room.
+- **Channels** and **Roles** (Admins only).
+- **Audit log:** every staff action.
+
+| | Moderator | Admin |
+|---|---|---|
+| Live view, stats, players, chat | ✓ | ✓ |
+| Kick from a lobby, mute or ban players (timed or permanent) | ✓ | ✓ |
+| Moderate other staff | | ✓ (Admins must be demoted first) |
+| Create, edit, reorder and delete channels | | ✓ |
+| Grant and remove roles | | ✓ |
+| Audit log | own actions | everyone's |
+
+**How a punished player is affected:**
+- **Banned:** signed out everywhere at once, any relayed link ends, and signing in is refused with the reason until the ban expires.
+- **Muted:** can't chat.
+- **Kicked:** leaves their channel or room.
+
+In each case the player sees the reason in the emulator.
+
+**Security:**
+- **Staff sign in with GitHub only.** The developer name-only sign-in never opens the dashboard.
+- **The dashboard has its own cookie**, limited to `/admin`, `HttpOnly`, `SameSite=Strict` and valid for 8 hours. Game tokens are never accepted there.
+- **Roles are checked against the database on every request and every action**, so removing someone's role takes effect at once.
+- **Changes are protected and logged:** they require the dashboard's anti-forgery token, are rate-limited per staff member, and are written to the audit log.
+
+**Setup:**
+
+1. Create a GitHub OAuth app (GitHub > Settings > Developer settings > OAuth Apps). Use
+   `http://localhost:5280/auth/callback/github` as the callback for local testing, or
+   `https://<your server>/auth/callback/github` in production.
+2. Configure the server, including the first Admin. That's your numeric GitHub user id; see
+   `gh api user --jq .id` or `https://api.github.com/users/<name>`:
+
+   ```sh
+   cd src/server/AcidBoy.Server
+   dotnet user-secrets set "Auth:Providers:github:ClientId" "<client id>"
+   dotnet user-secrets set "Auth:Providers:github:ClientSecret" "<client secret>"
+   dotnet user-secrets set "Admin:Bootstrap:0" "github:<your numeric GitHub id>"
+   ```
+
+3. Open `/admin` and sign in with GitHub. Bootstrap identities are always Admins. Add more staff
+   from **Roles**; they must have signed in with GitHub once, either in AcidBoy or on the dashboard.
+
+**Styling:** the dashboard uses Tailwind CSS v4.
+- The build downloads the standalone Tailwind CLI (pinned version and SHA-256) into `obj/tailwind/` and compiles `Admin/Styles/admin.css`. No Node or CDN is needed.
+- Offline, build with `-p:AcidBoySkipTailwind=true` to keep the last generated CSS.
+
 ## Command line
 
 ```
 acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--scale n]
         [--filter none|scanlines|lcd|crt|smooth] [--mute]
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
+acidboy --ram-diff a.ram b.ram
 acidboy rom --headless [--seconds n] [--screenshot out.png]
 ```
 
@@ -281,8 +387,8 @@ src/AcidBoy.Desktop    Raylib frontend: DesktopApp (window, input, pacing), Audi
                        headless runner (Program)
   Video/               Shader filters (VideoEffects), frame blending (FrameBlender), GameView
   Link/                NetworkLink: link cable over TCP or the online relay, with lockstep sync
-  Online/              AcidBoy Online client: sign-in (OAuth loopback + PKCE), lobby hub, menus,
-                       Pokémon trade/battle result trackers
+  Online/              AcidBoy Online client: sign-in (OAuth loopback + PKCE), lobby hub, menus
+    Games/             Result trackers (Tetris, Dr. Mario, Pokémon), Pokémon names, RAM dumps
   Input/               Controllers: SDL3 and Raylib backends, InputManager (players, bindings, rumble),
                        mapping recorder for unrecognized controllers
   Ui/                  Menu toolkit (MenuScreen, UiInput), file browser, controls, controllers and
@@ -291,6 +397,7 @@ src/server
   AcidBoy.Online.Contracts  DTOs and hub method names shared by the server and the emulator
   AcidBoy.Server       ASP.NET Core server: auth (JWT + refresh tokens, OAuth), SignalR lobby hub,
                        WebSocket link relay, EF Core / PostgreSQL (Data/Migrations)
+    Admin/             Staff dashboard: Blazor Server components, Tailwind CSS v4 styles, AdminService
   docker-compose.yml   Development database
 tests/AcidBoy.Tests    xUnit tests (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;

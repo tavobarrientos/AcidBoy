@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+User and developer documentation lives in `docs/` (start at `docs/README.md`); keep it in sync with user-visible changes, along with `README.md`.
+
 ## Commands
 
 .NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx`.
@@ -90,8 +92,13 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - Test hooks in the constructor take an HTTP handler, a relay connector and hub transport options.
   - `OAuthLoopback` does the browser sign-in: a loopback TCP listener plus PKCE.
   - On `MatchReady`, `DesktopApp.StartOnlineMatch` builds a `NetworkLink.Connect` over `OpenRelayAsync`, a `WebSocketStream`.
-  - `GameResults.cs` holds the Pokémon trackers. WRAM addresses come from pret `.sym` files and are read through `Bus.PeekWram`.
-  - Result payloads use host/guest, so both players' reports serialize identically.
+  - **`Online/Games/`** holds the result trackers, registered in `GameResultTrackers.For` by header title:
+    - `GameResultTracker` is the base class. It turns this console's "I won" into host/guest payloads so both players' reports are byte-identical. Results are `Battle` (a round) or `Set`.
+    - `RoundCounterTracker` handles games with per-side win counters: Tetris and Dr. Mario.
+    - `PokemonTracker` handles battles and trades, with names from `PokemonNames`.
+    - Memory is read through `Bus.Peek`, which covers WRAM banks and HRAM.
+    - Addresses come from public disassemblies, which are cited in each tracker.
+  - **Adding a game:** dump RAM with F9 (Debug builds), compare dumps with `--ram-diff`, add a tracker and its key in `GameKeys`, then add tests that drive the memory through the game's states (`VersusTrackerTests`).
 - `NetworkLink` works over any `Stream`. Disposing closes the stream on a background task, because a WebSocket close waits for the server.
 
 ### Server (`src/server`)
@@ -107,6 +114,18 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
     - `Expect` ends matches nobody connected to.
   - **`RelayTickets`:** single-use HMAC tickets that expire after 30 s.
   - **`MatchService`/`FriendService`:** EF Core over PostgreSQL. Migrations live in `Data/Migrations`.
+    - **Outcomes:** `MatchService.UpdateOutcomeAsync` runs after every report and at the match's end. Only verified results count. A `Set` decides the match at once; otherwise the majority of rounds decides it when the match ends.
+    - **Records:** `PlayerGameRecord` rows are rebuilt from decided matches, which keeps them idempotent.
+    - **Leaderboards:** `LeaderboardService` reads the records and caches them, with a version per game so new results show at once.
+- **Admin dashboard (`Admin/`)** is Blazor Server, hosted in an `app.Map("/admin", …)` branch with its own routing, authentication, authorization and antiforgery:
+  - **Sign-in:** GitHub only, through `/admin/login/github` and `/admin/signin-complete`. That flow checks the claim issuer is `github`, then issues the `AdminCookie` cookie, which is limited to `/admin`.
+  - **Schemes:** `AdminSetup.Scheme` is a policy scheme that forwards to the cookie. Tests swap in `TestAdminHandler` through its `ForwardDefaultSelector`.
+  - **Policies:** `Moderator` and `Admin`. `StaffRoleHandler` reads the role from the database on each check.
+  - **Bootstrap:** `Admin:Bootstrap` lists `github:<id>` identities that are always Admins.
+  - **`AdminService`:** every query and action goes through it. Each one calls `ActorAsync`, which clears the change tracker and re-checks the role, because a circuit outlives role changes. Each change writes an `AuditEntry`.
+  - **Enforcement:** bans go through `ModerationCache` (checked in JwtBearer `OnTokenValidated`), `TokenService.RevokeAllAsync`, `LinkRelay.EndMatchesFor` (`MatchEndReason.Moderated`) and `LobbyState.DisconnectAccountAsync`. Mutes and kicks also live in `LobbyState`. Players see `LobbyClient.Notice` messages.
+  - **Pages** derive from `AdminPage`, which wraps actions in `RunAsync` and runs timer refreshes in `RefreshAsync`, one database operation at a time.
+  - **Styles:** Tailwind v4 through the standalone CLI in the `AcidBoyTailwind` MSBuild target. The version and SHA-256 are pinned in the csproj, and the output `wwwroot/admin.css` is gitignored. Skip the step with `-p:AcidBoySkipTailwind=true`.
 - Server tests use `ServerFixture`: a Testcontainers Postgres plus `WebApplicationFactory`, with SignalR over long polling. `[DockerFact]` skips them without Docker.
 - `LiveServerTests` run only when `ACIDBOY_SERVER_URL` is set.
 
