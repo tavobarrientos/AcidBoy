@@ -5,6 +5,7 @@ using System.Net.WebSockets;
 using System.Threading.Channels;
 using AcidBoy.Online;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -51,6 +52,8 @@ public sealed class ServerCollection : ICollectionFixture<ServerFixture>
 /// <summary>One PostgreSQL container and one in-memory AcidBoy server shared by the integration tests.</summary>
 public sealed class ServerFixture : IAsyncLifetime
 {
+    /// <summary>Promoted to Admin by configuration (Admin:Bootstrap).</summary>
+    public const string BootstrapIdentity = "github:bootstrap-test-1";
     public const string SigningKey = "dGVzdC1zaWduaW5nLWtleS10ZXN0LXNpZ25pbmcta2V5LTEyMzQ1Njc4OTA=";
     private PostgreSqlContainer? _db;
     private WebApplicationFactory<Program>? _factory;
@@ -69,6 +72,8 @@ public sealed class ServerFixture : IAsyncLifetime
             web.UseSetting("Auth:SigningKey", SigningKey);
             web.UseSetting("Auth:EnableDevLogin", "true");
             web.UseSetting("Relay:WaitForPartner", "00:00:03");
+            web.UseSetting("Admin:Bootstrap:0", BootstrapIdentity);
+            web.ConfigureTestServices(TestAdminHandler.Register);
         });
         _factory.CreateClient().Dispose(); // starts the server and runs the migrations
     }
@@ -132,6 +137,7 @@ public sealed class TestPlayer(ServerFixture server, HttpClient http, TokenRespo
                 LobbyClient.PresenceChanged => [typeof(PresenceDto)],
                 LobbyClient.FriendUpdated => [typeof(FriendDto)],
                 LobbyClient.RoomInvite => [typeof(RoomInviteDto)],
+                LobbyClient.Notice => [typeof(string)],
                 _ => Type.EmptyTypes,
             };
             hub.On(method, types, args =>

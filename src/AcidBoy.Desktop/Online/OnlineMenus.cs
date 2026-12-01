@@ -125,8 +125,20 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         items.Add(new MenuItem
         {
             Label = "Match history...",
-            Hint = "Who you linked with, when, and what happened",
+            Hint = "Who you linked with, when, and who won",
             Activate = () => menu.Push(CreateHistoryScreen()),
+        });
+        items.Add(new MenuItem
+        {
+            Label = "My records...",
+            Hint = "Your wins, losses and draws in each game",
+            Activate = () => menu.Push(CreateRecordsScreen()),
+        });
+        items.Add(new MenuItem
+        {
+            Label = "Leaderboards...",
+            Hint = "The top players in each game",
+            Activate = () => menu.Push(CreateLeaderboardGamesScreen()),
         });
         items.Add(new MenuItem
         {
@@ -400,10 +412,10 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             var m = match;
             items.Add(new MenuItem
             {
-                Label = $"{m.Opponent.DisplayName} - {(m.GameTitle.Length > 0 ? m.GameTitle : "no game")}",
-                Value = () => $"{m.StartedAt.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture)}  {Duration(m)}",
-                Hint = Outcome(m),
-                Activate = () => menu.Push(CreateMatchScreen(m)),
+                Label = $"{Badge(m.Outcome)}{m.Opponent.DisplayName} - {GameName(m)}",
+                Value = () => $"{Score(m)}{m.StartedAt.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture)}",
+                Hint = $"{OutcomeText(m)} · {Outcome(m)} · {Duration(m)}",
+                Activate = () => client.LoadMatch(m.MatchId, detail => menu.Push(CreateMatchScreen(detail))),
             });
         }
         if (client.History.Count == 0) items.Add(new MenuItem { Label = "No matches yet", Enabled = () => false });
@@ -413,24 +425,117 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         CloseWhen = () => !client.IsOnline,
     };
 
-    private MenuScreen CreateMatchScreen(MatchSummaryDto match)
+    private MenuScreen CreateMatchScreen(MatchDetailDto detail)
     {
+        var match = detail.Summary;
         var screen = new MenuScreen($"vs {match.Opponent.DisplayName}")
         {
-            Status = () => $"{match.GameTitle} vs {match.OpponentGameTitle}  -  {Outcome(match)}",
+            Status = () => $"{OutcomeText(match)}{(match.Outcome is MatchOutcome.Won or MatchOutcome.Lost or MatchOutcome.Draw ? $" {match.Wins}-{match.Losses}" : "")}  ·  {GameName(match)}",
         };
+        void Info(string label, string value) =>
+            screen.Items.Add(new MenuItem { Label = label, Value = () => value, Enabled = () => false });
+
+        Info("Your game", match.GameTitle.Length > 0 ? match.GameTitle : "none");
+        Info("Their game", match.OpponentGameTitle.Length > 0 ? match.OpponentGameTitle : "none");
+        Info("Started", match.StartedAt.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture));
+        Info("Length", Duration(match));
+        Info("Ended", detail.EndedBy is { } by && match.EndReason is not null
+            ? $"{Outcome(match)} ({(by.Id == client.Account?.Id ? "you" : by.DisplayName)})" : Outcome(match));
         foreach (var result in match.Results)
             screen.Items.Add(new MenuItem
             {
                 Label = MatchResults.Describe(result, match),
                 Value = () => result.Verified ? "Verified" : "One side only",
+                Hint = result.Verified ? "Both emulators saw the same result" : "Only one emulator reported this; it doesn't count",
                 Enabled = () => false,
             });
-        if (match.Results.Count == 0) screen.Items.Add(new MenuItem { Label = "No trades or battles recorded", Enabled = () => false });
+        if (match.Results.Count == 0) Info("No rounds, battles or trades recorded", "");
         if (client.Friends.All(f => f.Account.Id != match.Opponent.Id))
             screen.Items.Add(new MenuItem { Label = $"Add {match.Opponent.DisplayName} as a friend", Activate = () => client.AddFriend(match.Opponent) });
         return screen;
     }
+
+    private MenuScreen CreateRecordsScreen() => new LiveMenuScreen("My records", () => client.Version, items =>
+    {
+        foreach (var record in client.Records)
+        {
+            var r = record;
+            int played = r.Wins + r.Losses + r.Draws;
+            items.Add(new MenuItem
+            {
+                Label = r.GameName,
+                Value = () => $"{r.Wins}W {r.Losses}L {r.Draws}D",
+                Hint = $"{played} match{(played == 1 ? "" : "es")}, rounds {r.RoundsWon}-{r.RoundsLost}, last played {r.LastPlayedAt.ToLocalTime():MMM d}",
+                Activate = () => client.LoadLeaderboard(r.GameKey, board => menu.Push(CreateLeaderboardScreen(board))),
+            });
+        }
+        if (client.Records.Count == 0)
+            items.Add(new MenuItem { Label = "No results yet: win a verified match in a supported game", Enabled = () => false });
+    })
+    {
+        Shown = client.LoadRecords,
+        CloseWhen = () => !client.IsOnline,
+    };
+
+    private MenuScreen CreateLeaderboardGamesScreen() => new LiveMenuScreen("Leaderboards", () => client.Version, items =>
+    {
+        foreach (var game in client.LeaderboardGames)
+        {
+            var g = game;
+            items.Add(new MenuItem
+            {
+                Label = g.GameName,
+                Value = () => $"{g.Players} player{(g.Players == 1 ? "" : "s")}",
+                Activate = () => client.LoadLeaderboard(g.GameKey, board => menu.Push(CreateLeaderboardScreen(board))),
+            });
+        }
+        if (client.LeaderboardGames.Count == 0) items.Add(new MenuItem { Label = "No results yet", Enabled = () => false });
+    })
+    {
+        Shown = client.LoadLeaderboardGames,
+        CloseWhen = () => !client.IsOnline,
+    };
+
+    private MenuScreen CreateLeaderboardScreen(LeaderboardDto board)
+    {
+        var screen = new MenuScreen($"{board.GameName} leaderboard") { Status = () => "Ranked by verified match wins" };
+        foreach (var entry in board.Entries)
+        {
+            var e = entry;
+            bool me = e.Player.Id == client.Account?.Id;
+            screen.Items.Add(new MenuItem
+            {
+                Label = $"{e.Rank}. {e.Player.DisplayName}{(me ? "  (you)" : "")}",
+                Value = () => $"{e.Wins}W {e.Losses}L {e.Draws}D  {e.WinRate:P0}",
+                Enabled = () => !me,
+                Activate = () => menu.Push(CreatePlayerScreen(e.Player, PresenceStatus.Offline)),
+            });
+        }
+        if (board.Entries.Count == 0) screen.Items.Add(new MenuItem { Label = "Nobody yet", Enabled = () => false });
+        return screen;
+    }
+
+    private static string GameName(MatchSummaryDto match) =>
+        match.GameKey is { } key ? GameKeys.NameOf(key) : match.GameTitle.Length > 0 ? match.GameTitle : "no game";
+
+    private static string Badge(MatchOutcome outcome) => outcome switch
+    {
+        MatchOutcome.Won => "[W] ",
+        MatchOutcome.Lost => "[L] ",
+        MatchOutcome.Draw => "[D] ",
+        _ => "",
+    };
+
+    private static string Score(MatchSummaryDto match) =>
+        match.Outcome == MatchOutcome.Undecided && match.Wins + match.Losses + match.Draws == 0 ? "" : $"{match.Wins}-{match.Losses}  ";
+
+    private static string OutcomeText(MatchSummaryDto match) => match.Outcome switch
+    {
+        MatchOutcome.Won => "You won",
+        MatchOutcome.Lost => "You lost",
+        MatchOutcome.Draw => "Draw",
+        _ => match.Results.Count > 0 ? "No verified winner" : "No winner recorded",
+    };
 
     private static string Duration(MatchSummaryDto match)
     {
@@ -446,6 +551,7 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         MatchEndReason.Disconnect => "A connection dropped",
         MatchEndReason.Timeout => "Ended after a long pause",
         MatchEndReason.NeverConnected => "The link never connected",
+        MatchEndReason.Moderated => "Ended by a moderator",
         _ => "Ended by a server problem",
     };
 

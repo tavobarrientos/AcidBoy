@@ -1,0 +1,34 @@
+/*
+ * AcidBoy admin dashboard styles (Tailwind CSS v4).
+ * Built by the AcidBoyTailwind target in AcidBoy.Server.csproj into wwwroot/admin.css.
+ */
+@import "tailwindcss";
+
+/* Scan the Razor components for the classes they use. */
+@source "../Components";
+
+@theme {
+  /* The emulator's menu highlight (UiStyle.Highlight #4EC4A6) as a full scale. */
+  --color-acid-50: #effcf8;
+  --color-acid-100: #d6f7ec;
+  --color-acid-200: #b0eedb;
+  --color-acid-300: #7fe0c6;
+  --color-acid-400: #5fd1b5;
+  --color-acid-500: #4ec4a6;
+  --color-acid-600: #2f9d84;
+  --color-acid-700: #267d6b;
+  --color-acid-800: #226457;
+  --color-acid-900: #1f5249;
+  --color-acid-950: #0d2f2a;
+}
+
+@layer base {
+  html {
+    color-scheme: light dark;
+  }
+
+  /* Blazor shows this element (by inline style) when the dashboard loses its connection. */
+  #blazor-error-ui .reload {
+    cursor: pointer;
+  }
+}

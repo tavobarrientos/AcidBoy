@@ -1,0 +1,10 @@
+<li class="relative">
+    <span class="absolute -left-[1.3rem] top-1.5 size-2 rounded-full bg-acid-500"></span>
+    <p>@Label</p>
+    <p class="text-xs text-zinc-500">@At.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)</p>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public DateTimeOffset At { get; set; }
+}

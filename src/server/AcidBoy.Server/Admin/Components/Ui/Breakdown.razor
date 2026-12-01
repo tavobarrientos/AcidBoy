@@ -1,0 +1,29 @@
+@if (Items.Count == 0)
+{
+    <p class="text-sm text-zinc-500">@Empty</p>
+}
+else
+{
+    <ul class="space-y-2">
+        @foreach (var item in Items)
+        {
+            <li>
+                <div class="flex justify-between text-sm">
+                    <span class="truncate">@item.Name</span>
+                    <span class="tabular-nums text-zinc-500">@item.Count</span>
+                </div>
+                <div class="mt-1 h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800">
+                    <div class="h-1.5 rounded-full bg-acid-500" style="width: @Width(item.Count)"></div>
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AdminService.NamedCount> Items { get; set; } = [];
+    [Parameter] public string Empty { get; set; } = "Nothing yet.";
+
+    private string Width(int count) =>
+        (count * 100.0 / Math.Max(1, Items.Max(i => i.Count))).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+}

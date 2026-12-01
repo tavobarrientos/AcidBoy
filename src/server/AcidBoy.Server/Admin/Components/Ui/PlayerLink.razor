@@ -1,0 +1,6 @@
+<a href="@($"players/{Id}")" class="font-medium text-zinc-900 hover:text-acid-600 hover:underline dark:text-zinc-100 dark:hover:text-acid-400">@Name</a>
+
+@code {
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

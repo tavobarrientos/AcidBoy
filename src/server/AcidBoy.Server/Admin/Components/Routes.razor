@@ -1,0 +1,17 @@
+<Router AppAssembly="typeof(App).Assembly">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(AdminLayout)">
+            <NotAuthorized>
+                <div class="mx-auto max-w-md p-8 text-center">
+                    <p class="text-lg font-semibold">You don't have access to this page.</p>
+                    <a href="" class="mt-4 inline-block text-acid-600 hover:underline dark:text-acid-400">Back to the overview</a>
+                </div>
+            </NotAuthorized>
+        </AuthorizeRouteView>
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(AdminLayout)">
+            <p class="p-8 text-zinc-500">Page not found.</p>
+        </LayoutView>
+    </NotFound>
+</Router>

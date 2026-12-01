@@ -1,0 +1,79 @@
+@page "/roles"
+@attribute [Authorize(Policy = AdminSetup.AdminPolicy)]
+@rendermode InteractiveServer
+@inherits AdminPage
+
+<PageTitle>Roles · AcidBoy Admin</PageTitle>
+
+<h1 class="mb-2 text-xl font-semibold">Roles</h1>
+<p class="mb-6 text-sm text-zinc-500">
+    Moderators can watch the lobby and kick, mute or ban players. Admins can also manage channels and roles.
+    You can't change your own role, and the last Admin can't be removed.
+</p>
+<Alerts Error="@Error" Success="@Success" />
+
+<Card Title="Staff" Flush Class="mb-6">
+    <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
+        @foreach (var s in _staff)
+        {
+            <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div class="flex items-center gap-2">
+                    <PlayerLink Id="s.Id" Name="@s.DisplayName" />
+                    <Badge Tone="@Badge.RoleTone(s.Role)">@s.Role</Badge>
+                    @if (s.Id == MyId) { <span class="text-xs text-zinc-500">(you)</span> }
+                </div>
+                @if (s.Id != MyId)
+                {
+                    <div class="flex gap-1">
+                        @if (s.Role == AccountRole.Moderator)
+                        {
+                            <ActionButton OnClick="() => SetRole(s.Id, s.DisplayName, AccountRole.Admin)">Make Admin</ActionButton>
+                        }
+                        else
+                        {
+                            <ActionButton OnClick="() => SetRole(s.Id, s.DisplayName, AccountRole.Moderator)">Make Moderator</ActionButton>
+                        }
+                        <ActionButton Tone="red" OnClick="() => SetRole(s.Id, s.DisplayName, AccountRole.Player)">Remove</ActionButton>
+                    </div>
+                }
+            </li>
+        }
+    </ul>
+</Card>
+
+<Card Title="Add staff">
+    <form class="mb-3 flex gap-2" @onsubmit="Search">
+        <input @bind="_query" placeholder="Find a player by name" aria-label="Find a player"
+               class="w-full max-w-md rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950" />
+        <button type="submit" class="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">Search</button>
+    </form>
+    <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
+        @foreach (var p in _found.Where(p => p.Role == AccountRole.Player))
+        {
+            <li class="flex items-center justify-between gap-3 py-2 text-sm">
+                <PlayerLink Id="p.Id" Name="@p.DisplayName" />
+                <div class="flex gap-1">
+                    <ActionButton OnClick="() => SetRole(p.Id, p.DisplayName, AccountRole.Moderator)">Make Moderator</ActionButton>
+                    <ActionButton OnClick="() => SetRole(p.Id, p.DisplayName, AccountRole.Admin)">Make Admin</ActionButton>
+                </div>
+            </li>
+        }
+    </ul>
+    <p class="mt-2 text-xs text-zinc-500">Only staff who sign in with GitHub can open the dashboard.</p>
+</Card>
+
+@code {
+    private IReadOnlyList<AdminService.StaffRow> _staff = [];
+    private IReadOnlyList<AdminService.PlayerRow> _found = [];
+    private string? _query;
+
+    protected override async Task LoadAsync() => _staff = await Admin.StaffAsync(User);
+
+    private Task Search() => RunAsync(async () => _found = string.IsNullOrWhiteSpace(_query) ? [] : await Admin.SearchPlayersAsync(User, _query, 20));
+
+    private async Task SetRole(Guid id, string name, AccountRole role)
+    {
+        await RunAsync(() => Admin.SetRoleAsync(User, id, role), role == AccountRole.Player ? $"{name} is no longer staff." : $"{name} is now {role}.");
+        _found = [];
+    }
+}

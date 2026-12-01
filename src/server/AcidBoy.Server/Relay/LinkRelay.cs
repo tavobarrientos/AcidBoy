@@ -35,17 +35,45 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
     private readonly ConcurrentDictionary<Guid, bool> _reached = new();
     private readonly RelayOptions _options = options.Value;
 
-    private sealed class Session(Guid matchId, Guid firstAccount)
+    private sealed class Session(Guid matchId, Guid firstAccount, DateTimeOffset startedAt)
     {
         public Guid MatchId { get; } = matchId;
         public Guid FirstAccount { get; } = firstAccount;
+        public DateTimeOffset StartedAt { get; } = startedAt;
         public TaskCompletionSource<WebSocket> Second { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Guid SecondAccount { get; set; }
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Direction FromFirst { get; } = new();
+        public Direction FromSecond { get; } = new();
+        public volatile bool Connected;
+        /// <summary>Canceled when a moderator ends the match (e.g. a player was banned).</summary>
+        public CancellationTokenSource Moderation { get; } = new();
     }
 
     /// <summary>Matches currently being relayed or waiting for their second player.</summary>
     public int ActiveSessions => _sessions.Count;
+
+    /// <summary>A relayed match, for the admin dashboard.</summary>
+    public sealed record SessionInfo(Guid MatchId, Guid FirstAccount, Guid? SecondAccount, DateTimeOffset StartedAt, bool Connected, long Bytes);
+
+    public IReadOnlyList<SessionInfo> Snapshot() => _sessions.Values
+        .Select(s => new SessionInfo(s.MatchId, s.FirstAccount, s.SecondAccount == Guid.Empty ? null : s.SecondAccount, s.StartedAt,
+            s.Connected, Interlocked.Read(ref s.FromFirst.Bytes) + Interlocked.Read(ref s.FromSecond.Bytes)))
+        .OrderBy(s => s.StartedAt)
+        .ToList();
+
+    /// <summary>Ends every relayed match <paramref name="accountId"/> takes part in (moderation). Returns how many.</summary>
+    public int EndMatchesFor(Guid accountId)
+    {
+        int ended = 0;
+        foreach (var session in _sessions.Values)
+        {
+            if (session.FirstAccount != accountId && session.SecondAccount != accountId) continue;
+            session.Moderation.Cancel();
+            ended++;
+        }
+        return ended;
+    }
 
     /// <summary>
     /// Called when a match is created. If neither player reaches the relay in time (their emulator
@@ -98,7 +126,7 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         _reached[matchId] = true;
-        var fresh = new Session(matchId, account.Value);
+        var fresh = new Session(matchId, account.Value, time.GetUtcNow());
         var session = _sessions.GetOrAdd(matchId, fresh);
         if (session == fresh)
         {
@@ -117,6 +145,7 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
     private async Task RunAsync(Session session, WebSocket first)
     {
         var stopping = lifetime.ApplicationStopping;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stopping, session.Moderation.Token);
         MatchEndReason reason = MatchEndReason.Error;
         long bytes = 0;
         Guid? endedBy = null;
@@ -125,7 +154,7 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
             WebSocket second;
             try
             {
-                second = await session.Second.Task.WaitAsync(_options.WaitForPartner, time, stopping);
+                second = await session.Second.Task.WaitAsync(_options.WaitForPartner, time, cancel.Token);
             }
             catch (TimeoutException)
             {
@@ -135,8 +164,14 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
             }
 
             await WithMatches(m => m.MarkConnectedAsync(session.MatchId));
-            (reason, bytes, bool firstEnded) = await PumpAsync(first, second, stopping);
+            session.Connected = true;
+            (reason, bytes, bool firstEnded) = await PumpAsync(first, second, session, stopping);
             endedBy = firstEnded ? session.FirstAccount : session.SecondAccount;
+        }
+        catch (OperationCanceledException) when (session.Moderation.IsCancellationRequested)
+        {
+            reason = MatchEndReason.Moderated; // a moderator ended it before both players arrived
+            await CloseQuietly(first, WebSocketCloseStatus.PolicyViolation, "A moderator ended this link");
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -150,10 +185,10 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
         finally
         {
             _sessions.TryRemove(session.MatchId, out _);
-            session.Done.TrySetResult();
+            session.Done.TrySetResult(); // (Moderation is not disposed: EndMatchesFor may still cancel it)
             try
             {
-                await WithMatches(m => m.EndAsync(session.MatchId, reason, bytes));
+                await WithMatches(m => m.EndAsync(session.MatchId, reason, bytes, endedBy));
                 await lobby.MatchEndedAsync(session.MatchId);
             }
             catch (Exception ex)
@@ -166,6 +201,7 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
                     MatchEndReason.Clean => "unplugged",
                     MatchEndReason.Disconnect => "connection dropped",
                     MatchEndReason.Timeout => "no traffic",
+                    MatchEndReason.Moderated => "ended by a moderator",
                     _ => "n/a",
                 }, bytes);
         }
@@ -177,14 +213,14 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
         public bool SaidBye;
     }
 
-    /// <summary>Relays until one side leaves; also returns whether that side was <paramref name="a"/>.</summary>
-    private async Task<(MatchEndReason, long, bool)> PumpAsync(WebSocket a, WebSocket b, CancellationToken stopping)
+    /// <summary>Relays until one side leaves; also returns whether that side was <paramref name="a"/> (the first player).</summary>
+    private async Task<(MatchEndReason, long, bool)> PumpAsync(WebSocket a, WebSocket b, Session session, CancellationToken stopping)
     {
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stopping, session.Moderation.Token);
         long lastActivity = time.GetTimestamp();
         bool idle = false;
-        var fromA = new Direction();
-        var fromB = new Direction();
+        var fromA = session.FromFirst;
+        var fromB = session.FromSecond;
 
         var watchdog = Task.Run(async () =>
         {
@@ -201,6 +237,12 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
         var bToA = CopyAsync(b, a, fromB, () => Interlocked.Exchange(ref lastActivity, time.GetTimestamp()), cancel.Token);
         var ended = await Task.WhenAny(aToB, bToA);
         bool clean = !ended.IsFaulted && !ended.IsCanceled && (ended == aToB ? fromA : fromB).SaidBye;
+        bool moderated = session.Moderation.IsCancellationRequested;
+        if (moderated)
+        {
+            await CloseQuietly(a, WebSocketCloseStatus.PolicyViolation, "A moderator ended this link");
+            await CloseQuietly(b, WebSocketCloseStatus.PolicyViolation, "A moderator ended this link");
+        }
 
         // One side is gone: answer its close (completing the handshake), tell the other one, give it a
         // moment to close its end, then stop relaying.
@@ -216,6 +258,7 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
         catch (Exception) { } // the copies end by cancellation or a dropped socket; the reason is decided above
 
         var reason = stopping.IsCancellationRequested ? MatchEndReason.Error
+            : moderated ? MatchEndReason.Moderated
             : clean ? MatchEndReason.Clean
             : idle ? MatchEndReason.Timeout
             : MatchEndReason.Disconnect;
@@ -231,7 +274,7 @@ public sealed class LinkRelay(IServiceScopeFactory scopes, RelayTickets tickets,
             var result = await from.ReceiveAsync(buffer, ct);
             if (result.MessageType == WebSocketMessageType.Close) return;
             activity();
-            stats.Bytes += result.Count;
+            Interlocked.Add(ref stats.Bytes, result.Count);
             stats.SaidBye = messageStart && result.EndOfMessage && result.Count == 1 && buffer[0] == ByeMessage;
             messageStart = result.EndOfMessage;
             await to.SendAsync(buffer.AsMemory(0, result.Count), result.MessageType, result.EndOfMessage, ct);

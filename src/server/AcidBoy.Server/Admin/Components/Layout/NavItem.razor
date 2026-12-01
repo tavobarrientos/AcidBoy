@@ -1,0 +1,11 @@
+<NavLink href="@Href" Match="Match"
+         class="whitespace-nowrap rounded-md px-3 py-2 font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+         ActiveClass="!bg-acid-500/15 !text-acid-700 dark:!text-acid-300">
+    @ChildContent
+</NavLink>
+
+@code {
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+    [Parameter] public NavLinkMatch Match { get; set; } = NavLinkMatch.Prefix;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -16,6 +16,18 @@ public static class ApiEndpoints
         api.MapGet("/me/matches", async (HttpContext context, MatchService matches, int? page, CancellationToken ct) =>
             await matches.HistoryAsync(context.User.AccountId(), Math.Max(page ?? 0, 0), 20, ct));
 
+        // Only the match's two players can see it.
+        api.MapGet("/me/matches/{matchId:guid}", async (Guid matchId, HttpContext context, MatchService matches, CancellationToken ct) =>
+            await matches.DetailAsync(context.User.AccountId(), matchId, ct) is { } detail ? Results.Ok(detail) : Results.NotFound());
+
+        api.MapGet("/me/records", async (HttpContext context, MatchService matches, CancellationToken ct) =>
+            await matches.RecordsAsync(context.User.AccountId(), ct));
+
+        api.MapGet("/leaderboards", async (LeaderboardService boards, CancellationToken ct) => await boards.GamesAsync(ct));
+
+        api.MapGet("/leaderboards/{gameKey}", async (string gameKey, int? top, LeaderboardService boards, CancellationToken ct) =>
+            gameKey.Length is 0 or > 32 ? Results.NotFound() : Results.Ok(await boards.TopAsync(gameKey, top ?? 50, ct)));
+
         api.MapPost("/matches/{matchId:guid}/results", async (Guid matchId, ReportResultRequest report, HttpContext context, MatchService matches, CancellationToken ct) =>
         {
             if (report.Sequence is < 0 or > 10_000 || report.Payload.Length > MaxResultPayload || !IsJsonObject(report.Payload))

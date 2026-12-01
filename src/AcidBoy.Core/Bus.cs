@@ -152,16 +152,22 @@ public sealed class Bus
     private int BankedWramOffset(ushort address) => (_wramBank << 12) | (address & 0x0FFF);
 
     /// <summary>
-    /// Reads work RAM (0xC000-0xDFFF) without side effects, taking 0xD000-0xDFFF from WRAM bank
-    /// <paramref name="bank"/> whatever bank the game has selected. For tools that watch game state.
+    /// Reads work RAM (0xC000-0xDFFF, or its echo up to 0xFDFF) or high RAM (0xFF80-0xFFFE) without
+    /// side effects, for tools that watch game state. 0xD000-0xDFFF comes from WRAM bank
+    /// <paramref name="wramBank"/>, whatever bank the game has selected.
     /// </summary>
-    public byte PeekWram(ushort address, int bank = 1)
+    public byte Peek(ushort address, int wramBank = 1)
     {
-        if (address is < 0xC000 or > 0xDFFF) throw new ArgumentOutOfRangeException(nameof(address));
+        if (address is >= 0xFF80 and <= 0xFFFE) return _hram[address - 0xFF80];
+        if (address is >= 0xE000 and <= 0xFDFF) address -= 0x2000; // echo RAM
+        if (address is < 0xC000 or > 0xDFFF) throw new ArgumentOutOfRangeException(nameof(address), "Only work RAM and high RAM can be peeked.");
         if (address < 0xD000) return _wram[address & 0x0FFF];
         int banks = _wram.Length >> 12;
-        return _wram[(Math.Clamp(bank, 1, banks - 1) << 12) | (address & 0x0FFF)];
+        return _wram[(Math.Clamp(wramBank, 1, banks - 1) << 12) | (address & 0x0FFF)];
     }
+
+    /// <summary>Copies work RAM (every bank) and high RAM, for memory dumps.</summary>
+    public (byte[] Wram, byte[] Hram) SnapshotRam() => ([.. _wram], [.. _hram]);
 
     private byte ReadIo(ushort address)
     {

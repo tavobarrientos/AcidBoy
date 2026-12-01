@@ -1,0 +1,32 @@
+@* A small bar chart drawn with plain elements: one bar per value, label and count on hover. *@
+<div class="flex h-32 items-end gap-0.5" role="img" aria-label="@Label">
+    @foreach (var (name, value) in Values)
+    {
+        <div class="group relative flex h-full flex-1 items-end">
+            <div class="w-full rounded-t-sm bg-acid-500/70 transition-colors group-hover:bg-acid-500"
+                 style="height: @Height(value)"></div>
+            <div class="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded bg-zinc-900 px-2 py-1 text-xs text-white group-hover:block dark:bg-zinc-100 dark:text-zinc-900">
+                @name: @value
+            </div>
+        </div>
+    }
+</div>
+@if (Values.Count > 0)
+{
+    <div class="mt-1 flex justify-between text-xs text-zinc-500">
+        <span>@Values[0].Name</span>
+        <span>@Values[^1].Name</span>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<(string Name, int Value)> Values { get; set; } = [];
+    [Parameter] public string Label { get; set; } = "";
+
+    private string Height(int value)
+    {
+        int max = Math.Max(1, Values.Max(v => v.Value));
+        double percent = value == 0 ? 0 : Math.Max(3, value * 100.0 / max);
+        return percent.ToString("0.#", CultureInfo.InvariantCulture) + "%";
+    }
+}

@@ -6,6 +6,7 @@ using AcidBoy.Core.Link;
 using AcidBoy.Desktop.Input;
 using AcidBoy.Desktop.Link;
 using AcidBoy.Desktop.Online;
+using AcidBoy.Desktop.Online.Games;
 using AcidBoy.Online;
 using AcidBoy.Desktop.Ui;
 using AcidBoy.Desktop.Video;
@@ -452,6 +453,15 @@ internal sealed class DesktopApp
         if (ctrl) return; // don't trigger single-key hotkeys while a modifier is held
 
         if (_toasts.HandleKeys()) return; // Y / N answered a challenge or invite
+#if DEBUG
+        // Research aid for new result trackers: dump RAM, compare dumps with --ram-diff.
+        if (Raylib.IsKeyPressed(KeyboardKey.F9) && _session is { } dumped)
+        {
+            string path = RamDump.Save(dumped.GameBoy, dumped.DisplayName, Path.Combine(Path.GetDirectoryName(Settings.FilePath)!, "ram-dumps"));
+            Console.WriteLine($"RAM dump: {path}");
+            ShowMessage($"RAM dumped: {Path.GetFileName(path)}");
+        }
+#endif
         if (ActionPressed(InputAction.Chat))
         {
             OpenChat();
@@ -1084,7 +1094,10 @@ internal sealed class DesktopApp
         while (tracker.TryTake(out var kind, out string payload))
         {
             _online.ReportResult(match.MatchId, new ReportResultRequest(_resultSequence++, kind, payload));
-            ShowMessage(kind == ResultKind.Trade ? "Trade recorded in your match history" : "Battle result recorded");
+            if (kind == ResultKind.Set && MatchResults.SetAnnouncement(payload, match.IsHost) is { } announcement)
+                _toasts.Show(announcement, 8);
+            else
+                ShowMessage(MatchResults.Describe(kind, payload, match.IsHost));
         }
     }
 

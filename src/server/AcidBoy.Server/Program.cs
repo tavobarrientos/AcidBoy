@@ -1,3 +1,4 @@
+using AcidBoy.Server.Admin;
 using AcidBoy.Server;
 using AcidBoy.Online;
 using AcidBoy.Server.Auth;
@@ -19,8 +20,12 @@ builder.Services.AddDbContext<AcidBoyDb>(o => o.UseNpgsql(builder.Configuration.
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<MatchService>();
+builder.Services.AddScoped<LeaderboardService>();
+builder.Services.AddSingleton<LeaderboardCache>();
 builder.Services.AddScoped<FriendService>();
 builder.Services.AddSingleton<LoginCodes>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<ModerationCache>();
 builder.Services.AddSingleton<RelayTickets>();
 builder.Services.AddSingleton<LinkRelay>();
 builder.Services.AddSingleton<LobbyState>();
@@ -47,9 +52,17 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
                     context.Token = token;
                 return Task.CompletedTask;
             },
+            // A banned player's 15-minute access token stops working at once, not when it expires.
+            OnTokenValidated = async context =>
+            {
+                var moderation = context.HttpContext.RequestServices.GetRequiredService<ModerationCache>();
+                if (context.Principal is { } user && await moderation.IsBannedAsync(user.AccountId(), context.HttpContext.RequestAborted))
+                    context.Fail("This account is banned.");
+            },
         };
     });
 builder.Services.AddAuthorization();
+builder.AddAdminDashboard();
 builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 16 * 1024);
 
 var app = builder.Build();
@@ -64,6 +77,8 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
     await scope.ServiceProvider.GetRequiredService<AcidBoyDb>().Database.MigrateAsync();
     int abandoned = await scope.ServiceProvider.GetRequiredService<MatchService>().EndAbandonedAsync();
     if (abandoned > 0) app.Logger.LogInformation("Closed {Count} matches left open by the last run", abandoned);
+    await scope.ServiceProvider.GetRequiredService<MatchService>().BackfillOutcomesAsync();
+    await AdminSetup.PromoteBootstrapAccountsAsync(app.Services);
 }
 
 app.UseForwardedHeaders(new ForwardedHeadersOptions
@@ -75,6 +90,7 @@ app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSecond
 app.UseAuthentication();
 app.UseAuthorization();
 
+app.MapAdminDashboard(); // its own branch at /admin, before the game API's endpoints
 app.MapGet("/", () => Results.Text("AcidBoy server"));
 app.MapAuthEndpoints();
 app.MapOAuthEndpoints();

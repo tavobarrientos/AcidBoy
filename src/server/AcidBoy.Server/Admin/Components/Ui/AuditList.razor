@@ -1,0 +1,80 @@
+@if (Rows.Count == 0)
+{
+    <p class="p-4 text-sm text-zinc-500">@Empty</p>
+}
+else
+{
+    <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
+        @foreach (var r in Rows)
+        {
+            <li class="px-4 py-2 text-sm">
+                <div class="flex items-center justify-between gap-3">
+                    <span>
+                        <PlayerLink Id="r.ActorId" Name="@r.ActorName" />
+                        <span class="text-zinc-500">@Verb(r.Action)</span>
+                        @if (r.TargetAccountId is { } target)
+                        {
+                            <PlayerLink Id="target" Name="@r.Target" />
+                        }
+                        else
+                        {
+                            <span class="font-medium">@r.Target</span>
+                        }
+                    </span>
+                    <span class="shrink-0 text-xs text-zinc-500"><Time At="r.At" /></span>
+                </div>
+                @if (Summary(r.Details) is { Length: > 0 } summary)
+                {
+                    <p class="mt-0.5 text-xs text-zinc-500">@summary</p>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AdminService.AuditRow> Rows { get; set; } = [];
+    [Parameter] public string Empty { get; set; } = "Nothing logged yet.";
+
+    private static string Verb(string action) => action switch
+    {
+        AuditActions.SignIn => "signed in as",
+        AuditActions.Kick => "kicked",
+        AuditActions.Mute => "muted",
+        AuditActions.Unmute => "unmuted",
+        AuditActions.Ban => "banned",
+        AuditActions.Unban => "unbanned",
+        AuditActions.GrantRole => "promoted",
+        AuditActions.RevokeRole => "demoted",
+        AuditActions.ChannelCreate => "created channel",
+        AuditActions.ChannelUpdate => "edited channel",
+        AuditActions.ChannelReorder => "moved channel",
+        AuditActions.ChannelDelete => "deleted channel",
+        _ => action,
+    };
+
+    /// <summary>The interesting details (reason, until, role change) as one line.</summary>
+    private static string Summary(string details)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(details);
+            var parts = new List<string>();
+            foreach (var p in doc.RootElement.EnumerateObject())
+            {
+                string value = p.Value.ValueKind switch
+                {
+                    System.Text.Json.JsonValueKind.String => p.Value.GetString() ?? "",
+                    System.Text.Json.JsonValueKind.Null => "",
+                    _ => p.Value.ToString(),
+                };
+                if (value.Length > 0) parts.Add($"{p.Name}: {value}");
+            }
+            return string.Join(" · ", parts);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return "";
+        }
+    }
+}

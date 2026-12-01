@@ -20,6 +20,7 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
     private readonly Dictionary<Guid, OnlineUser> _users = [];
     private readonly Dictionary<string, LobbyRoom> _lobbies = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, PendingChallenge> _challenges = [];
+    private readonly Dictionary<string, HubCallerContext> _connections = new(StringComparer.Ordinal);
 
     public sealed class OnlineUser(AccountDto account)
     {
@@ -29,6 +30,9 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
         public string? Lobby { get; set; }
         public Guid? MatchId { get; set; }
         public Queue<DateTimeOffset> RecentChat { get; } = new();
+        public DateTimeOffset OnlineSince { get; init; }
+        public DateTimeOffset? MutedUntil { get; set; }
+        public string? MuteReason { get; set; }
         public PresenceStatus Status => MatchId is null ? PresenceStatus.Online : PresenceStatus.InMatch;
         public MemberDto ToMember() => new(Account.Id, Account.DisplayName, Game, Status);
     }
@@ -36,7 +40,7 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
     private sealed class LobbyRoom(string target, string name)
     {
         public string Target { get; } = target;
-        public string Name { get; } = name;
+        public string Name { get; set; } = name;
         public string? InviteCode { get; init; }
         public Guid? OwnerId { get; set; }
         public byte[]? PasswordSalt { get; init; }
@@ -54,14 +58,17 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
     // ------------------------------------------------------------------ connections
 
     /// <summary>Registers a hub connection; returns true if the player just came online.</summary>
-    public bool Connect(AccountDto account, string connectionId)
+    public bool Connect(AccountDto account, HubCallerContext connection, DateTimeOffset? mutedUntil = null, string? muteReason = null)
     {
         lock (_lock)
         {
             if (!_users.TryGetValue(account.Id, out var user))
-                _users[account.Id] = user = new OnlineUser(account);
+                _users[account.Id] = user = new OnlineUser(account) { OnlineSince = time.GetUtcNow() };
             user.Account = account;
-            user.Connections.Add(connectionId);
+            user.MutedUntil = mutedUntil;
+            user.MuteReason = muteReason;
+            user.Connections.Add(connection.ConnectionId);
+            _connections[connection.ConnectionId] = connection;
             return user.Connections.Count == 1;
         }
     }
@@ -72,6 +79,7 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
         List<PendingChallenge> dropped = [];
         lock (_lock)
         {
+            _connections.Remove(connectionId);
             if (!_users.TryGetValue(accountId, out var user)) return false;
             user.Connections.Remove(connectionId);
             if (user.Connections.Count > 0) return false;
@@ -228,6 +236,8 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
             if (!_users.TryGetValue(accountId, out var user) || user.Lobby is not { } target || !_lobbies.TryGetValue(target, out var lobby))
                 throw new HubException("Join a channel or room first.");
             var now = time.GetUtcNow();
+            if (user.MutedUntil is { } muted && muted > now)
+                throw new HubException(muted.Year >= 9999 ? "You are muted." : $"You are muted until {muted:yyyy-MM-dd HH:mm} UTC.");
             while (user.RecentChat.TryPeek(out var at) && now - at > ChatWindow) user.RecentChat.Dequeue();
             if (user.RecentChat.Count >= ChatBurst) throw new HubException("You are sending messages too fast.");
             user.RecentChat.Enqueue(now);
@@ -259,6 +269,93 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
     {
         var clean = new string(text.Where(c => !char.IsControl(c)).ToArray()).Trim();
         return clean.Length > max ? clean[..max] : clean;
+    }
+
+    // ------------------------------------------------------------------ moderation
+
+    /// <summary>Shows <paramref name="text"/> to the player (a toast in the emulator).</summary>
+    public Task NoticeAsync(Guid accountId, string text) =>
+        hub.Clients.User(accountId.ToString()).SendAsync(LobbyClient.Notice, text);
+
+    /// <summary>Removes the player from their channel or room and tells them why. Returns false if they were in none.</summary>
+    public async Task<bool> KickFromLobbyAsync(Guid accountId, string message)
+    {
+        string? lobby;
+        lock (_lock) lobby = _users.GetValueOrDefault(accountId)?.Lobby;
+        if (lobby is null) return false;
+        await LeaveLobbyAsync(accountId);
+        await NoticeAsync(accountId, message);
+        return true;
+    }
+
+    /// <summary>Tells the player why, then closes every lobby connection they have (a ban).</summary>
+    public async Task DisconnectAccountAsync(Guid accountId, string message)
+    {
+        List<HubCallerContext> connections;
+        lock (_lock)
+            connections = _users.TryGetValue(accountId, out var user)
+                ? user.Connections.Select(c => _connections.GetValueOrDefault(c)).OfType<HubCallerContext>().ToList()
+                : [];
+        if (connections.Count == 0) return;
+        await NoticeAsync(accountId, message);
+        // Give the notice a moment to reach the player before the connection goes: aborting at once
+        // can drop it (long-polling clients fetch it on their next poll). Their tokens are already dead.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(NoticeGrace, time);
+            foreach (var connection in connections) connection.Abort();
+        });
+    }
+
+    /// <summary>How long a disconnected (banned) player has to receive the reason before the connection closes.</summary>
+    public static readonly TimeSpan NoticeGrace = TimeSpan.FromSeconds(1);
+
+    /// <summary>Applies a mute (or unmute, with null) to the player's live session.</summary>
+    public void SetMute(Guid accountId, DateTimeOffset? until, string? reason)
+    {
+        lock (_lock)
+        {
+            if (!_users.TryGetValue(accountId, out var user)) return;
+            user.MutedUntil = until;
+            user.MuteReason = reason;
+        }
+    }
+
+    /// <summary>Moves everyone out of a public channel (it was deleted). Returns how many players were moved.</summary>
+    public async Task<int> CloseChannelAsync(string channelId, string message)
+    {
+        List<Guid> members;
+        lock (_lock)
+            members = _lobbies.TryGetValue(ChannelTarget(channelId), out var lobby) ? [.. lobby.Members] : [];
+        foreach (var member in members) await KickFromLobbyAsync(member, message);
+        return members.Count;
+    }
+
+    /// <summary>Updates the name players see for a renamed channel.</summary>
+    public void RenameChannel(string channelId, string name)
+    {
+        lock (_lock)
+            if (_lobbies.TryGetValue(ChannelTarget(channelId), out var lobby)) lobby.Name = name;
+    }
+
+    public sealed record UserInfo(AccountDto Account, GameInfo? Game, string? Lobby, Guid? MatchId, DateTimeOffset OnlineSince,
+        int Connections, DateTimeOffset? MutedUntil);
+
+    public sealed record LobbyInfo(string Target, string Name, string? InviteCode, Guid? OwnerId, bool HasPassword,
+        IReadOnlyList<Guid> Members, IReadOnlyList<ChatMessageDto> Chat);
+
+    public sealed record Snapshot(IReadOnlyList<UserInfo> Users, IReadOnlyList<LobbyInfo> Lobbies, int OpenChallenges);
+
+    /// <summary>A consistent copy of the live lobby for the admin dashboard.</summary>
+    public Snapshot TakeSnapshot()
+    {
+        lock (_lock)
+            return new Snapshot(
+                _users.Values.Select(u => new UserInfo(u.Account, u.Game, u.Lobby, u.MatchId == Guid.Empty ? null : u.MatchId,
+                    u.OnlineSince, u.Connections.Count, u.MutedUntil)).ToList(),
+                _lobbies.Values.Select(l => new LobbyInfo(l.Target, l.Name, l.InviteCode, l.OwnerId, l.PasswordHash is not null,
+                    [.. l.Members], [.. l.Chat])).ToList(),
+                _challenges.Count);
     }
 
     // ------------------------------------------------------------------ challenges

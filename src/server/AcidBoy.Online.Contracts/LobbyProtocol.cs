@@ -52,6 +52,8 @@ public static class LobbyClient
     public const string FriendUpdated = "FriendUpdated";
     /// <summary>(RoomInviteDto)</summary>
     public const string RoomInvite = "RoomInvite";
+    /// <summary>(string) a message from the server or a moderator (kicked, muted, banned, channel closed).</summary>
+    public const string Notice = "Notice";
 }
 
 /// <summary>Limits shared by the server and client.</summary>

@@ -1,0 +1,139 @@
+@page "/matches/{Id:guid}"
+@rendermode InteractiveServer
+@inherits AdminPage
+
+<PageTitle>Match · AcidBoy Admin</PageTitle>
+
+<a href="matches" class="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">← Matches</a>
+<Alerts Error="@Error" />
+
+@if (_view is null)
+{
+    @if (_loaded) { <p class="mt-6 text-zinc-500">No such match.</p> }
+}
+else
+{
+    var m = _view.Match;
+    <div class="mb-6 mt-2 flex flex-wrap items-center gap-3">
+        <h1 class="text-xl font-semibold">@_view.Host.DisplayName <span class="text-zinc-400">vs</span> @_view.Guest.DisplayName</h1>
+        @if (m.EndedAt is null) { <Badge Tone="acid">Linked now</Badge> }
+        @if (m.GameKey is { } key) { <Badge Tone="blue">@GameKeys.NameOf(key)</Badge> }
+    </div>
+
+    <div class="grid gap-6 lg:grid-cols-3">
+        <Card Title="Result" Class="lg:col-span-1">
+            @if (m.DecidedAt is null)
+            {
+                <p class="text-sm text-zinc-500">@(m.EndedAt is null ? "Still being played." : "No verified winner.")</p>
+                @if (m.HostWins + m.GuestWins + m.Draws > 0)
+                {
+                    <p class="mt-2 text-sm">Rounds so far: @m.HostWins-@m.GuestWins@(m.Draws > 0 ? $" ({m.Draws} drawn)" : "")</p>
+                }
+            }
+            else
+            {
+                <p class="text-2xl font-semibold">@(_view.Winner is { } winner ? $"{winner.DisplayName} won" : "Draw")</p>
+                <p class="mt-1 text-sm text-zinc-500">Rounds @m.HostWins-@m.GuestWins@(m.Draws > 0 ? $", {m.Draws} drawn" : "") · decided <Time At="m.DecidedAt.Value" /></p>
+            }
+        </Card>
+
+        <Card Title="Players" Class="lg:col-span-2" Flush>
+            <table class="w-full text-sm">
+                <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+                    <tr><th class="px-4 py-2"></th><th class="px-4 py-2">Player</th><th class="px-4 py-2">Game</th><th class="px-4 py-2">ROM SHA-1</th></tr>
+                </thead>
+                <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    <tr>
+                        <td class="px-4 py-2 text-xs text-zinc-500">Host</td>
+                        <td class="px-4 py-2"><PlayerLink Id="_view.Host.Id" Name="@_view.Host.DisplayName" /></td>
+                        <td class="px-4 py-2">@(m.HostGameTitle.Length > 0 ? m.HostGameTitle : "none")</td>
+                        <td class="px-4 py-2 font-mono text-xs text-zinc-500">@(m.HostRomSha1 ?? "—")</td>
+                    </tr>
+                    <tr>
+                        <td class="px-4 py-2 text-xs text-zinc-500">Guest</td>
+                        <td class="px-4 py-2"><PlayerLink Id="_view.Guest.Id" Name="@_view.Guest.DisplayName" /></td>
+                        <td class="px-4 py-2">@(m.GuestGameTitle.Length > 0 ? m.GuestGameTitle : "none")</td>
+                        <td class="px-4 py-2 font-mono text-xs text-zinc-500">@(m.GuestRomSha1 ?? "—")</td>
+                    </tr>
+                </tbody>
+            </table>
+            <p class="border-t border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
+                @(m.HostRomSha1 is not null && m.HostRomSha1 == m.GuestRomSha1 ? "Both players ran the exact same ROM."
+                  : m.HostRomSha1 is null || m.GuestRomSha1 is null ? "A ROM fingerprint is missing."
+                  : "Different ROMs (e.g. Pokémon Red and Blue, or another revision).")
+            </p>
+        </Card>
+    </div>
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-3">
+        <Card Title="Timeline" Class="lg:col-span-1">
+            <ol class="space-y-3 border-l border-zinc-200 pl-4 text-sm dark:border-zinc-800">
+                <TimelineItem Label="Challenge accepted" At="m.StartedAt" />
+                @if (m.ConnectedAt is { } connected) { <TimelineItem Label="Both players connected" At="connected" /> }
+                @if (m.DecidedAt is { } decided) { <TimelineItem Label="Winner decided" At="decided" /> }
+                @if (m.EndedAt is { } ended)
+                {
+                    <TimelineItem Label="@($"{ResultText.EndReason(m.EndReason)}{(_view.EndedBy is { } by ? $" by {by.DisplayName}" : "")}")" At="ended" />
+                }
+            </ol>
+            <dl class="mt-4 grid grid-cols-2 gap-2 text-sm">
+                <dt class="text-zinc-500">Length</dt><dd>@ResultText.Duration(m.StartedAt, m.EndedAt)</dd>
+                <dt class="text-zinc-500">Relayed</dt><dd class="tabular-nums">@Bytes(_view.Live?.Bytes ?? m.BytesRelayed)</dd>
+                <dt class="text-zinc-500">Lobby</dt><dd class="truncate">@(m.Lobby ?? "—")</dd>
+            </dl>
+        </Card>
+
+        <Card Title="@($"Results ({_view.Results.Count})")" Class="lg:col-span-2" Flush>
+            @if (_view.Results.Count == 0)
+            {
+                <p class="p-4 text-sm text-zinc-500">No rounds, battles or trades were detected@(m.GameKey is null ? " (the game may not have a tracker yet)" : "").</p>
+            }
+            <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                @foreach (var r in _view.Results)
+                {
+                    <li class="px-4 py-3 text-sm">
+                        <div class="flex items-center justify-between gap-3">
+                            <span>@ResultText.Describe(r.Kind, r.HostPayload ?? r.GuestPayload, _view.Host.DisplayName, _view.Guest.DisplayName)</span>
+                            @if (r.Verified) { <Badge Tone="acid">Verified</Badge> }
+                            else if (r.HostPayload is not null && r.GuestPayload is not null) { <Badge Tone="red">Reports differ</Badge> }
+                            else { <Badge Tone="amber">One side only</Badge> }
+                        </div>
+                        @if (!r.Verified && r.HostPayload is not null && r.GuestPayload is not null)
+                        {
+                            <div class="mt-2 grid gap-2 text-xs text-zinc-500 sm:grid-cols-2">
+                                <p><span class="font-medium">@_view.Host.DisplayName saw:</span> @ResultText.Describe(r.Kind, r.HostPayload, _view.Host.DisplayName, _view.Guest.DisplayName)</p>
+                                <p><span class="font-medium">@_view.Guest.DisplayName saw:</span> @ResultText.Describe(r.Kind, r.GuestPayload, _view.Host.DisplayName, _view.Guest.DisplayName)</p>
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        </Card>
+    </div>
+
+    @if (_view.Moderation.Count > 0)
+    {
+        <Card Title="Staff actions during the match" Class="mt-6" Flush>
+            <AuditList Rows="_view.Moderation" />
+        </Card>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private AdminService.MatchView? _view;
+    private bool _loaded;
+
+    protected override async Task LoadAsync()
+    {
+        _view = await Admin.MatchAsync(User, Id);
+        _loaded = true;
+    }
+
+    private static string Bytes(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => $"{bytes / 1024.0 / 1024.0:0.#} MB",
+    };
+}

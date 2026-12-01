@@ -25,11 +25,27 @@ public static class AuthEndpoints
             if (!options.Value.EnableDevLogin) return Results.NotFound();
             string name = AccountService.CleanName(request.Name);
             var account = await accounts.FindOrCreateAsync(AuthProviders.Dev, name.ToLowerInvariant(), name, null, ct);
-            return Results.Ok(await tokens.IssueAsync(account, ct));
+            try
+            {
+                return Results.Ok(await tokens.IssueAsync(account, ct));
+            }
+            catch (AccountBannedException banned)
+            {
+                return banned.ToResult();
+            }
         });
 
         auth.MapPost("/refresh", async (RefreshRequest request, TokenService tokens, CancellationToken ct) =>
-            await tokens.RefreshAsync(request.RefreshToken, ct) is { } response ? Results.Ok(response) : Results.Unauthorized());
+        {
+            try
+            {
+                return await tokens.RefreshAsync(request.RefreshToken, ct) is { } response ? Results.Ok(response) : Results.Unauthorized();
+            }
+            catch (AccountBannedException banned)
+            {
+                return banned.ToResult();
+            }
+        });
 
         auth.MapPost("/logout", async (RefreshRequest request, TokenService tokens, CancellationToken ct) =>
         {

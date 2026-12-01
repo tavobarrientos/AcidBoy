@@ -67,6 +67,10 @@ internal sealed class OnlineClient : IDisposable
     /// <summary>The challenge this player sent and is waiting on.</summary>
     public (Guid Id, AccountDto To)? OutgoingChallenge { get; private set; }
     public IReadOnlyList<MatchSummaryDto> History { get; private set; } = [];
+    /// <summary>This player's W/L/D per game.</summary>
+    public IReadOnlyList<PlayerRecordDto> Records { get; private set; } = [];
+    /// <summary>Games that have a leaderboard.</summary>
+    public IReadOnlyList<LeaderboardGameDto> LeaderboardGames { get; private set; } = [];
 
     /// <summary>Increases whenever anything shown in the menus changes.</summary>
     public int Version { get; private set; }
@@ -171,12 +175,15 @@ internal sealed class OnlineClient : IDisposable
             try
             {
                 var response = await _http.PostAsJsonAsync("auth/refresh", new RefreshRequest(refreshToken), ct);
-                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 {
+                    string error = response.StatusCode == HttpStatusCode.Forbidden
+                        ? await ErrorMessageAsync(response, ct) : "Your sign-in expired; please sign in again";
                     Post(() =>
                     {
                         State = OnlineState.SignedOut;
-                        LastError = "Your sign-in expired; please sign in again";
+                        LastError = error;
+                        if (response.StatusCode == HttpStatusCode.Forbidden) Message?.Invoke(error);
                         RefreshTokenChanged?.Invoke(null);
                         Changed();
                     });
@@ -261,8 +268,12 @@ internal sealed class OnlineClient : IDisposable
     private async Task CompleteSignInAsync(HttpResponseMessage response, CancellationToken ct)
     {
         if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException(response.StatusCode == HttpStatusCode.NotFound
-                ? "This server does not offer that sign-in" : $"Sign-in failed ({(int)response.StatusCode})");
+            throw new HttpRequestException(response.StatusCode switch
+            {
+                HttpStatusCode.NotFound => "This server does not offer that sign-in",
+                HttpStatusCode.Forbidden => await ErrorMessageAsync(response, ct), // e.g. banned, with the reason
+                _ => $"Sign-in failed ({(int)response.StatusCode})",
+            });
         var tokens = (await response.Content.ReadFromJsonAsync<TokenResponse>(ct))!;
         StoreTokens(tokens);
         Post(() =>
@@ -272,6 +283,17 @@ internal sealed class OnlineClient : IDisposable
             Changed();
         });
         await ConnectHubAsync(ct);
+    }
+
+    /// <summary>The server's explanation in a refused response (<see cref="ErrorResponse"/>), or a generic one.</summary>
+    private static async Task<string> ErrorMessageAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            if (await response.Content.ReadFromJsonAsync<ErrorResponse>(ct) is { Error.Length: > 0 } body) return body.Error;
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or NotSupportedException) { }
+        return $"The server refused the request ({(int)response.StatusCode})";
     }
 
     private void StoreTokens(TokenResponse tokens)
@@ -304,10 +326,17 @@ internal sealed class OnlineClient : IDisposable
             }
             if (refresh is null) throw new InvalidOperationException("Not signed in");
             var response = await _http.PostAsJsonAsync("auth/refresh", new RefreshRequest(refresh), ct);
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                Post(() => SignOut(revoke: false));
-                throw new InvalidOperationException("Your sign-in expired; please sign in again");
+                string error = response.StatusCode == HttpStatusCode.Forbidden
+                    ? await ErrorMessageAsync(response, ct) : "Your sign-in expired; please sign in again";
+                Post(() =>
+                {
+                    SignOut(revoke: false);
+                    LastError = error;
+                    Message?.Invoke(error);
+                });
+                throw new InvalidOperationException(error);
             }
             response.EnsureSuccessStatusCode();
             var tokens = (await response.Content.ReadFromJsonAsync<TokenResponse>(ct))!;
@@ -398,6 +427,12 @@ internal sealed class OnlineClient : IDisposable
             Changed();
         }));
         hub.On<RoomInviteDto>(LobbyClient.RoomInvite, invite => Post(() => RoomInviteReceived?.Invoke(invite)));
+        // Moderator and server messages (kicked, muted, banned, channel closed) are shown as toasts.
+        hub.On<string>(LobbyClient.Notice, text => Post(() =>
+        {
+            Message?.Invoke(text);
+            Changed();
+        }));
 
         hub.Reconnecting += _ =>
         {
@@ -641,6 +676,39 @@ internal sealed class OnlineClient : IDisposable
             History = history;
             Changed();
         });
+    });
+
+    /// <summary>Loads one match in full (results, who ended it) and hands it to <paramref name="loaded"/>.</summary>
+    public void LoadMatch(Guid matchId, Action<MatchDetailDto> loaded) => Api(async ct =>
+    {
+        var detail = await GetAsync<MatchDetailDto>($"me/matches/{matchId}", ct);
+        Post(() => loaded(detail));
+    });
+
+    public void LoadRecords() => Api(async ct =>
+    {
+        var records = await GetAsync<List<PlayerRecordDto>>("me/records", ct);
+        Post(() =>
+        {
+            Records = records;
+            Changed();
+        });
+    });
+
+    public void LoadLeaderboardGames() => Api(async ct =>
+    {
+        var games = await GetAsync<List<LeaderboardGameDto>>("leaderboards", ct);
+        Post(() =>
+        {
+            LeaderboardGames = games;
+            Changed();
+        });
+    });
+
+    public void LoadLeaderboard(string gameKey, Action<LeaderboardDto> loaded) => Api(async ct =>
+    {
+        var board = await GetAsync<LeaderboardDto>($"leaderboards/{Uri.EscapeDataString(gameKey)}?top=20", ct);
+        Post(() => loaded(board));
     });
 
     /// <summary>Reports a game event seen by this emulator during a match (e.g. a finished trade).</summary>

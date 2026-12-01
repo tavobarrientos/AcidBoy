@@ -1,0 +1,22 @@
+<time datetime="@At.ToString("O")" title="@At.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")">@Relative</time>
+
+@code {
+    [Parameter, EditorRequired] public DateTimeOffset At { get; set; }
+
+    private string Relative
+    {
+        get
+        {
+            if (At.Year >= 9999) return "forever";
+            var span = DateTimeOffset.UtcNow - At;
+            bool future = span < TimeSpan.Zero;
+            span = span.Duration();
+            string text = span.TotalSeconds < 60 ? "just now"
+                : span.TotalMinutes < 60 ? $"{(int)span.TotalMinutes} min"
+                : span.TotalHours < 24 ? $"{(int)span.TotalHours} h"
+                : span.TotalDays < 60 ? $"{(int)span.TotalDays} d"
+                : At.ToString("yyyy-MM-dd");
+            return text == "just now" || text.Contains('-') ? text : future ? $"in {text}" : $"{text} ago";
+        }
+    }
+}

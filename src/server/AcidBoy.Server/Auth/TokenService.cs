@@ -24,9 +24,11 @@ public sealed class TokenService(AcidBoyDb db, IOptions<AuthOptions> options, Ti
         NameClaimType = JwtRegisteredClaimNames.Name,
     };
 
+    /// <exception cref="AccountBannedException">The account is banned.</exception>
     public async Task<TokenResponse> IssueAsync(Account account, CancellationToken ct = default)
     {
         var now = time.GetUtcNow();
+        if (account.IsBanned(now)) throw new AccountBannedException(account.BannedUntil!.Value, account.BanReason);
         var expires = now + _options.AccessTokenLifetime;
         string access = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
@@ -64,6 +66,14 @@ public sealed class TokenService(AcidBoyDb db, IOptions<AuthOptions> options, Ti
         if (account is null) return null;
         token.RevokedAt = time.GetUtcNow();
         return await IssueAsync(account, ct);
+    }
+
+    /// <summary>Signs the account out everywhere (a ban): every refresh token stops working.</summary>
+    public async Task<int> RevokeAllAsync(Guid accountId, CancellationToken ct = default)
+    {
+        var now = time.GetUtcNow();
+        return await db.RefreshTokens.Where(t => t.AccountId == accountId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
     }
 
     public async Task RevokeAsync(string refreshToken, CancellationToken ct = default)

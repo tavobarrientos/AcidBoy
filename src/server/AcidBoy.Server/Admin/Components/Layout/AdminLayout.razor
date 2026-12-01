@@ -1,0 +1,41 @@
+@inherits LayoutComponentBase
+
+<div class="min-h-screen lg:flex">
+    <aside class="border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:shrink-0 lg:border-b-0 lg:border-r">
+        <div class="flex items-center justify-between gap-3 px-4 py-4 lg:block">
+            <a href="" class="flex items-center gap-2">
+                <span class="grid size-8 place-items-center rounded-lg bg-acid-500 font-black text-zinc-950">A</span>
+                <span class="text-sm font-semibold tracking-wide">AcidBoy <span class="text-zinc-400">Admin</span></span>
+            </a>
+        </div>
+        <nav class="flex gap-1 overflow-x-auto px-3 pb-3 text-sm lg:flex-col lg:overflow-visible lg:pb-0">
+            <NavItem Href="" Match="NavLinkMatch.All">Overview</NavItem>
+            <NavItem Href="live">Live</NavItem>
+            <NavItem Href="players">Players</NavItem>
+            <NavItem Href="matches">Matches</NavItem>
+            <NavItem Href="leaderboards">Leaderboards</NavItem>
+            <NavItem Href="chat">Chat</NavItem>
+            <AuthorizeView Policy="@AdminSetup.AdminPolicy">
+                <NavItem Href="channels">Channels</NavItem>
+                <NavItem Href="roles">Roles</NavItem>
+            </AuthorizeView>
+            <NavItem Href="audit">Audit log</NavItem>
+        </nav>
+        <div class="hidden px-4 py-4 lg:absolute lg:inset-x-0 lg:bottom-0 lg:block">
+            <SignedInAs />
+        </div>
+    </aside>
+
+    <div class="min-w-0 flex-1">
+        <div class="flex items-center justify-end border-b border-zinc-200 px-4 py-2 dark:border-zinc-800 lg:hidden">
+            <SignedInAs />
+        </div>
+        <main class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+            @Body
+        </main>
+    </div>
+</div>
+
+<div id="blazor-error-ui" class="fixed inset-x-0 bottom-0 z-50 hidden bg-red-600 px-4 py-3 text-sm text-white">
+    The connection to the dashboard was lost. <a href="" class="reload font-semibold underline">Reload</a>
+</div>

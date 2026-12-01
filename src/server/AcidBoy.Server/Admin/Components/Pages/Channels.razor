@@ -1,0 +1,110 @@
+@page "/channels"
+@attribute [Authorize(Policy = AdminSetup.AdminPolicy)]
+@rendermode InteractiveServer
+@inherits AdminPage
+
+<PageTitle>Channels · AcidBoy Admin</PageTitle>
+
+<h1 class="mb-6 text-xl font-semibold">Channels</h1>
+<Alerts Error="@Error" Success="@Success" />
+
+<Card Flush Class="mb-6">
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+                <tr><th class="px-4 py-2">Order</th><th class="px-4 py-2">Channel</th><th class="px-4 py-2">Players</th><th class="px-4 py-2 text-right">Actions</th></tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                @for (int i = 0; i < _channels.Count; i++)
+                {
+                    var c = _channels[i];
+                    int index = i;
+                    <tr>
+                        <td class="px-4 py-2">
+                            <div class="flex gap-1">
+                                <button type="button" title="Move up" disabled="@(index == 0)" @onclick="() => Move(c.Id, -1)" class="rounded px-2 py-1 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800">↑</button>
+                                <button type="button" title="Move down" disabled="@(index == _channels.Count - 1)" @onclick="() => Move(c.Id, 1)" class="rounded px-2 py-1 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800">↓</button>
+                            </div>
+                        </td>
+                        <td class="px-4 py-2">
+                            @if (_editing == c.Id)
+                            {
+                                <div class="grid gap-2 sm:grid-cols-2">
+                                    <input @bind="_editName" aria-label="Name" class="rounded-lg border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-950" />
+                                    <input @bind="_editDescription" aria-label="Description" class="rounded-lg border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-950" />
+                                </div>
+                            }
+                            else
+                            {
+                                <p class="font-medium">@c.Name <span class="font-mono text-xs text-zinc-500">@c.Id</span></p>
+                                <p class="text-xs text-zinc-500">@c.Description</p>
+                            }
+                        </td>
+                        <td class="px-4 py-2 tabular-nums">@c.MemberCount</td>
+                        <td class="space-x-1 whitespace-nowrap px-4 py-2 text-right">
+                            @if (_editing == c.Id)
+                            {
+                                <ActionButton Tone="acid" OnClick="() => Save(c.Id)">Save</ActionButton>
+                                <ActionButton OnClick="() => _editing = null">Cancel</ActionButton>
+                            }
+                            else if (_confirmDelete == c.Id)
+                            {
+                                <ActionButton Tone="red" OnClick="() => Delete(c.Id)">Delete @(c.MemberCount > 0 ? $"and move {c.MemberCount} out" : "")</ActionButton>
+                                <ActionButton OnClick="() => _confirmDelete = null">Cancel</ActionButton>
+                            }
+                            else
+                            {
+                                <ActionButton OnClick="() => Edit(c)">Edit</ActionButton>
+                                <ActionButton OnClick="() => _confirmDelete = c.Id">Delete…</ActionButton>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</Card>
+
+<Card Title="New channel">
+    <form class="grid gap-3 sm:grid-cols-[10rem_1fr_1fr_auto]" @onsubmit="Create">
+        <input @bind="_newId" placeholder="id (e.g. tetris-league)" aria-label="Id" class="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950" />
+        <input @bind="_newName" placeholder="Name" aria-label="Name" class="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950" />
+        <input @bind="_newDescription" placeholder="Description" aria-label="Description" class="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950" />
+        <button type="submit" class="rounded-lg bg-acid-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-acid-400">Create</button>
+    </form>
+</Card>
+
+@code {
+    private IReadOnlyList<ChannelDto> _channels = [];
+    private string? _editing, _editName, _editDescription, _confirmDelete;
+    private string _newId = "", _newName = "", _newDescription = "";
+
+    protected override async Task LoadAsync() => _channels = await Admin.ChannelsAsync(User);
+
+    private void Edit(ChannelDto channel)
+    {
+        _editing = channel.Id;
+        _editName = channel.Name;
+        _editDescription = channel.Description;
+    }
+
+    private async Task Save(string id)
+    {
+        await RunAsync(() => Admin.UpdateChannelAsync(User, id, _editName ?? "", _editDescription), "Channel saved.");
+        if (Error is null) _editing = null;
+    }
+
+    private Task Move(string id, int direction) => RunAsync(() => Admin.MoveChannelAsync(User, id, direction), "Order saved.");
+
+    private async Task Delete(string id)
+    {
+        _confirmDelete = null;
+        await RunAsync(() => Admin.DeleteChannelAsync(User, id), "Channel deleted.");
+    }
+
+    private async Task Create()
+    {
+        await RunAsync(() => Admin.CreateChannelAsync(User, _newId, _newName, _newDescription), $"Created {_newName}.");
+        if (Error is null) _newId = _newName = _newDescription = "";
+    }
+}

@@ -1,0 +1,139 @@
+@page "/live"
+@rendermode InteractiveServer
+@inherits AdminPage
+@implements IDisposable
+
+<PageTitle>Live · AcidBoy Admin</PageTitle>
+
+<div class="mb-6 flex items-center justify-between">
+    <h1 class="text-xl font-semibold">Live</h1>
+    <span class="flex items-center gap-2 text-xs text-zinc-500"><span class="size-2 animate-pulse rounded-full bg-acid-500"></span> updates every 2 s</span>
+</div>
+<Alerts Error="@Error" />
+
+@if (_live is { } live)
+{
+    <div class="grid gap-6 xl:grid-cols-2">
+        <Card Title="@($"Linked now ({live.Matches.Count})")" Flush>
+            @if (live.Matches.Count == 0)
+            {
+                <p class="p-4 text-sm text-zinc-500">No link cables are being relayed.</p>
+            }
+            else
+            {
+                <table class="w-full text-sm">
+                    <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+                        <tr><th class="px-4 py-2">Players</th><th class="px-4 py-2">Since</th><th class="px-4 py-2 text-right">Traffic</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                        @foreach (var m in live.Matches)
+                        {
+                            <tr>
+                                <td class="px-4 py-2">
+                                    <a href="@($"matches/{m.MatchId}")" class="mr-1 text-xs text-acid-600 hover:underline dark:text-acid-400">details</a>
+                                    <PlayerLink Id="m.FirstAccount" Name="@Name(live, m.FirstAccount)" />
+                                    <span class="text-zinc-400"> ⇄ </span>
+                                    @if (m.SecondAccount is { } second)
+                                    {
+                                        <PlayerLink Id="second" Name="@Name(live, second)" />
+                                    }
+                                    else
+                                    {
+                                        <span class="text-zinc-500">waiting…</span>
+                                    }
+                                </td>
+                                <td class="px-4 py-2 text-zinc-500"><Time At="m.StartedAt" /></td>
+                                <td class="px-4 py-2 text-right tabular-nums text-zinc-500">@Bytes(m.Bytes)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </Card>
+
+        <Card Title="@($"Online ({live.Lobby.Users.Count})")" Flush>
+            @if (live.Lobby.Users.Count == 0)
+            {
+                <p class="p-4 text-sm text-zinc-500">Nobody is online.</p>
+            }
+            else
+            {
+                <ul class="max-h-96 divide-y divide-zinc-100 overflow-y-auto dark:divide-zinc-800">
+                    @foreach (var u in live.Lobby.Users.OrderBy(u => u.Account.DisplayName, StringComparer.CurrentCultureIgnoreCase))
+                    {
+                        <li class="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                            <div class="min-w-0">
+                                <PlayerLink Id="u.Account.Id" Name="@u.Account.DisplayName" />
+                                <p class="truncate text-xs text-zinc-500">@(u.Game?.Title is { Length: > 0 } g ? g : "No game") · @LobbyName(live, u.Lobby)</p>
+                            </div>
+                            <div class="flex shrink-0 gap-1">
+                                @if (u.MatchId is not null) { <Badge Tone="acid">Linked</Badge> }
+                                @if (u.MutedUntil is { } muted && muted > DateTimeOffset.UtcNow) { <Badge Tone="amber">Muted</Badge> }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </Card>
+    </div>
+
+    <h2 class="mb-3 mt-8 text-sm font-semibold uppercase tracking-wide text-zinc-500">Channels and rooms</h2>
+    @if (live.Lobby.Lobbies.Count == 0)
+    {
+        <p class="text-sm text-zinc-500">Every channel is empty.</p>
+    }
+    <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        @foreach (var l in live.Lobby.Lobbies.OrderBy(l => l.InviteCode is null ? 0 : 1).ThenBy(l => l.Name))
+        {
+            <Card Title="@l.Name">
+                <Actions>
+                    @if (l.InviteCode is { } invite)
+                    {
+                        <Badge Tone="blue">Room @(invite)@(l.HasPassword ? " 🔒" : "")</Badge>
+                    }
+                    else
+                    {
+                        <Badge>Channel</Badge>
+                    }
+                </Actions>
+                <ChildContent>
+                    <p class="text-xs text-zinc-500">@l.Members.Count member(s) · @l.Chat.Count recent message(s)</p>
+                    <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                        @foreach (var id in l.Members)
+                        {
+                            <li><PlayerLink Id="id" Name="@Name(live, id)" /></li>
+                        }
+                    </ul>
+                    <a href="@($"chat?lobby={Uri.EscapeDataString(l.Target)}")" class="mt-3 inline-block text-xs font-medium text-acid-600 hover:underline dark:text-acid-400">Read chat →</a>
+                </ChildContent>
+            </Card>
+        }
+    </div>
+}
+
+@code {
+    private AdminService.LiveView? _live;
+    private Timer? _timer;
+
+    protected override async Task LoadAsync() => _live = await Admin.LiveAsync(User);
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        _timer = new Timer(_ => _ = RefreshAsync(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+    }
+
+    public void Dispose() => _timer?.Dispose();
+
+    private static string Name(AdminService.LiveView live, Guid id) => live.Names.GetValueOrDefault(id, id.ToString()[..8]);
+
+    private static string LobbyName(AdminService.LiveView live, string? target) =>
+        target is null ? "not in a lobby" : live.Lobby.Lobbies.FirstOrDefault(l => l.Target == target)?.Name ?? target;
+
+    private static string Bytes(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => $"{bytes / 1024.0 / 1024.0:0.#} MB",
+    };
+}

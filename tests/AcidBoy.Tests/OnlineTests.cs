@@ -4,6 +4,7 @@ using AcidBoy.Core;
 using AcidBoy.Core.Cartridges;
 using AcidBoy.Desktop;
 using AcidBoy.Desktop.Online;
+using AcidBoy.Desktop.Online.Games;
 using AcidBoy.Online;
 
 namespace AcidBoy.Tests;

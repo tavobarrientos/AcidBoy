@@ -127,7 +127,15 @@ public static class OAuthSetup
         {
             if (codes.Redeem(request.Code, request.CodeVerifier) is not { } accountId) return Results.Unauthorized();
             var account = await db.Accounts.FindAsync([accountId], ct);
-            return account is null ? Results.Unauthorized() : Results.Ok(await tokens.IssueAsync(account, ct));
+            if (account is null) return Results.Unauthorized();
+            try
+            {
+                return Results.Ok(await tokens.IssueAsync(account, ct));
+            }
+            catch (AccountBannedException banned)
+            {
+                return banned.ToResult();
+            }
         });
     }
 

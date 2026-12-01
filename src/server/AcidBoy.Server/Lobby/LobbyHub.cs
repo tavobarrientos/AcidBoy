@@ -20,7 +20,12 @@ public sealed class LobbyHub(LobbyState lobby, AcidBoyDb db, FriendService frien
     public override async Task OnConnectedAsync()
     {
         var account = await db.Accounts.FindAsync([Me]) ?? throw new HubException("Unknown account.");
-        if (lobby.Connect(account.ToDto(), Context.ConnectionId))
+        if (account.IsBanned(DateTimeOffset.UtcNow))
+        {
+            Context.Abort(); // normally refused earlier, when the access token is validated
+            return;
+        }
+        if (lobby.Connect(account.ToDto(), Context, account.MutedUntil, account.MuteReason))
             await presence.NotifyAsync(account.Id);
     }
 

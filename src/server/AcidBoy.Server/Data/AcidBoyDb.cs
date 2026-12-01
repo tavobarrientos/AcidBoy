@@ -11,6 +11,8 @@ public sealed class AcidBoyDb(DbContextOptions<AcidBoyDb> options) : DbContext(o
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<Match> Matches => Set<Match>();
     public DbSet<MatchResult> MatchResults => Set<MatchResult>();
+    public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
+    public DbSet<PlayerGameRecord> PlayerGameRecords => Set<PlayerGameRecord>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -19,6 +21,21 @@ public sealed class AcidBoyDb(DbContextOptions<AcidBoyDb> options) : DbContext(o
             e.Property(a => a.DisplayName).HasMaxLength(64);
             e.Property(a => a.AvatarUrl).HasMaxLength(512);
             e.HasIndex(a => a.DisplayName);
+            e.Property(a => a.BanReason).HasMaxLength(500);
+            e.Property(a => a.MuteReason).HasMaxLength(500);
+            e.HasIndex(a => a.Role);
+        });
+
+        model.Entity<AuditEntry>(e =>
+        {
+            e.Property(x => x.Action).HasMaxLength(32);
+            e.Property(x => x.Target).HasMaxLength(128);
+            e.Property(x => x.Details).HasColumnType("jsonb");
+            e.HasIndex(x => x.At);
+            e.HasIndex(x => x.TargetAccountId);
+            e.HasIndex(x => new { x.ActorId, x.At });
+            e.HasOne(x => x.Actor).WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.TargetAccount).WithMany().HasForeignKey(x => x.TargetAccountId).OnDelete(DeleteBehavior.SetNull);
         });
 
         model.Entity<ExternalLogin>(e =>
@@ -62,10 +79,21 @@ public sealed class AcidBoyDb(DbContextOptions<AcidBoyDb> options) : DbContext(o
             e.Property(m => m.HostRomSha1).HasMaxLength(40);
             e.Property(m => m.GuestRomSha1).HasMaxLength(40);
             e.Property(m => m.Lobby).HasMaxLength(48);
+            e.Property(m => m.GameKey).HasMaxLength(32);
+            e.HasIndex(m => new { m.GameKey, m.DecidedAt });
             e.HasIndex(m => new { m.HostId, m.StartedAt });
             e.HasIndex(m => new { m.GuestId, m.StartedAt });
             e.HasOne(m => m.Host).WithMany().HasForeignKey(m => m.HostId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(m => m.Guest).WithMany().HasForeignKey(m => m.GuestId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        model.Entity<PlayerGameRecord>(e =>
+        {
+            e.HasKey(r => new { r.AccountId, r.GameKey });
+            e.Property(r => r.GameKey).HasMaxLength(32);
+            e.HasIndex(r => new { r.GameKey, r.Wins });
+            e.Ignore(r => r.Matches);
+            e.HasOne(r => r.Account).WithMany().HasForeignKey(r => r.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<MatchResult>(e =>

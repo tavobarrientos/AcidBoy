@@ -11,7 +11,41 @@ public sealed class Account
     public DateTimeOffset LastSeenAt { get; set; } = DateTimeOffset.UtcNow;
     public List<ExternalLogin> Logins { get; set; } = [];
 
+    /// <summary>Staff role; set only by the server (bootstrap config or an admin), never by a client.</summary>
+    public AccountRole Role { get; set; }
+
+    /// <summary>Banned until this time; <see cref="DateTimeOffset.MaxValue"/> is permanent. Null: not banned.</summary>
+    public DateTimeOffset? BannedUntil { get; set; }
+    public string? BanReason { get; set; }
+
+    /// <summary>Chat is refused until this time. Null: not muted.</summary>
+    public DateTimeOffset? MutedUntil { get; set; }
+    public string? MuteReason { get; set; }
+
+    public bool IsBanned(DateTimeOffset now) => BannedUntil is { } until && until > now;
+    public bool IsMuted(DateTimeOffset now) => MutedUntil is { } until && until > now;
+
     public AccountDto ToDto() => new(Id, DisplayName, AvatarUrl);
+}
+
+/// <summary>Staff roles, ordered by power: each includes everything the one before it can do.</summary>
+public enum AccountRole { Player = 0, Moderator = 1, Admin = 2 }
+
+/// <summary>Something staff did, kept for accountability. Written with the change it describes.</summary>
+public sealed class AuditEntry
+{
+    public long Id { get; set; }
+    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+    public Guid ActorId { get; set; }
+    public required string Action { get; set; }
+    public Guid? TargetAccountId { get; set; }
+    /// <summary>What was acted on, readable (a player name, a channel id).</summary>
+    public string Target { get; set; } = "";
+    /// <summary>JSON with the action's details (reason, duration, old and new values).</summary>
+    public string Details { get; set; } = "{}";
+
+    public Account? Actor { get; set; }
+    public Account? TargetAccount { get; set; }
 }
 
 /// <summary>An identity at an OAuth provider (or the dev login) linked to an account.</summary>
@@ -73,10 +107,42 @@ public sealed class Match
     public DateTimeOffset? EndedAt { get; set; }
     public MatchEndReason? EndReason { get; set; }
     public long BytesRelayed { get; set; }
+    /// <summary>The player whose side ended the session (unplugged or dropped), if known.</summary>
+    public Guid? EndedById { get; set; }
+
+    /// <summary>The PvP game the verified results came from (see <c>GameKeys</c>), or null.</summary>
+    public string? GameKey { get; set; }
+    /// <summary>Verified rounds won by each side, and drawn rounds.</summary>
+    public int HostWins { get; set; }
+    public int GuestWins { get; set; }
+    public int Draws { get; set; }
+    /// <summary>When the outcome was decided: a verified set result, or the end of a match with verified rounds.</summary>
+    public DateTimeOffset? DecidedAt { get; set; }
+    /// <summary>The winner once decided; null for a draw or an undecided match.</summary>
+    public Guid? WinnerId { get; set; }
 
     public Account? Host { get; set; }
     public Account? Guest { get; set; }
     public List<MatchResult> Results { get; set; } = [];
+}
+
+/// <summary>
+/// One player's results in one game, kept in step with their decided matches (a cache that
+/// <c>MatchService</c> rebuilds from <see cref="Match"/> rows whenever one of their matches is decided).
+/// </summary>
+public sealed class PlayerGameRecord
+{
+    public Guid AccountId { get; set; }
+    public required string GameKey { get; set; }
+    public int Wins { get; set; }
+    public int Losses { get; set; }
+    public int Draws { get; set; }
+    public int RoundsWon { get; set; }
+    public int RoundsLost { get; set; }
+    public DateTimeOffset LastPlayedAt { get; set; }
+    public Account? Account { get; set; }
+
+    public int Matches => Wins + Losses + Draws;
 }
 
 /// <summary>

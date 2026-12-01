@@ -1,0 +1,20 @@
+<button type="button" @onclick="OnClick" disabled="@Disabled"
+        class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 @Colors">
+    @ChildContent
+</button>
+
+@code {
+    [Parameter] public EventCallback OnClick { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    /// <summary>neutral, acid, amber, red</summary>
+    [Parameter] public string Tone { get; set; } = "neutral";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Colors => Tone switch
+    {
+        "acid" => "bg-acid-500 text-zinc-950 hover:bg-acid-400",
+        "amber" => "bg-amber-500 text-zinc-950 hover:bg-amber-400",
+        "red" => "bg-red-600 text-white hover:bg-red-500",
+        _ => "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800",
+    };
+}

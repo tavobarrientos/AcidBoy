@@ -1,0 +1,13 @@
+@if (Error is not null)
+{
+    <div role="alert" class="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300">@Error</div>
+}
+@if (Success is not null)
+{
+    <div role="status" class="mb-4 rounded-lg border border-acid-500/30 bg-acid-500/10 px-4 py-3 text-sm text-acid-700 dark:text-acid-300">@Success</div>
+}
+
+@code {
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Success { get; set; }
+}

@@ -1,0 +1,76 @@
+@page "/leaderboards"
+@rendermode InteractiveServer
+@inherits AdminPage
+
+<PageTitle>Leaderboards · AcidBoy Admin</PageTitle>
+
+<h1 class="mb-2 text-xl font-semibold">Leaderboards</h1>
+<p class="mb-6 text-sm text-zinc-500">
+    Ranked by verified match wins; ties go to the better win rate (from @LeaderboardService.MinMatchesForWinRate matches), then the most recent player.
+</p>
+<Alerts Error="@Error" />
+
+@if (_games.Count == 0)
+{
+    <p class="text-sm text-zinc-500">No verified results yet.</p>
+}
+else
+{
+    <div class="mb-4 flex flex-wrap gap-2">
+        @foreach (var g in _games)
+        {
+            var game = g;
+            <button type="button" @onclick="() => Select(game.GameKey)"
+                    class="rounded-full border px-3 py-1 text-sm @(game.GameKey == _selected ? "border-acid-500 bg-acid-500/15 text-acid-700 dark:text-acid-300" : "border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800")">
+                @game.GameName <span class="text-zinc-500">@game.Players</span>
+            </button>
+        }
+    </div>
+
+    @if (_board is { } board)
+    {
+        <Card Title="@board.GameName" Flush>
+            <table class="w-full text-sm">
+                <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+                    <tr>
+                        <th class="px-4 py-2">#</th><th class="px-4 py-2">Player</th><th class="px-4 py-2 text-right">W</th><th class="px-4 py-2 text-right">L</th>
+                        <th class="px-4 py-2 text-right">D</th><th class="px-4 py-2 text-right">Win rate</th><th class="px-4 py-2 text-right">Rounds won</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-zinc-100 tabular-nums dark:divide-zinc-800">
+                    @foreach (var e in board.Entries)
+                    {
+                        <tr>
+                            <td class="px-4 py-2 text-zinc-500">@e.Rank</td>
+                            <td class="px-4 py-2"><PlayerLink Id="e.Player.Id" Name="@e.Player.DisplayName" /></td>
+                            <td class="px-4 py-2 text-right">@e.Wins</td>
+                            <td class="px-4 py-2 text-right">@e.Losses</td>
+                            <td class="px-4 py-2 text-right">@e.Draws</td>
+                            <td class="px-4 py-2 text-right">@e.WinRate.ToString("P0", CultureInfo.InvariantCulture)</td>
+                            <td class="px-4 py-2 text-right">@e.RoundsWon</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </Card>
+    }
+}
+
+@code {
+    private IReadOnlyList<LeaderboardGameDto> _games = [];
+    private string? _selected;
+    private LeaderboardDto? _board;
+
+    protected override async Task LoadAsync()
+    {
+        _games = await Admin.LeaderboardGamesAsync(User);
+        _selected ??= _games.FirstOrDefault()?.GameKey;
+        _board = _selected is null ? null : await Admin.LeaderboardAsync(User, _selected);
+    }
+
+    private Task Select(string gameKey)
+    {
+        _selected = gameKey;
+        return RunAsync(LoadAsync);
+    }
+}

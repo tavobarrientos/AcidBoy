@@ -1,0 +1,108 @@
+@page "/matches"
+@rendermode InteractiveServer
+@inherits AdminPage
+
+<PageTitle>Matches · AcidBoy Admin</PageTitle>
+
+<h1 class="mb-6 text-xl font-semibold">Matches</h1>
+<Alerts Error="@Error" />
+
+<form class="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-6" @onsubmit="Search">
+    <input @bind="_player" placeholder="Player name or id" aria-label="Player"
+           class="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm lg:col-span-2 dark:border-zinc-700 dark:bg-zinc-900" />
+    <select @bind="_game" aria-label="Game" class="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900">
+        <option value="">Any game</option>
+        @foreach (var (key, name) in GameKeys.Names)
+        {
+            <option value="@key">@name</option>
+        }
+        <option value="none">No detected game</option>
+    </select>
+    <select @bind="_outcome" aria-label="Outcome" class="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900">
+        <option value="">Any outcome</option>
+        <option value="decided">Has a winner</option>
+        <option value="draw">Draw</option>
+        <option value="undecided">No winner</option>
+        <option value="live">Linked now</option>
+    </select>
+    <input type="date" @bind="_from" aria-label="From" class="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
+    <div class="flex gap-2">
+        <input type="date" @bind="_to" aria-label="To" class="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
+        <button type="submit" class="rounded-lg bg-acid-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-acid-400">Filter</button>
+    </div>
+</form>
+
+<Card Flush>
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+                <tr>
+                    <th class="px-4 py-2">Players</th><th class="px-4 py-2">Game</th><th class="px-4 py-2">Score</th>
+                    <th class="px-4 py-2">When</th><th class="px-4 py-2">Length</th><th class="px-4 py-2">Ended</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                @foreach (var m in _rows)
+                {
+                    <tr class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
+                        <td class="px-4 py-2">
+                            <a href="@($"matches/{m.Id}")" class="font-medium hover:text-acid-600 hover:underline dark:hover:text-acid-400">
+                                <span class="@(m.WinnerId == m.HostId ? "font-semibold" : "")">@m.HostName</span>
+                                <span class="text-zinc-400"> vs </span>
+                                <span class="@(m.WinnerId == m.GuestId ? "font-semibold" : "")">@m.GuestName</span>
+                            </a>
+                        </td>
+                        <td class="px-4 py-2">@(m.GameKey is { } key ? GameKeys.NameOf(key) : m.HostGame.Length > 0 ? m.HostGame : "—")</td>
+                        <td class="px-4 py-2 tabular-nums">
+                            @if (m.Decided)
+                            {
+                                <span>@m.HostWins-@m.GuestWins</span>
+                                @if (m.WinnerId is null) { <Badge Tone="amber">Draw</Badge> }
+                            }
+                            else if (m.EndedAt is null) { <Badge Tone="acid">Live</Badge> }
+                            else { <span class="text-zinc-400">—</span> }
+                        </td>
+                        <td class="px-4 py-2 text-zinc-500"><Time At="m.StartedAt" /></td>
+                        <td class="px-4 py-2 text-zinc-500">@ResultText.Duration(m.StartedAt, m.EndedAt)</td>
+                        <td class="px-4 py-2 text-zinc-500">@ResultText.EndReason(m.EndReason)</td>
+                    </tr>
+                }
+                @if (_rows.Count == 0)
+                {
+                    <tr><td colspan="6" class="px-4 py-6 text-center text-zinc-500">No matches found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="flex justify-between border-t border-zinc-200 px-4 py-3 dark:border-zinc-800">
+        <ActionButton Disabled="@(_page == 0)" OnClick="() => Go(-1)">Newer</ActionButton>
+        <ActionButton Disabled="@(_rows.Count < PageSize)" OnClick="() => Go(1)">Older</ActionButton>
+    </div>
+</Card>
+
+@code {
+    private const int PageSize = 50;
+    [SupplyParameterFromQuery(Name = "player")] public string? PlayerQuery { get; set; }
+    private string? _player, _game, _outcome;
+    private DateOnly? _from, _to;
+    private int _page;
+    private IReadOnlyList<AdminService.MatchRow> _rows = [];
+
+    protected override async Task LoadAsync()
+    {
+        _player ??= PlayerQuery;
+        _rows = await Admin.MatchesAsync(User, new AdminService.MatchFilter(_player, _game, _outcome, null, _from, _to), _page, PageSize);
+    }
+
+    private Task Search()
+    {
+        _page = 0;
+        return RunAsync(LoadAsync);
+    }
+
+    private Task Go(int delta)
+    {
+        _page = Math.Max(0, _page + delta);
+        return RunAsync(LoadAsync);
+    }
+}

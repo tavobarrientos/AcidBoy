@@ -1,0 +1,31 @@
+@page "/audit"
+@rendermode InteractiveServer
+@inherits AdminPage
+
+<PageTitle>Audit log · AcidBoy Admin</PageTitle>
+
+<h1 class="mb-2 text-xl font-semibold">Audit log</h1>
+<p class="mb-6 text-sm text-zinc-500">@(IsAdmin ? "Every staff action, newest first." : "Your own actions, newest first. Admins see everyone's.")</p>
+<Alerts Error="@Error" />
+
+<Card Flush>
+    <AuditList Rows="_rows" />
+    <div class="flex justify-between border-t border-zinc-200 px-4 py-3 dark:border-zinc-800">
+        <ActionButton Disabled="@(_page == 0)" OnClick="() => Go(-1)">Newer</ActionButton>
+        <ActionButton Disabled="@(_rows.Count < PageSize)" OnClick="() => Go(1)">Older</ActionButton>
+    </div>
+</Card>
+
+@code {
+    private const int PageSize = 50;
+    private IReadOnlyList<AdminService.AuditRow> _rows = [];
+    private int _page;
+
+    protected override async Task LoadAsync() => _rows = await Admin.AuditAsync(User, _page, PageSize);
+
+    private Task Go(int delta)
+    {
+        _page = Math.Max(0, _page + delta);
+        return RunAsync(LoadAsync);
+    }
+}

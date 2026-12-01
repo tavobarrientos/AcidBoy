@@ -32,6 +32,13 @@ namespace AcidBoy.Server.Data.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<string>("BanReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("BannedUntil")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -43,11 +50,65 @@ namespace AcidBoy.Server.Data.Migrations
                     b.Property<DateTimeOffset>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("MuteReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("MutedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DisplayName");
 
+                    b.HasIndex("Role");
+
                     b.ToTable("Accounts");
+                });
+
+            modelBuilder.Entity("AcidBoy.Server.Data.AuditEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Details")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("TargetAccountId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("TargetAccountId");
+
+                    b.HasIndex("ActorId", "At");
+
+                    b.ToTable("AuditLog");
                 });
 
             modelBuilder.Entity("AcidBoy.Server.Data.Channel", b =>
@@ -177,11 +238,24 @@ namespace AcidBoy.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("ConnectedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Draws")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("EndReason")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EndedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GameKey")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("GuestGameTitle")
                         .IsRequired()
@@ -195,6 +269,9 @@ namespace AcidBoy.Server.Data.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<int>("GuestWins")
+                        .HasColumnType("integer");
+
                     b.Property<string>("HostGameTitle")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -207,6 +284,9 @@ namespace AcidBoy.Server.Data.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<int>("HostWins")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Lobby")
                         .HasMaxLength(48)
                         .HasColumnType("character varying(48)");
@@ -214,7 +294,12 @@ namespace AcidBoy.Server.Data.Migrations
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("WinnerId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("GameKey", "DecidedAt");
 
                     b.HasIndex("GuestId", "StartedAt");
 
@@ -257,6 +342,40 @@ namespace AcidBoy.Server.Data.Migrations
                     b.ToTable("MatchResults");
                 });
 
+            modelBuilder.Entity("AcidBoy.Server.Data.PlayerGameRecord", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GameKey")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("Draws")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("LastPlayedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Losses")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RoundsLost")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RoundsWon")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Wins")
+                        .HasColumnType("integer");
+
+                    b.HasKey("AccountId", "GameKey");
+
+                    b.HasIndex("GameKey", "Wins");
+
+                    b.ToTable("PlayerGameRecords");
+                });
+
             modelBuilder.Entity("AcidBoy.Server.Data.RefreshToken", b =>
                 {
                     b.Property<long>("Id")
@@ -289,6 +408,24 @@ namespace AcidBoy.Server.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("RefreshTokens");
+                });
+
+            modelBuilder.Entity("AcidBoy.Server.Data.AuditEntry", b =>
+                {
+                    b.HasOne("AcidBoy.Server.Data.Account", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AcidBoy.Server.Data.Account", "TargetAccount")
+                        .WithMany()
+                        .HasForeignKey("TargetAccountId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Actor");
+
+                    b.Navigation("TargetAccount");
                 });
 
             modelBuilder.Entity("AcidBoy.Server.Data.ExternalLogin", b =>
@@ -347,6 +484,17 @@ namespace AcidBoy.Server.Data.Migrations
                         .HasForeignKey("MatchId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("AcidBoy.Server.Data.PlayerGameRecord", b =>
+                {
+                    b.HasOne("AcidBoy.Server.Data.Account", "Account")
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Account");
                 });
 
             modelBuilder.Entity("AcidBoy.Server.Data.RefreshToken", b =>

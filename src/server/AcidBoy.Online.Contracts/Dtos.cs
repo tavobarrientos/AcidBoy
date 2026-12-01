@@ -13,6 +13,8 @@ public enum MatchEndReason
     NeverConnected,
     /// <summary>The server stopped or failed.</summary>
     Error,
+    /// <summary>A moderator ended it (e.g. a player was banned).</summary>
+    Moderated,
 }
 
 public enum PresenceStatus { Offline, Online, InMatch }
@@ -20,7 +22,48 @@ public enum PresenceStatus { Offline, Online, InMatch }
 public enum FriendshipStatus { Pending, Accepted }
 
 /// <summary>What a game-specific result describes; the payload's JSON shape depends on it.</summary>
-public enum ResultKind { Trade, Battle }
+/// <summary>
+/// What a game-specific result describes; the payload's JSON shape depends on it.
+/// <list type="bullet">
+/// <item><see cref="Trade"/>: <c>{"host":{species,level,otId,name?},"guest":{…}}</c> (what each side gave).</item>
+/// <item><see cref="Battle"/>: one PvP game or round, <see cref="PvpPayload"/>.</item>
+/// <item><see cref="Set"/>: the end of a best-of series (e.g. Tetris's first to 5), <see cref="PvpPayload"/>.</item>
+/// </list>
+/// </summary>
+public enum ResultKind { Trade, Battle, Set }
+
+/// <summary>How a match turned out for one player.</summary>
+public enum MatchOutcome { Undecided, Won, Lost, Draw }
+
+/// <summary>
+/// Battle and Set payloads, from the host/guest point of view so both emulators report identical
+/// JSON: <c>{"game":"tetris","round":3,"winner":"host|guest|draw","score":{"host":2,"guest":1},"details":{…}}</c>.
+/// </summary>
+public static class PvpPayload
+{
+    public const string Host = "host";
+    public const string Guest = "guest";
+    public const string Draw = "draw";
+}
+
+/// <summary>Games whose results AcidBoy can detect, by the stable key trackers report.</summary>
+public static class GameKeys
+{
+    public const string Tetris = "tetris";
+    public const string PokemonGen1 = "pokemon-gen1";
+    public const string PokemonGen2 = "pokemon-gen2";
+    public const string DrMario = "dr-mario";
+
+    public static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>
+    {
+        [Tetris] = "Tetris",
+        [PokemonGen1] = "Pokémon Gen 1",
+        [PokemonGen2] = "Pokémon Gen 2",
+        [DrMario] = "Dr. Mario",
+    };
+
+    public static string NameOf(string? key) => key is not null && Names.TryGetValue(key, out var name) ? name : key ?? "";
+}
 
 /// <summary>OAuth providers the server may offer. Which ones are enabled is returned by <c>GET /auth/providers</c>.</summary>
 public static class AuthProviders
@@ -44,6 +87,9 @@ public sealed record DevLoginRequest(string Name);
 public sealed record TokenResponse(string AccessToken, DateTimeOffset AccessTokenExpires, string RefreshToken, AccountDto Account);
 
 public sealed record ProviderDto(string Id, string Name);
+
+/// <summary>The body of a refused request, with a message meant for the player (e.g. why an account is banned).</summary>
+public sealed record ErrorResponse(string Error);
 
 /// <summary>The game a player has loaded. <paramref name="Sha1"/> is lowercase hex, or null without a game.</summary>
 public sealed record GameInfo(string Title, string? Sha1);
@@ -77,7 +123,24 @@ public sealed record ReportResultRequest(int Sequence, ResultKind Kind, string P
 
 /// <summary>A past match from one player's side; <paramref name="WasHost"/> tells which side of the results ("host"/"guest") they were.</summary>
 public sealed record MatchSummaryDto(Guid MatchId, AccountDto Opponent, bool WasHost, string GameTitle, string OpponentGameTitle,
-    DateTimeOffset StartedAt, DateTimeOffset? EndedAt, MatchEndReason? EndReason, IReadOnlyList<MatchResultDto> Results);
+    DateTimeOffset StartedAt, DateTimeOffset? EndedAt, MatchEndReason? EndReason, IReadOnlyList<MatchResultDto> Results,
+    string? GameKey = null, MatchOutcome Outcome = MatchOutcome.Undecided, int Wins = 0, int Losses = 0, int Draws = 0);
+
+/// <summary>Everything about one match, for its two players (<c>GET /me/matches/{id}</c>).</summary>
+public sealed record MatchDetailDto(MatchSummaryDto Summary, AccountDto Host, AccountDto Guest, string? HostRomSha1, string? GuestRomSha1,
+    DateTimeOffset? ConnectedAt, AccountDto? EndedBy, long BytesRelayed);
+
+/// <summary>One player's record in one game (<c>GET /me/records</c>).</summary>
+public sealed record PlayerRecordDto(string GameKey, string GameName, int Wins, int Losses, int Draws, int RoundsWon, int RoundsLost,
+    DateTimeOffset LastPlayedAt);
+
+public sealed record LeaderboardEntryDto(int Rank, AccountDto Player, int Wins, int Losses, int Draws, double WinRate, int RoundsWon);
+
+/// <summary>Top players in one game (<c>GET /leaderboards/{gameKey}</c>), ranked by match wins.</summary>
+public sealed record LeaderboardDto(string GameKey, string GameName, IReadOnlyList<LeaderboardEntryDto> Entries);
+
+/// <summary>A game with a leaderboard (<c>GET /leaderboards</c>).</summary>
+public sealed record LeaderboardGameDto(string GameKey, string GameName, int Players);
 
 public sealed record FriendDto(AccountDto Account, FriendshipStatus Status, bool Incoming, PresenceStatus Presence);
 

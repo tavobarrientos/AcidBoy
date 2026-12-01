@@ -27,6 +27,7 @@ internal sealed class Options
           --link-join <addr>  Join a network link-cable game at host[:port]
           --link-local <rom>  Link a second game side by side in this window
           --server <url>      AcidBoy Online server to use for this run
+          --ram-diff <a> <b>  List the bytes that differ between two RAM dumps (F9 in Debug builds)
           --headless          Run without a window, echoing serial output (for test ROMs)
           --seconds <n>       Headless: maximum emulated seconds (default: 60)
           --screenshot <png>  Headless: save the final frame to an image
@@ -66,6 +67,8 @@ internal sealed class Options
     public double Seconds { get; private set; } = 60;
     public string? ScreenshotPath { get; private set; }
     public bool ShowHelp { get; private set; }
+    /// <summary>Two RAM dumps to compare (--ram-diff), for finding a game's state when adding a result tracker.</summary>
+    public (string First, string Second)? RamDiff { get; private set; }
 
     public GameBoyOptions ToGameBoyOptions(int sampleRate) => new()
     {
@@ -137,6 +140,12 @@ internal sealed class Options
                 }
                 case "--seconds": options.Seconds = double.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
                 case "--screenshot": options.ScreenshotPath = Next(args, ref i); break;
+                case "--ram-diff":
+                {
+                    string first = Next(args, ref i);
+                    options.RamDiff = (first, Next(args, ref i));
+                    break;
+                }
                 default:
                     if (arg.StartsWith('-')) throw new ArgumentException($"Unknown option '{arg}'.");
                     options.RomPath = arg;

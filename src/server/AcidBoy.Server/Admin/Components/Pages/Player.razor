@@ -1,0 +1,206 @@
+@page "/players/{Id:guid}"
+@rendermode InteractiveServer
+@inherits AdminPage
+
+<PageTitle>@(_profile?.Account.DisplayName ?? "Player") · AcidBoy Admin</PageTitle>
+
+<a href="players" class="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">← Players</a>
+<Alerts Error="@Error" Success="@Success" />
+
+@if (_profile is null)
+{
+    @if (_loaded) { <p class="mt-6 text-zinc-500">No such player.</p> }
+}
+else
+{
+    var a = _profile.Account;
+    var now = DateTimeOffset.UtcNow;
+    <div class="mb-6 mt-2 flex flex-wrap items-center gap-3">
+        <h1 class="text-xl font-semibold">@a.DisplayName</h1>
+        <Badge Tone="@Badge.RoleTone(a.Role)">@a.Role</Badge>
+        @if (_profile.Online) { <Badge Tone="acid">Online</Badge> }
+        @if (a.IsBanned(now)) { <Badge Tone="red">Banned</Badge> }
+        @if (a.IsMuted(now)) { <Badge Tone="amber">Muted</Badge> }
+    </div>
+
+    <div class="grid gap-6 lg:grid-cols-3">
+        <Card Title="Account" Class="lg:col-span-1">
+            <dl class="space-y-2 text-sm">
+                <div><dt class="text-xs text-zinc-500">Id</dt><dd class="break-all font-mono text-xs">@a.Id</dd></div>
+                <div><dt class="text-xs text-zinc-500">Sign-ins</dt><dd>@string.Join(", ", _profile.Logins)</dd></div>
+                <div><dt class="text-xs text-zinc-500">Joined</dt><dd><Time At="a.CreatedAt" /></dd></div>
+                <div><dt class="text-xs text-zinc-500">Last seen</dt><dd><Time At="a.LastSeenAt" /></dd></div>
+                <div><dt class="text-xs text-zinc-500">Where</dt><dd>@(_profile.Lobby ?? (_profile.Online ? "Online, not in a lobby" : "Offline"))</dd></div>
+                <div><dt class="text-xs text-zinc-500">Friends</dt><dd>@_profile.Friends</dd></div>
+                @if (a.IsBanned(now))
+                {
+                    <div><dt class="text-xs text-zinc-500">Banned until</dt><dd><Time At="a.BannedUntil!.Value" /> — @(a.BanReason is { Length: > 0 } r ? r : "no reason given")</dd></div>
+                }
+                @if (a.IsMuted(now))
+                {
+                    <div><dt class="text-xs text-zinc-500">Muted until</dt><dd><Time At="a.MutedUntil!.Value" /> — @(a.MuteReason is { Length: > 0 } r ? r : "no reason given")</dd></div>
+                }
+            </dl>
+        </Card>
+
+        <Card Title="Moderation" Class="lg:col-span-2">
+            @if (a.Id == MyId)
+            {
+                <p class="text-sm text-zinc-500">This is you.</p>
+            }
+            else if (a.Role == AccountRole.Admin || (a.Role == AccountRole.Moderator && !IsAdmin))
+            {
+                <p class="text-sm text-zinc-500">@(a.Role == AccountRole.Admin ? "Admins can't be moderated; change their role first." : "Only Admins can moderate staff.")</p>
+            }
+            else
+            {
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <label class="block text-sm sm:col-span-2">
+                        <span class="text-xs text-zinc-500">Reason (shown to the player and kept in the audit log)</span>
+                        <input @bind="_reason" maxlength="@AdminService.MaxReasonLength"
+                               class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-acid-500 focus:ring-2 focus:ring-acid-500/30 dark:border-zinc-700 dark:bg-zinc-950" />
+                    </label>
+                    <label class="block text-sm">
+                        <span class="text-xs text-zinc-500">Duration</span>
+                        <select @bind="_duration" class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950">
+                            @foreach (var (label, value) in Durations)
+                            {
+                                <option value="@value">@label</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <div class="mt-4 flex flex-wrap gap-2">
+                    <ActionButton OnClick="Kick" Disabled="@(_profile.Lobby is null)">Kick from lobby</ActionButton>
+                    @if (a.IsMuted(now))
+                    {
+                        <ActionButton OnClick="Unmute">Unmute</ActionButton>
+                    }
+                    else
+                    {
+                        <ActionButton OnClick="Mute" Tone="amber">Mute</ActionButton>
+                    }
+                    @if (a.IsBanned(now))
+                    {
+                        <ActionButton OnClick="Unban">Unban</ActionButton>
+                    }
+                    else if (_confirmBan)
+                    {
+                        <ActionButton OnClick="Ban" Tone="red">Confirm ban (@DurationLabel)</ActionButton>
+                        <ActionButton OnClick="() => _confirmBan = false">Cancel</ActionButton>
+                    }
+                    else
+                    {
+                        <ActionButton OnClick="() => _confirmBan = true" Tone="red">Ban…</ActionButton>
+                    }
+                </div>
+                <p class="mt-3 text-xs text-zinc-500">A ban signs the player out everywhere, ends their link cable and blocks sign-in until it expires.</p>
+            }
+        </Card>
+    </div>
+
+    @if (_profile.Records.Count > 0)
+    {
+        <Card Title="Records" Class="mt-6" Flush>
+            <table class="w-full text-sm">
+                <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+                    <tr><th class="px-4 py-2">Game</th><th class="px-4 py-2 text-right">W</th><th class="px-4 py-2 text-right">L</th><th class="px-4 py-2 text-right">D</th><th class="px-4 py-2 text-right">Rounds</th><th class="px-4 py-2">Last played</th></tr>
+                </thead>
+                <tbody class="divide-y divide-zinc-100 tabular-nums dark:divide-zinc-800">
+                    @foreach (var r in _profile.Records)
+                    {
+                        <tr>
+                            <td class="px-4 py-2">@r.GameName</td>
+                            <td class="px-4 py-2 text-right">@r.Wins</td>
+                            <td class="px-4 py-2 text-right">@r.Losses</td>
+                            <td class="px-4 py-2 text-right">@r.Draws</td>
+                            <td class="px-4 py-2 text-right">@r.RoundsWon-@r.RoundsLost</td>
+                            <td class="px-4 py-2 text-zinc-500"><Time At="r.LastPlayedAt" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </Card>
+    }
+
+    <div class="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card Title="Recent matches" Flush>
+            <Actions><a href="@($"matches?player={a.Id}")" class="text-xs font-medium text-acid-600 hover:underline dark:text-acid-400">All matches →</a></Actions>
+            <ChildContent>
+            @if (_profile.RecentMatches.Count == 0)
+            {
+                <p class="p-4 text-sm text-zinc-500">No matches yet.</p>
+            }
+            <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                @foreach (var m in _profile.RecentMatches)
+                {
+                    <li class="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                        <div class="min-w-0">
+                            <a href="@($"matches/{m.MatchId}")" class="hover:underline">vs</a> <PlayerLink Id="m.Opponent.Id" Name="@m.Opponent.DisplayName" />
+                            @switch (m.Outcome)
+                            {
+                                case MatchOutcome.Won: <Badge Tone="acid">Won @m.Wins-@m.Losses</Badge> break;
+                                case MatchOutcome.Lost: <Badge Tone="red">Lost @m.Wins-@m.Losses</Badge> break;
+                                case MatchOutcome.Draw: <Badge Tone="amber">Draw</Badge> break;
+                            }
+                            <p class="truncate text-xs text-zinc-500">@(m.GameKey is { } key ? GameKeys.NameOf(key) : m.GameTitle.Length > 0 ? m.GameTitle : "no game") · @m.Results.Count result(s)</p>
+                        </div>
+                        <a href="@($"matches/{m.MatchId}")" class="shrink-0 text-right text-xs text-zinc-500 hover:underline">
+                            <Time At="m.StartedAt" /><br />@ResultText.EndReason(m.EndReason)
+                        </a>
+                    </li>
+                }
+            </ul>
+            </ChildContent>
+        </Card>
+        <Card Title="Moderation history" Flush>
+            <AuditList Rows="_profile.History" Empty="No staff actions on this player." />
+        </Card>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private AdminService.PlayerProfile? _profile;
+    private bool _loaded;
+    private string? _reason;
+    private string _duration = "1h";
+    private bool _confirmBan;
+
+    private static readonly (string Label, string Value)[] Durations =
+    [
+        ("10 minutes", "10m"), ("1 hour", "1h"), ("1 day", "1d"), ("7 days", "7d"), ("30 days", "30d"), ("Permanent", "forever"),
+    ];
+
+    private string DurationLabel => Durations.First(d => d.Value == _duration).Label.ToLowerInvariant();
+
+    private TimeSpan? Duration => _duration switch
+    {
+        "10m" => TimeSpan.FromMinutes(10),
+        "1h" => TimeSpan.FromHours(1),
+        "1d" => TimeSpan.FromDays(1),
+        "7d" => TimeSpan.FromDays(7),
+        "30d" => TimeSpan.FromDays(30),
+        _ => null,
+    };
+
+    protected override async Task LoadAsync()
+    {
+        _profile = await Admin.ProfileAsync(User, Id);
+        _loaded = true;
+    }
+
+    private string Who => _profile?.Account.DisplayName ?? "the player";
+
+    private Task Kick() => RunAsync(() => Admin.KickAsync(User, Id, _reason), $"Removed {Who} from the lobby.");
+    private Task Mute() => RunAsync(() => Admin.MuteAsync(User, Id, Duration, _reason), $"Muted {Who} ({DurationLabel}).");
+    private Task Unmute() => RunAsync(() => Admin.UnmuteAsync(User, Id), $"{Who} can chat again.");
+    private Task Unban() => RunAsync(() => Admin.UnbanAsync(User, Id), $"Unbanned {Who}.");
+
+    private async Task Ban()
+    {
+        _confirmBan = false;
+        await RunAsync(() => Admin.BanAsync(User, Id, Duration, _reason), $"Banned {Who} ({DurationLabel}).");
+    }
+}

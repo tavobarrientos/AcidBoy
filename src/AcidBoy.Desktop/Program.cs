@@ -30,6 +30,19 @@ internal static unsafe class Program
             return 0;
         }
 
+        if (options.RamDiff is { } diff)
+        {
+            try
+            {
+                return Online.Games.RamDump.RunDiff(diff.First, diff.Second, Console.Out);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return 1;
+            }
+        }
+
         return options.Headless ? RunHeadless(options) : new DesktopApp(options).Run();
     }
 

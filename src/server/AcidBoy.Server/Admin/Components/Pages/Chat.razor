@@ -1,0 +1,75 @@
+@page "/chat"
+@rendermode InteractiveServer
+@inherits AdminPage
+@implements IDisposable
+
+<PageTitle>Chat · AcidBoy Admin</PageTitle>
+
+<h1 class="mb-2 text-xl font-semibold">Chat</h1>
+<p class="mb-6 text-sm text-zinc-500">The last @LobbyLimits.RecentChatCount messages of each open channel and room (chat is not stored on disk).</p>
+<Alerts Error="@Error" />
+
+@if (_live is { } live)
+{
+    <div class="grid gap-6 lg:grid-cols-[16rem_1fr]">
+        <Card Flush>
+            <ul class="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+                @foreach (var l in live.Lobby.Lobbies.OrderBy(l => l.InviteCode is null ? 0 : 1).ThenBy(l => l.Name))
+                {
+                    <li>
+                        <button type="button" @onclick="() => LobbyTarget = l.Target"
+                                class="flex w-full items-center justify-between px-4 py-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/50 @(l.Target == LobbyTarget ? "bg-acid-500/10" : "")">
+                            <span class="truncate">@l.Name</span>
+                            <span class="text-xs text-zinc-500">@l.Chat.Count</span>
+                        </button>
+                    </li>
+                }
+                @if (live.Lobby.Lobbies.Count == 0)
+                {
+                    <li class="px-4 py-3 text-zinc-500">No open lobbies.</li>
+                }
+            </ul>
+        </Card>
+
+        <Card Title="@(Selected?.Name ?? "Pick a lobby")" Flush>
+            @if (Selected is { } lobby)
+            {
+                @if (lobby.Chat.Count == 0)
+                {
+                    <p class="p-4 text-sm text-zinc-500">No messages yet.</p>
+                }
+                <ul class="max-h-[32rem] space-y-1 overflow-y-auto p-4 text-sm">
+                    @foreach (var m in lobby.Chat)
+                    {
+                        <li class="flex gap-2">
+                            <span class="shrink-0 font-mono text-xs leading-5 text-zinc-500">@m.At.ToString("HH:mm", CultureInfo.InvariantCulture)</span>
+                            <span class="min-w-0 break-words"><PlayerLink Id="m.FromId" Name="@m.FromName" />: @m.Text</span>
+                        </li>
+                    }
+                </ul>
+            }
+        </Card>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "lobby")] public string? LobbyTarget { get; set; }
+
+    private AdminService.LiveView? _live;
+    private Timer? _timer;
+
+    private LobbyState.LobbyInfo? Selected => _live?.Lobby.Lobbies.FirstOrDefault(l => l.Target == LobbyTarget);
+
+    protected override async Task LoadAsync()
+    {
+        _live = await Admin.LiveAsync(User);
+        LobbyTarget ??= _live.Lobby.Lobbies.FirstOrDefault()?.Target;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _timer = new Timer(_ => _ = RefreshAsync(), null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

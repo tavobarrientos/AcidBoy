@@ -45,6 +45,17 @@ public class LoginCodeTests
         Assert.Null(codes.Redeem(code, verifier));
     }
 
+    [Fact]
+    public void The_GitHub_Handlers_Real_Issuer_Is_Accepted_For_Admin_Sign_In()
+    {
+        // The GitHub library labels claims "GitHub", not with the scheme name "github"; the first
+        // version of the dashboard compared against the scheme name and refused every real sign-in.
+        var issuer = new AspNet.Security.OAuth.GitHub.GitHubAuthenticationOptions().ClaimsIssuer!;
+        Assert.True(AcidBoy.Server.Admin.AdminSetup.IsGitHubIssuer(issuer));
+        Assert.False(AcidBoy.Server.Admin.AdminSetup.IsGitHubIssuer("Discord"));
+        Assert.False(AcidBoy.Server.Admin.AdminSetup.IsGitHubIssuer("Google"));
+    }
+
     [Theory]
     [InlineData("http://127.0.0.1:51234/callback", true)]
     [InlineData("http://localhost:8080/", true)]

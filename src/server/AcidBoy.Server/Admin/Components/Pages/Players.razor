@@ -1,0 +1,56 @@
+@page "/players"
+@rendermode InteractiveServer
+@inherits AdminPage
+
+<PageTitle>Players · AcidBoy Admin</PageTitle>
+
+<h1 class="mb-6 text-xl font-semibold">Players</h1>
+<Alerts Error="@Error" />
+
+<form class="mb-4 flex gap-2" @onsubmit="Search">
+    <input @bind="_query" placeholder="Name or account id" aria-label="Search players"
+           class="w-full max-w-md rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-acid-500 focus:ring-2 focus:ring-acid-500/30 dark:border-zinc-700 dark:bg-zinc-900" />
+    <button type="submit" class="rounded-lg bg-acid-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-acid-400">Search</button>
+</form>
+
+<Card Flush>
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="text-left text-xs uppercase tracking-wide text-zinc-500">
+                <tr>
+                    <th class="px-4 py-2">Player</th><th class="px-4 py-2">Role</th><th class="px-4 py-2">Status</th>
+                    <th class="px-4 py-2">Last seen</th><th class="px-4 py-2">Joined</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800">
+                @foreach (var p in _rows)
+                {
+                    <tr class="hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
+                        <td class="px-4 py-2"><PlayerLink Id="p.Id" Name="@p.DisplayName" /></td>
+                        <td class="px-4 py-2"><Badge Tone="@Badge.RoleTone(p.Role)">@p.Role</Badge></td>
+                        <td class="space-x-1 px-4 py-2">
+                            @if (p.Online) { <Badge Tone="acid">Online</Badge> }
+                            @if (p.BannedUntil is not null) { <Badge Tone="red">Banned</Badge> }
+                            @if (p.MutedUntil is not null) { <Badge Tone="amber">Muted</Badge> }
+                        </td>
+                        <td class="px-4 py-2 text-zinc-500"><Time At="p.LastSeenAt" /></td>
+                        <td class="px-4 py-2 text-zinc-500"><Time At="p.CreatedAt" /></td>
+                    </tr>
+                }
+                @if (_rows.Count == 0)
+                {
+                    <tr><td colspan="5" class="px-4 py-6 text-center text-zinc-500">No players found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</Card>
+
+@code {
+    private string? _query;
+    private IReadOnlyList<AdminService.PlayerRow> _rows = [];
+
+    protected override async Task LoadAsync() => _rows = await Admin.SearchPlayersAsync(User, _query);
+
+    private Task Search() => RunAsync(LoadAsync);
+}

@@ -1,0 +1,23 @@
+<span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium @Colors">@ChildContent</span>
+
+@code {
+    /// <summary>neutral, acid, amber, red, blue</summary>
+    [Parameter] public string Tone { get; set; } = "neutral";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Colors => Tone switch
+    {
+        "acid" => "bg-acid-500/15 text-acid-700 dark:text-acid-300",
+        "amber" => "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+        "red" => "bg-red-500/15 text-red-700 dark:text-red-300",
+        "blue" => "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+        _ => "bg-zinc-500/15 text-zinc-700 dark:text-zinc-300",
+    };
+
+    public static string RoleTone(AccountRole role) => role switch
+    {
+        AccountRole.Admin => "red",
+        AccountRole.Moderator => "blue",
+        _ => "neutral",
+    };
+}
