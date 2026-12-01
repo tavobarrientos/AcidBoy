@@ -15,6 +15,7 @@ internal sealed class EmulatorSession
         RomPath = romPath;
         SavePath = Path.ChangeExtension(romPath, saveExtension);
         Cartridge = Cartridge.Load(romPath);
+        RomSha1 = System.Security.Cryptography.SHA1.HashData(File.ReadAllBytes(romPath));
 
         if (Cartridge.HasBattery && File.Exists(SavePath))
             Cartridge.ImportSaveData(File.ReadAllBytes(SavePath));
@@ -25,6 +26,9 @@ internal sealed class EmulatorSession
     public string RomPath { get; }
     public string SavePath { get; }
     public Cartridge Cartridge { get; }
+
+    /// <summary>SHA-1 of the ROM file as stored on disk; identifies the exact game and revision online.</summary>
+    public byte[] RomSha1 { get; }
     public GameBoy GameBoy { get; private set; }
 
     public string DisplayName =>

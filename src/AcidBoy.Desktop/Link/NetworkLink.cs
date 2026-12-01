@@ -12,8 +12,12 @@ namespace AcidBoy.Desktop.Link;
 
 internal enum LinkState { Connecting, Connected, Closed }
 
+/// <summary>Why a side is not emulating, so its partner can say more than "waiting".</summary>
+internal enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame = 3 }
+
 /// <summary>
-/// Link cable over TCP between two AcidBoy instances (same PC, LAN, or internet with a forwarded port).
+/// Link cable between two AcidBoy instances over any byte stream: direct TCP (same PC, LAN, or
+/// internet with a forwarded port) or a server relay (<see cref="Connect"/>).
 /// <para>
 /// <b>Lockstep:</b> each side counts the dots it has emulated since the cable was plugged in
 /// (<see cref="LocalTime"/>) and reports it to the partner after every slice. A side may only run
@@ -21,44 +25,79 @@ internal enum LinkState { Connecting, Connected, Closed }
 /// drift apart by more than that.
 /// </para>
 /// <para>
-/// <b>Transfers:</b> the master's byte is sent when its transfer starts. The partner applies it
-/// (<see cref="Serial.ReceiveFromMaster"/>) as soon as it arrives and answers with its own byte;
-/// if that reply is not back when the master's 8 bits are done, the master pauses
-/// (<see cref="Serial.WaitingForLink"/>) until it is.
+/// <b>Transfers:</b> the master's byte is sent with the emulated time its transfer started. The
+/// partner applies it (<see cref="Serial.ReceiveFromMaster"/>) when its own console reaches that
+/// time, never earlier: a byte that arrived "early" would find the partner's game not yet waiting
+/// for it and be lost, which hangs games such as Pokemon in the Cable Club. If the partner is
+/// already past that time it applies the byte at once and answers with its own; if the answer is
+/// not back when the master's 8 bits are done, the master pauses (<see cref="Serial.WaitingForLink"/>).
 /// </para>
-/// All methods except the background connect/read work are called from the main thread.
+/// <para>
+/// <b>Latency:</b> games exchange hundreds of bytes one at a time, each needing an answer. So that
+/// answers do not wait for the next frame, the network thread applies transfers and replies itself
+/// whenever the console is not emulating (<see cref="_emulation"/> guards the console's serial port
+/// and the link's clock).
+/// </para>
+/// Public methods are called from the main thread.
 /// </summary>
 internal sealed class NetworkLink : ISerialLink, IDisposable
 {
     public const int DefaultPort = 5738;
-    public const int ProtocolVersion = 1;
+    /// <summary>
+    /// 2: <c>Hello</c> carries the ROM's SHA-1 after the title.
+    /// 3: <c>Activity</c> (why a side stopped) and <c>Ping</c> (heartbeat while nothing else is sent).
+    /// 4: <c>Transfer</c> carries the emulated time the transfer started.
+    /// </summary>
+    public const int ProtocolVersion = 4;
+
+    /// <summary>A heartbeat goes out when nothing else was sent for this long.</summary>
+    public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>Size of the ROM hash in <c>Hello</c>; all zeros when no game is loaded.</summary>
+    public const int RomHashSize = 20;
 
     /// <summary>Emulated time between sync messages.</summary>
     public const int SliceDots = 70224 / 8;
 
-    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5 }
+    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7 }
 
-    private readonly ConcurrentQueue<(Message Type, long Value, string? Text)> _inbox = new();
+    private readonly ConcurrentQueue<(Message Type, long Value, string? Text, byte[]? Hash)> _inbox = new();
     private readonly SemaphoreSlim _arrived = new(0);
     private readonly CancellationTokenSource _cancel = new();
     private readonly string _title;
+    private readonly byte[] _romHash;
     private TcpListener? _listener;
-    private TcpClient? _client;
-    private NetworkStream? _stream;
+    private Stream? _stream;
     private Serial? _serial;
     private volatile LinkState _state = LinkState.Connecting;
     private volatile string? _error;
     private bool _closedHandled;
+    // Guards the attached serial port, the link clock and the pending transfers: the main thread
+    // holds it while emulating, the read thread while applying a transfer or reply between frames.
+    private readonly Lock _emulation = new();
+    // Filled by the read thread without taking the lock, so reading never waits on emulation.
+    private readonly ConcurrentQueue<(long Time, byte Data)> _pendingTransfers = new();
+    private int _pendingReply = -1; // -1: none
+    private GameBoy? _running;
+    private long _sliceStart;
+    private long _localTime;
+    private long _peerTime;
+    private long _lastHeard;  // Stopwatch timestamps; _lastHeard is written by the read thread
+    private long _lastSent;
+    private LinkActivity? _sentActivity;
 
-    private NetworkLink(string title, string description, int port)
+    private NetworkLink(string title, byte[]? romHash, string description, int port, bool isHost)
     {
         _title = title;
+        _romHash = new byte[RomHashSize];
+        romHash?.AsSpan(0, Math.Min(romHash.Length, RomHashSize)).CopyTo(_romHash);
         Description = description;
         Port = port;
+        IsHost = isHost;
     }
 
     /// <summary>True for the side that waits for the other player.</summary>
-    public bool IsHost => _listener is not null;
+    public bool IsHost { get; }
 
     /// <summary>The port hosted on or connected to.</summary>
     public int Port { get; private set; }
@@ -74,25 +113,58 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
     /// <summary>The partner's game title, once the handshake completed.</summary>
     public string? PeerTitle { get; private set; }
 
+    /// <summary>The SHA-1 of the partner's ROM (all zeros if it has none), once the handshake completed.</summary>
+    public byte[]? PeerRomHash { get; private set; }
+
+    /// <summary>True once the handshake completed and both sides run the exact same ROM.</summary>
+    public bool SameRom => PeerRomHash is not null && PeerRomHash.AsSpan().SequenceEqual(_romHash) && _romHash.AsSpan().ContainsAnyExcept((byte)0);
+
     /// <summary>How far ahead of the partner this side may run, in dots.</summary>
     public long MaxLead { get; set; } = 70224 / 2;
 
+    /// <summary>
+    /// How far ahead of the partner this side may run while its game listens for the partner's
+    /// clock (armed with the external clock). Games treat a long silence as "nobody is sending" and
+    /// change roles (Pokemon's Cable Club handshake does), so a listening side must not get ahead
+    /// of what the partner may still send: running ahead, it would give up on a byte the partner
+    /// sent "in time". A little lead is kept so two listening sides can still take turns.
+    /// </summary>
+    public long ListeningLead { get; set; } = SliceDots / 2;
+
     /// <summary>Dots emulated by this side since the connection was made.</summary>
-    public long LocalTime { get; private set; }
+    public long LocalTime
+    {
+        get
+        {
+            lock (_emulation) return _localTime;
+        }
+    }
 
     /// <summary>The partner's last reported <see cref="LocalTime"/>.</summary>
-    public long PeerTime { get; private set; }
+    public long PeerTime => Interlocked.Read(ref _peerTime);
 
     /// <summary>True if the last <see cref="Run"/> could not finish because it waited for the partner.</summary>
     public bool Stalled { get; private set; }
+
+    /// <summary>What the partner last said it is doing (in the menu, paused, ...).</summary>
+    public LinkActivity PeerActivity { get; private set; }
+
+    /// <summary>Time since anything arrived from the partner (heartbeats arrive every second while it is alive).</summary>
+    public TimeSpan Silence => _state == LinkState.Connected ? Stopwatch.GetElapsedTime(Interlocked.Read(ref _lastHeard)) : TimeSpan.Zero;
+
+    /// <summary>The partner counts as gone, and the link closes, after this much silence.</summary>
+    public TimeSpan UnresponsiveTimeout { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>Whether the partner has been silent long enough to warn the player.</summary>
+    public bool PeerLagging => Silence > HeartbeatInterval * 4;
 
     /// <summary>Raised once, on the main thread (from <see cref="Poll"/>), when the connection ends.</summary>
     public event Action<NetworkLink>? Closed;
 
     /// <summary>Waits for a player to connect on <paramref name="port"/> (all interfaces, IPv4 and IPv6).</summary>
-    public static NetworkLink Host(int port, string title, IPAddress? bindAddress = null)
+    public static NetworkLink Host(int port, string title, IPAddress? bindAddress = null, byte[]? romHash = null)
     {
-        var link = new NetworkLink(title, $"Hosting on port {port}", port);
+        var link = new NetworkLink(title, romHash, $"Hosting on port {port}", port, isHost: true);
         TcpListener listener;
         if (bindAddress is not null)
         {
@@ -117,16 +189,16 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
         {
             var client = await listener.AcceptTcpClientAsync(ct);
             listener.Stop();
-            return client;
+            return OwnedStream(client);
         });
         return link;
     }
 
     /// <summary>Connects to a host given as "name", "name:port", "1.2.3.4:port" or "[::1]:port".</summary>
-    public static NetworkLink Join(string address, string title)
+    public static NetworkLink Join(string address, string title, byte[]? romHash = null)
     {
         var (host, port) = ParseAddress(address);
-        var link = new NetworkLink(title, $"Joining {host}:{port}", port);
+        var link = new NetworkLink(title, romHash, $"Joining {host}:{port}", port, isHost: false);
         link.Start(async ct =>
         {
             var client = new TcpClient(); // picks IPv4 or IPv6 from the resolved address
@@ -139,9 +211,26 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
                 client.Dispose();
                 throw;
             }
-            return client;
+            return OwnedStream(client);
         });
         return link;
+    }
+
+    /// <summary>
+    /// Links over a stream opened by <paramref name="open"/> (e.g. a WebSocket to the AcidBoy server's
+    /// relay). The stream must deliver bytes unchanged and in order; disposing it closes the connection.
+    /// </summary>
+    public static NetworkLink Connect(Func<CancellationToken, Task<Stream>> open, string title, byte[]? romHash, bool isHost, string description)
+    {
+        var link = new NetworkLink(title, romHash, description, 0, isHost);
+        link.Start(open);
+        return link;
+    }
+
+    private static NetworkStream OwnedStream(TcpClient client)
+    {
+        client.NoDelay = true;
+        return new NetworkStream(client.Client, ownsSocket: true);
     }
 
     public static (string Host, int Port) ParseAddress(string address)
@@ -183,21 +272,26 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
         return list;
     }
 
-    private void Start(Func<CancellationToken, Task<TcpClient>> connect)
+    private void Start(Func<CancellationToken, Task<Stream>> connect)
     {
         _ = Task.Run(async () =>
         {
             try
             {
-                var client = await connect(_cancel.Token);
-                client.NoDelay = true;
-                _client = client;
-                _stream = client.GetStream();
+                var stream = await connect(_cancel.Token);
+                _stream = stream;
+                if (_cancel.IsCancellationRequested) // disposed while connecting
+                {
+                    stream.Dispose();
+                    return;
+                }
+                Interlocked.Exchange(ref _lastHeard, Stopwatch.GetTimestamp());
                 _state = LinkState.Connected;
                 SendHello();
-                ReadLoop(_stream);
+                ReadLoop(stream);
             }
-            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException or ObjectDisposedException or InvalidDataException)
+            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException or ObjectDisposedException
+                                           or InvalidDataException or System.Net.WebSockets.WebSocketException or HttpRequestException)
             {
                 if (!_cancel.IsCancellationRequested)
                     _error = ex switch
@@ -224,35 +318,58 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
         _ => ex.Message,
     };
 
-    private void ReadLoop(NetworkStream stream)
+    private void ReadLoop(Stream stream)
     {
         Span<byte> buffer = stackalloc byte[256];
         while (true)
         {
             ReadExactly(stream, buffer[..1]);
+            Interlocked.Exchange(ref _lastHeard, Stopwatch.GetTimestamp());
             var type = (Message)buffer[0];
             switch (type)
             {
                 case Message.Hello:
                 {
-                    ReadExactly(stream, buffer[..3]);
+                    // The version comes first so an older or newer peer is rejected before its
+                    // differently shaped payload is parsed.
+                    ReadExactly(stream, buffer[..2]);
                     int version = BinaryPrimitives.ReadUInt16LittleEndian(buffer);
-                    int length = buffer[2];
-                    ReadExactly(stream, buffer[..length]);
-                    string title = Encoding.UTF8.GetString(buffer[..length]);
                     if (version != ProtocolVersion)
                         throw new InvalidDataException($"The other player runs an incompatible AcidBoy (link protocol {version}, need {ProtocolVersion})");
-                    Enqueue(type, version, title);
+                    ReadExactly(stream, buffer[..1]);
+                    int length = buffer[0];
+                    ReadExactly(stream, buffer[..length]);
+                    string title = Encoding.UTF8.GetString(buffer[..length]);
+                    ReadExactly(stream, buffer[..RomHashSize]);
+                    Enqueue(type, version, title, buffer[..RomHashSize].ToArray());
                     break;
                 }
                 case Message.Time:
                     ReadExactly(stream, buffer[..8]);
-                    Enqueue(type, BinaryPrimitives.ReadInt64LittleEndian(buffer), null);
+                    Enqueue(type, BinaryPrimitives.ReadInt64LittleEndian(buffer));
                     break;
                 case Message.Transfer:
+                {
+                    ReadExactly(stream, buffer[..9]);
+                    long time = BinaryPrimitives.ReadInt64LittleEndian(buffer);
+                    _pendingTransfers.Enqueue((time, buffer[8]));
+                    UpdatePeerTime(time);
+                    ApplyBetweenFrames();
+                    _arrived.Release();
+                    break;
+                }
                 case Message.Reply:
                     ReadExactly(stream, buffer[..1]);
-                    Enqueue(type, buffer[0], null);
+                    Volatile.Write(ref _pendingReply, buffer[0]);
+                    ApplyBetweenFrames();
+                    _arrived.Release();
+                    break;
+                case Message.Activity:
+                    ReadExactly(stream, buffer[..1]);
+                    Enqueue(type, buffer[0]);
+                    break;
+                case Message.Ping:
+                    _arrived.Release(); // nothing to apply; it only proves the partner is alive
                     break;
                 case Message.Bye:
                     return;
@@ -262,15 +379,59 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
         }
     }
 
-    private static void ReadExactly(NetworkStream stream, Span<byte> buffer)
+    private static void ReadExactly(Stream stream, Span<byte> buffer)
     {
         if (buffer.Length == 0) return;
         stream.ReadExactly(buffer); // throws EndOfStreamException (an IOException) when the peer closes
     }
 
-    private void Enqueue(Message type, long value, string? text)
+    /// <summary>
+    /// On the read thread: applies due transfers and a reply right away if the console is idle
+    /// (between frames, paused, waiting). While it is emulating, <see cref="Run"/> applies them.
+    /// </summary>
+    private void ApplyBetweenFrames()
     {
-        _inbox.Enqueue((type, value, text));
+        if (!_emulation.TryEnter()) return;
+        try
+        {
+            ApplyDue();
+        }
+        finally
+        {
+            _emulation.Exit();
+        }
+    }
+
+    /// <summary>Applies the partner's transfers whose time has come, and its reply. Holds <see cref="_emulation"/>.</summary>
+    private void ApplyDue()
+    {
+        if (_state != LinkState.Connected) return;
+        while (_pendingTransfers.TryPeek(out var transfer) && (_serial is null || transfer.Time <= _localTime))
+        {
+            _pendingTransfers.TryDequeue(out _);
+            // Not attached (no game): an unplugged port reads 0xFF.
+            byte reply = _serial?.ReceiveFromMaster(transfer.Data) ?? 0xFF;
+            Send(Message.Reply, reply);
+        }
+        int pendingReply = Interlocked.Exchange(ref _pendingReply, -1);
+        if (pendingReply >= 0) _serial?.SetReply((byte)pendingReply);
+    }
+
+    /// <summary>Raises the partner's clock; it only moves forward.</summary>
+    private void UpdatePeerTime(long time)
+    {
+        long seen = Interlocked.Read(ref _peerTime);
+        while (time > seen)
+        {
+            long previous = Interlocked.CompareExchange(ref _peerTime, time, seen);
+            if (previous == seen) break;
+            seen = previous;
+        }
+    }
+
+    private void Enqueue(Message type, long value, string? text = null, byte[]? hash = null)
+    {
+        _inbox.Enqueue((type, value, text, hash));
         _arrived.Release();
     }
 
@@ -279,13 +440,25 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
     /// <summary>Plugs the cable into a console (call again after a reset or a new game).</summary>
     public void Attach(GameBoy? gb)
     {
-        if (_serial is not null) _serial.Disconnect(this);
-        _serial = gb?.Serial;
-        // Only plugged in once connected: while connecting, the game runs as if unplugged.
-        if (_serial is not null && _state == LinkState.Connected) _serial.Link = this;
+        lock (_emulation)
+        {
+            if (_serial is not null) _serial.Disconnect(this);
+            _serial = gb?.Serial;
+            // Only plugged in once connected: while connecting, the game runs as if unplugged.
+            if (_serial is not null && _state == LinkState.Connected) _serial.Link = this;
+        }
     }
 
-    void ISerialLink.TransferStarted(byte data) => Send(Message.Transfer, data);
+    /// <summary>Called from inside <see cref="Run"/>'s emulation: stamps the byte with the exact emulated time.</summary>
+    void ISerialLink.TransferStarted(byte data)
+    {
+        long time = _localTime + (_running is { } gb ? gb.Bus.ElapsedDots - _sliceStart : 0);
+        Span<byte> message = stackalloc byte[10];
+        message[0] = (byte)Message.Transfer;
+        BinaryPrimitives.WriteInt64LittleEndian(message[1..], time);
+        message[9] = data;
+        Write(message);
+    }
 
     /// <summary>Applies everything the partner sent. Call every frame, even while paused or in the menu.</summary>
     public void Poll()
@@ -296,30 +469,47 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
             {
                 case Message.Hello:
                     PeerTitle = message.Text;
+                    PeerRomHash = message.Hash;
                     break;
                 case Message.Time:
-                    PeerTime = Math.Max(PeerTime, message.Value);
+                    UpdatePeerTime(message.Value);
                     break;
-                case Message.Transfer:
-                    // Not attached (no game): an unplugged port reads 0xFF.
-                    byte reply = _serial?.ReceiveFromMaster((byte)message.Value) ?? 0xFF;
-                    Send(Message.Reply, reply);
-                    break;
-                case Message.Reply:
-                    _serial?.SetReply((byte)message.Value);
+                case Message.Activity:
+                    PeerActivity = Enum.IsDefined((LinkActivity)message.Value) ? (LinkActivity)message.Value : LinkActivity.Running;
                     break;
             }
         }
 
-        if (_state == LinkState.Connected && _serial is not null && _serial.Link != this)
-            _serial.Link = this;
+        lock (_emulation) ApplyDue();
+
+        if (_state == LinkState.Connected)
+        {
+            if (Stopwatch.GetElapsedTime(_lastSent) >= HeartbeatInterval) Send(Message.Ping, 0);
+            if (Silence > UnresponsiveTimeout)
+            {
+                _error ??= "The other player stopped responding";
+                Close();
+            }
+        }
+
+        lock (_emulation)
+            if (_state == LinkState.Connected && _serial is not null && _serial.Link != this)
+                _serial.Link = this;
 
         if (_state == LinkState.Closed && !_closedHandled)
         {
             _closedHandled = true;
-            _serial?.Disconnect(this);
+            lock (_emulation) _serial?.Disconnect(this);
             Closed?.Invoke(this);
         }
+    }
+
+    /// <summary>Tells the partner why this side is (not) emulating; sent only when it changes.</summary>
+    public void SetActivity(LinkActivity activity)
+    {
+        if (_state != LinkState.Connected || _sentActivity == activity) return;
+        _sentActivity = activity;
+        Send(Message.Activity, (byte)activity);
     }
 
     /// <summary>
@@ -336,7 +526,15 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
             Poll();
             if (_state != LinkState.Connected) break;
 
-            long allowed = PeerTime + MaxLead - LocalTime;
+            long allowed, untilTransfer;
+            lock (_emulation)
+            {
+                ApplyDue();
+                long lead = gb.Serial.WaitingForExternalClock ? Math.Min(MaxLead, ListeningLead) : MaxLead;
+                allowed = Interlocked.Read(ref _peerTime) + lead - _localTime;
+                // Stop exactly where the partner's next byte is due, so it is applied on time.
+                untilTransfer = _pendingTransfers.TryPeek(out var next) ? next.Time - _localTime : long.MaxValue;
+            }
             if (gb.Serial.WaitingForLink || allowed <= 0)
             {
                 int left = waitMs - (int)clock.ElapsedMilliseconds;
@@ -349,12 +547,22 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
                 continue;
             }
 
-            long before = gb.Bus.ElapsedDots;
-            gb.RunDots(Math.Min(Math.Min(SliceDots, dots - done), allowed));
-            long ran = gb.Bus.ElapsedDots - before;
+            // Short slices: a game that starts listening mid-slice must not run far past that point.
+            long slice = Math.Min(Math.Min(ListeningLead, dots - done), Math.Min(allowed, Math.Max(1, untilTransfer)));
+            long ran, now;
+            lock (_emulation)
+            {
+                _running = gb;
+                _sliceStart = gb.Bus.ElapsedDots;
+                gb.RunDots(slice);
+                ran = gb.Bus.ElapsedDots - _sliceStart;
+                _running = null;
+                _localTime += ran;
+                now = _localTime;
+                ApplyDue(); // a byte due inside this slice: answer it before sending our time
+            }
             done += ran;
-            LocalTime += ran;
-            Send(Message.Time, LocalTime);
+            Send(Message.Time, now);
         }
         return done;
     }
@@ -363,11 +571,12 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
     {
         byte[] title = Encoding.UTF8.GetBytes(_title);
         if (title.Length > 255) title = title[..255];
-        var message = new byte[4 + title.Length];
+        var message = new byte[4 + title.Length + RomHashSize];
         message[0] = (byte)Message.Hello;
         BinaryPrimitives.WriteUInt16LittleEndian(message.AsSpan(1), ProtocolVersion);
         message[3] = (byte)title.Length;
         title.CopyTo(message, 4);
+        _romHash.CopyTo(message, 4 + title.Length);
         Write(message);
     }
 
@@ -381,7 +590,7 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
             BinaryPrimitives.WriteInt64LittleEndian(message[1..], value);
             length = 9;
         }
-        else if (type is Message.Transfer or Message.Reply)
+        else if (type is Message.Reply or Message.Activity)
         {
             message[1] = (byte)value;
             length = 2;
@@ -391,12 +600,14 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
 
     private void Write(ReadOnlySpan<byte> message)
     {
-        if (_stream is null || _state != LinkState.Connected) return;
+        var stream = _stream;
+        if (stream is null || _state != LinkState.Connected) return;
         try
         {
-            lock (_stream) _stream.Write(message);
+            lock (stream) stream.Write(message);
+            _lastSent = Stopwatch.GetTimestamp();
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.WebSockets.WebSocketException or InvalidOperationException)
         {
             _error ??= ex.Message;
             Close();
@@ -408,7 +619,17 @@ internal sealed class NetworkLink : ISerialLink, IDisposable
         _state = LinkState.Closed;
         _cancel.Cancel();
         _listener?.Stop();
-        _client?.Dispose();
+        // Closing a WebSocket waits for the server's answer, so it must not hold up the main thread.
+        if (Interlocked.Exchange(ref _stream, null) is { } stream)
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    stream.Dispose();
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException
+                                               or System.Net.WebSockets.WebSocketException) { }
+            });
         _arrived.Release();
     }
 

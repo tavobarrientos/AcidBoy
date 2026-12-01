@@ -59,6 +59,224 @@ public class NetworkLinkTests
     }
 
     [Fact]
+    public void Links_Over_Any_Stream_And_Exchanges_Rom_Hashes()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        byte[] red = Enumerable.Repeat((byte)0xAA, NetworkLink.RomHashSize).ToArray();
+        byte[] blue = Enumerable.Repeat((byte)0xBB, NetworkLink.RomHashSize).ToArray();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "POKEMON RED", red, isHost: true, "relay");
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "POKEMON BLUE", blue, isHost: false, "relay");
+        WaitFor(() => host.PeerRomHash is not null && join.PeerRomHash is not null, host, join);
+
+        Assert.True(host.IsHost);
+        Assert.False(join.IsHost);
+        Assert.Equal("POKEMON BLUE", host.PeerTitle);
+        Assert.Equal(blue, host.PeerRomHash);
+        Assert.Equal(red, join.PeerRomHash);
+        Assert.False(host.SameRom);
+
+        GameBoy slave = LinkTests.Create([0x3E, 0x99, 0xE0, 0x01, 0x3E, 0x80, 0xE0, 0x02, 0x18, 0xFE]);
+        GameBoy master = LinkTests.Create([0x3E, 0x42, 0xE0, 0x01, 0x3E, 0x81, 0xE0, 0x02, 0x18, 0xFE]);
+        host.Attach(slave);
+        join.Attach(master);
+        for (int i = 0; i < 30; i++)
+        {
+            host.Run(slave, 70224 / 2, 5);
+            join.Run(master, 70224 / 2, 5);
+        }
+        Assert.Equal(0x99, master.Serial.Read(0xFF01));
+        Assert.Equal(0x42, slave.Serial.Read(0xFF01));
+
+        bool closed = false;
+        host.Closed += _ => closed = true;
+        join.Dispose();
+        WaitFor(() => closed, host, join);
+        Assert.Null(host.Error);
+    }
+
+    [Fact]
+    public void The_Partner_Learns_Why_This_Side_Stopped()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "relay");
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "B", null, isHost: false, "relay");
+        WaitFor(() => host.PeerTitle is not null && join.PeerTitle is not null, host, join);
+
+        host.SetActivity(LinkActivity.InMenu);
+        WaitFor(() => join.PeerActivity == LinkActivity.InMenu, host, join);
+        host.SetActivity(LinkActivity.Running);
+        WaitFor(() => join.PeerActivity == LinkActivity.Running, host, join);
+    }
+
+    [Fact]
+    public void Heartbeats_Keep_An_Idle_Link_Open()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "relay");
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "B", null, isHost: false, "relay");
+        host.UnresponsiveTimeout = join.UnresponsiveTimeout = TimeSpan.FromSeconds(2.5);
+        WaitFor(() => host.PeerTitle is not null && join.PeerTitle is not null, host, join);
+
+        // Neither side emulates (both in a menu, say), but both keep polling.
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(3.5))
+        {
+            host.Poll();
+            join.Poll();
+            Thread.Sleep(20);
+        }
+        Assert.Equal(LinkState.Connected, host.State);
+        Assert.Equal(LinkState.Connected, join.State);
+        Assert.False(host.PeerLagging);
+    }
+
+    [Fact]
+    public void A_Silent_Partner_Is_Dropped()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "relay");
+        host.UnresponsiveTimeout = TimeSpan.FromMilliseconds(600);
+        // The other end is connected but never says anything: a frozen or vanished PC.
+        var clock = Stopwatch.StartNew();
+        bool closed = false;
+        host.Closed += _ => closed = true;
+        while (!closed)
+        {
+            Assert.True(clock.ElapsedMilliseconds < 5000, "the silent partner was not dropped");
+            host.Poll();
+            Thread.Sleep(20);
+        }
+        Assert.Contains("stopped responding", host.Error);
+        b.Dispose();
+    }
+
+    [Fact]
+    public void A_Byte_Waits_Until_The_Partner_Reaches_Its_Time()
+    {
+        // The slave arms its serial port only after ~3200 dots; the master sends at ~8200 dots.
+        // The master runs first, so its byte reaches the slave while the slave is still at time 0:
+        // applied on arrival it would be lost (nothing armed yet), as happened in Pokemon's Cable Club.
+        var (a, b) = DuplexStream.CreatePair();
+        using var slaveLink = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "S", null, isHost: true, "relay");
+        using var masterLink = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "M", null, isHost: false, "relay");
+        WaitFor(() => slaveLink.PeerTitle is not null && masterLink.PeerTitle is not null, slaveLink, masterLink);
+
+        // LD B,200 ; DEC B ; JR NZ,-3 ; LD A,$99 ; LDH (SB),A ; LD A,$80 ; LDH (SC),A ; JR -2
+        GameBoy slave = LinkTests.Create([0x06, 0xC8, 0x05, 0x20, 0xFD, 0x3E, 0x99, 0xE0, 0x01, 0x3E, 0x80, 0xE0, 0x02, 0x18, 0xFE]);
+        // Two 255-step delays, then send $42 with the internal clock.
+        GameBoy master = LinkTests.Create([0x06, 0xFF, 0x05, 0x20, 0xFD, 0x06, 0xFF, 0x05, 0x20, 0xFD,
+                                           0x3E, 0x42, 0xE0, 0x01, 0x3E, 0x81, 0xE0, 0x02, 0x18, 0xFE]);
+        slaveLink.Attach(slave);
+        masterLink.Attach(master);
+
+        masterLink.Run(master, 30000, 50); // sends, then waits for the answer that cannot come yet
+        Thread.Sleep(50);                   // the byte arrives while the slave has not run at all
+        for (int i = 0; i < 10; i++)
+        {
+            slaveLink.Run(slave, 70224 / 4, 20);
+            masterLink.Run(master, 70224 / 4, 20);
+        }
+
+        Assert.Equal(0x42, slave.Serial.Read(0xFF01));
+        Assert.Equal(0x99, master.Serial.Read(0xFF01));
+    }
+
+    [Fact]
+    public void Answers_Do_Not_Wait_For_The_Next_Frame()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var slaveLink = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "S", null, isHost: true, "relay");
+        using var masterLink = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "M", null, isHost: false, "relay");
+        WaitFor(() => slaveLink.PeerTitle is not null && masterLink.PeerTitle is not null, slaveLink, masterLink);
+
+        // Slave: loop { LD A,$80 ; LDH (SC),A ; wait: LDH A,(SC) ; BIT 7,A ; JR NZ,wait }
+        GameBoy slave = LinkTests.Create([0x3E, 0x80, 0xE0, 0x02, 0xF0, 0x02, 0xCB, 0x7F, 0x20, 0xFA, 0x18, 0xF4]);
+        // Master: loop { LD A,$81 ; LDH (SC),A ; wait: LDH A,(SC) ; BIT 7,A ; JR NZ,wait ; INC C ; LD A,C ; LDH ($80),A }
+        GameBoy master = LinkTests.Create([0x3E, 0x81, 0xE0, 0x02, 0xF0, 0x02, 0xCB, 0x7F, 0x20, 0xFA,
+                                           0x0C, 0x79, 0xE0, 0x80, 0x18, 0xF0]);
+        slaveLink.Attach(slave);
+        masterLink.Attach(master);
+
+        // Like two real emulators: each on its own thread runs a frame, then spends ~16 ms drawing
+        // and waiting for vsync without polling.
+        void Play(NetworkLink link, GameBoy gb)
+        {
+            for (int frame = 0; frame < 20; frame++)
+            {
+                link.Run(gb, 70224, 8);
+                Thread.Sleep(16);
+            }
+        }
+        var slaveThread = new Thread(() => Play(slaveLink, slave));
+        var masterThread = new Thread(() => Play(masterLink, master));
+        slaveThread.Start();
+        masterThread.Start();
+        slaveThread.Join();
+        masterThread.Join();
+
+        // Answering only once per frame gives about 20 bytes here; measured with immediate answers: ~100.
+        int transfers = master.Bus.Read(0xFF80);
+        Assert.True(transfers > 60, $"only {transfers} bytes in 20 frames");
+    }
+
+    /// <summary>
+    /// Both consoles listen (external clock) and, if nothing arrives in time, become the master and
+    /// send $01, like Pokemon's Cable Club handshake. Each stores what it received in $FF80.
+    /// </summary>
+    private static GameBoy ListenThenSend(byte timeoutLoops) => LinkTests.Create([
+        0x3E, 0x02, 0xE0, 0x01,       // LD A,$02 ; LDH (SB),A     our byte if the partner clocks us
+        0x3E, 0x80, 0xE0, 0x02,       // LD A,$80 ; LDH (SC),A     listen
+        0x06, timeoutLoops,           // LD B,n
+        0xF0, 0x02, 0xCB, 0x7F,       // wait: LDH A,(SC) ; BIT 7,A
+        0x28, 0x11,                   // JR Z,got                 received something
+        0x05, 0x20, 0xF7,             // DEC B ; JR NZ,wait        ~44 dots per loop
+        0x3E, 0x01, 0xE0, 0x01,       // LD A,$01 ; LDH (SB),A     timed out: become the master
+        0x3E, 0x81, 0xE0, 0x02,       // LD A,$81 ; LDH (SC),A
+        0xF0, 0x02, 0xCB, 0x7F, 0x20, 0xFA, // w2: LDH A,(SC) ; BIT 7,A ; JR NZ,w2
+        0xF0, 0x01, 0xE0, 0x80,       // got: LDH A,(SB) ; LDH ($80),A
+        0x18, 0xFE,                   // JR -2
+    ]);
+
+    [Fact]
+    public void A_Listening_Side_Does_Not_Give_Up_Before_The_Partner_Could_Send()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var fastLink = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "relay");
+        using var slowLink = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "B", null, isHost: false, "relay");
+        fastLink.MaxLead = slowLink.MaxLead = 70224 * 4; // online "Internet" sync
+        WaitFor(() => fastLink.PeerTitle is not null && slowLink.PeerTitle is not null, fastLink, slowLink);
+
+        GameBoy fast = ListenThenSend(45);  // gives up after ~2000 dots and sends
+        GameBoy slow = ListenThenSend(136); // would give up after ~6000 dots
+        fastLink.Attach(fast);
+        slowLink.Attach(slow);
+
+        // The slow side runs first. Allowed to run far ahead, it would give up at ~6000 dots before
+        // the fast side's byte (sent at ~2000) existed, and both would become masters.
+        slowLink.Run(slow, 70224, 20);
+        for (int i = 0; i < 20; i++)
+        {
+            fastLink.Run(fast, 70224 / 8, 20);
+            slowLink.Run(slow, 70224 / 8, 20);
+        }
+
+        Assert.Equal(0x01, slow.Bus.Read(0xFF80)); // the slow side listened and got the master's $01
+        Assert.Equal(0x02, fast.Bus.Read(0xFF80)); // the fast side, as master, got the listener's $02
+    }
+
+    [Fact]
+    public void Same_Rom_Is_Detected()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "X", hash, isHost: true, "relay");
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "X", hash, isHost: false, "relay");
+        WaitFor(() => host.PeerRomHash is not null && join.PeerRomHash is not null, host, join);
+        Assert.True(host.SameRom);
+        Assert.True(join.SameRom);
+    }
+
+    [Fact]
     public void A_Side_Stops_When_Too_Far_Ahead()
     {
         using var host = NetworkLink.Host(0, "A", IPAddress.Loopback);
