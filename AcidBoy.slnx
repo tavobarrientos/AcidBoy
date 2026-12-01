@@ -3,7 +3,12 @@
     <Project Path="src/AcidBoy.Core/AcidBoy.Core.csproj" />
     <Project Path="src/AcidBoy.Desktop/AcidBoy.Desktop.csproj" />
   </Folder>
+  <Folder Name="/src/server/">
+    <Project Path="src/server/AcidBoy.Online.Contracts/AcidBoy.Online.Contracts.csproj" />
+    <Project Path="src/server/AcidBoy.Server/AcidBoy.Server.csproj" />
+  </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/AcidBoy.Server.Tests/AcidBoy.Server.Tests.csproj" />
     <Project Path="tests/AcidBoy.Tests/AcidBoy.Tests.csproj" />
   </Folder>
 </Solution>

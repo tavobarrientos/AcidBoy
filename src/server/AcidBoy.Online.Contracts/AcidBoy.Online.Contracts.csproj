@@ -1,0 +1,5 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shared between the AcidBoy server and the desktop client: DTOs, hub method names, enums. No dependencies. -->
+
+</Project>

@@ -1,0 +1,87 @@
+using AcidBoy.Server;
+using AcidBoy.Online;
+using AcidBoy.Server.Auth;
+using AcidBoy.Server.Data;
+using AcidBoy.Server.Lobby;
+using AcidBoy.Server.Matches;
+using AcidBoy.Server.Relay;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.Section));
+builder.Services.Configure<RelayOptions>(builder.Configuration.GetSection(RelayOptions.Section));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddDbContext<AcidBoyDb>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("AcidBoy")));
+
+builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<AccountService>();
+builder.Services.AddScoped<MatchService>();
+builder.Services.AddScoped<FriendService>();
+builder.Services.AddSingleton<LoginCodes>();
+builder.Services.AddSingleton<RelayTickets>();
+builder.Services.AddSingleton<LinkRelay>();
+builder.Services.AddSingleton<LobbyState>();
+builder.Services.AddSingleton<PresenceNotifier>();
+builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, SubjectUserIdProvider>();
+
+// Which OAuth providers exist is decided at startup; everything else reads AuthOptions lazily.
+var startupAuth = builder.Configuration.GetSection(AuthOptions.Section).Get<AuthOptions>() ?? new AuthOptions();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer()
+    .AddOAuthProviders(startupAuth);
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<AuthOptions>>((jwt, auth) =>
+    {
+        jwt.MapInboundClaims = false;
+        jwt.TokenValidationParameters = TokenService.ValidationParameters(auth.Value);
+        jwt.Events = new JwtBearerEvents
+        {
+            // Browsers' and SignalR's WebSocket clients cannot send headers, so the hub accepts the token in the query.
+            OnMessageReceived = context =>
+            {
+                if (context.HttpContext.Request.Path.StartsWithSegments(LobbyServer.Path)
+                    && context.Request.Query["access_token"] is { Count: > 0 } token)
+                    context.Token = token;
+                return Task.CompletedTask;
+            },
+        };
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 16 * 1024);
+
+var app = builder.Build();
+app.Services.GetRequiredService<PresenceNotifier>().Start();
+
+// Fail at startup, not on the first sign-in, when the signing key is missing.
+app.Services.GetRequiredService<IOptions<AuthOptions>>().Value.SigningKeyBytes();
+
+if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<AcidBoyDb>().Database.MigrateAsync();
+    int abandoned = await scope.ServiceProvider.GetRequiredService<MatchService>().EndAbandonedAsync();
+    if (abandoned > 0) app.Logger.LogInformation("Closed {Count} matches left open by the last run", abandoned);
+}
+
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+});
+// Pings every 10 s; a peer that stops answering them (a crashed or unplugged PC) is dropped after 20 s more.
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10), KeepAliveTimeout = TimeSpan.FromSeconds(20) });
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/", () => Results.Text("AcidBoy server"));
+app.MapAuthEndpoints();
+app.MapOAuthEndpoints();
+app.MapApiEndpoints();
+app.MapHub<LobbyHub>(LobbyServer.Path);
+app.Map("/relay/{matchId:guid}", (HttpContext context, Guid matchId, LinkRelay relay) => relay.HandleAsync(context, matchId));
+
+app.Run();
+
+public partial class Program;

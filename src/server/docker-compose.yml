@@ -1,0 +1,15 @@
+# Development database for the AcidBoy server: docker compose -f src/server/docker-compose.yml up -d
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: acidboy
+      POSTGRES_PASSWORD: acidboy
+      POSTGRES_DB: acidboy
+    ports:
+      - "5432:5432"
+    volumes:
+      - acidboy-db:/var/lib/postgresql/data
+
+volumes:
+  acidboy-db:
