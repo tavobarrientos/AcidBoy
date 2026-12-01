@@ -9,11 +9,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```sh
 dotnet build AcidBoy.slnx
 dotnet test tests/AcidBoy.Tests                                          # all xUnit tests
+dotnet test tests/AcidBoy.Server.Tests                                   # server integration tests (need Docker; skipped otherwise)
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one class
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windowed (no ROM: opens the menu)
 dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
+docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # server on :5280
+dotnet ef migrations add <Name> --project src/server/AcidBoy.Server --output-dir Data/Migrations          # local tool (dotnet tool restore)
 ```
+
+Packages must stay on 10.x versions (the repo targets `net10.0`; the newest releases target net11).
 
 There is no linter config. Test ROMs (Blargg, Mooneye, dmg-acid2/cgb-acid2) are not in the repo. Run them by hand in headless mode, which prints serial output and stops early on Blargg `Passed`/`Failed` or the Mooneye success signature. Note that `dmg-acid2` reference images match only with `--gray` (the default palette is green).
 
@@ -77,6 +82,33 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 - **`Video/`** holds:
   - `GameView`: a texture plus a `FrameBlender` per displayed console.
   - `VideoEffects`: a GLSL 3.30 shader for scanlines/LCD/CRT that falls back to unfiltered output if compilation fails.
+
+- **`Online/`** is the AcidBoy Online client:
+  - `OnlineClient` handles sign-in, tokens, the SignalR lobby hub and REST calls. It mirrors the lobby for the menus and is used from the main thread only.
+  - Background work posts results through `Poll()`, which runs every frame next to `PollNetworkLink`.
+  - `Version` counts changes, and `LiveMenuScreen` rebuilds its items when it changes.
+  - Test hooks in the constructor take an HTTP handler, a relay connector and hub transport options.
+  - `OAuthLoopback` does the browser sign-in: a loopback TCP listener plus PKCE.
+  - On `MatchReady`, `DesktopApp.StartOnlineMatch` builds a `NetworkLink.Connect` over `OpenRelayAsync`, a `WebSocketStream`.
+  - `GameResults.cs` holds the Pokémon trackers. WRAM addresses come from pret `.sym` files and are read through `Bus.PeekWram`.
+  - Result payloads use host/guest, so both players' reports serialize identically.
+- `NetworkLink` works over any `Stream`. Disposing closes the stream on a background task, because a WebSocket close waits for the server.
+
+### Server (`src/server`)
+
+- **`AcidBoy.Online.Contracts`** holds the DTOs and the `LobbyServer`/`LobbyClient` hub method names.
+  - The desktop references it, so wire changes affect both sides.
+- **`AcidBoy.Server`** is ASP.NET Core:
+  - **Auth:** `TokenService` issues a JWT (15 min) plus a rotating hashed refresh token. `OAuthSetup` runs the providers, `/auth/{provider}/start`, `/auth/complete` and `/auth/token`. `/auth/dev` works only with `Auth:EnableDevLogin`.
+  - **`LobbyState`:** a singleton holding in-memory presence, channels, rooms, chat and challenges, behind one lock. Hub messages are sent after the lock is released.
+  - **`LobbyHub`:** SignalR at `/hubs/lobby`. Users are identified by the JWT `sub` claim.
+  - **`LinkRelay`:** `/relay/{matchId}?ticket=` pairs two WebSockets and copies frames unchanged.
+    - It ends the match as Clean (a 1-byte `Bye` came before the close), Disconnect, Timeout or NeverConnected.
+    - `Expect` ends matches nobody connected to.
+  - **`RelayTickets`:** single-use HMAC tickets that expire after 30 s.
+  - **`MatchService`/`FriendService`:** EF Core over PostgreSQL. Migrations live in `Data/Migrations`.
+- Server tests use `ServerFixture`: a Testcontainers Postgres plus `WebApplicationFactory`, with SignalR over long polling. `[DockerFact]` skips them without Docker.
+- `LiveServerTests` run only when `ACIDBOY_SERVER_URL` is set.
 
 ### Tests (`tests/AcidBoy.Tests`)
 

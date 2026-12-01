@@ -12,6 +12,7 @@ A Game Boy / Game Boy Color emulator written in C# (.NET 10). Runs on Windows, m
 | SGB | Command packets, palettes and per-cell attributes, VRAM transfers, 256x224 border, MASK_EN, 2-4 player multi-tap |
 | APU | 2 square channels (one with sweep), wave, noise; stereo panning; high-pass output filter |
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
+| AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 Verified with: Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `halt_bug`; `dmg-acid2` and `cgb-acid2`;
@@ -147,7 +148,7 @@ Default keys (all remappable in Settings > Controls):
 Gamepad bindings are by button **position**, so the defaults mirror the Game Boy's A-right/B-left
 layout on every controller (and match the printed letters on Nintendo pads). Settings > Controls >
 **Swap gamepad A and B** puts A on the bottom button instead. Hold **Tab** to fast forward. Other keys:
-**P** pause, **R** reset, **B** toggle the SGB border, **F11** fullscreen, **Esc** menu.
+**P** pause, **R** reset, **B** toggle the SGB border, **F11** fullscreen, **T** online chat, **Esc** menu.
 
 ### Controllers
 
@@ -190,12 +191,75 @@ which keeps high-latency links playable but can upset games with tight link timi
 stops (menu, pause, slow connection) the other shows "Waiting for link partner...". Fast forward is
 off while linked.
 
+## AcidBoy Online
+
+Main menu > **Online...** lets players find each other without swapping IP addresses or forwarding
+ports. It needs an AcidBoy server (see [Running the server](#running-the-server)); the default is
+`http://localhost:5280`, changeable under **Online > Server** or with `--server` for one run.
+
+- **Sign in** with GitHub, Discord or Google: AcidBoy opens your browser, and you come back signed in.
+  The sign-in is remembered (encrypted with DPAPI on Windows) until you choose **Sign out**.
+- **Channels** are public lobbies ("General", "Pokémon Gen 1", ...). They show who is there and
+  which game each player has loaded.
+- **Chat**: press **T** (rebindable) to open the chat over the game. The game keeps running while you
+  type, with its buttons released. **Enter** sends and the line stays open; Enter on an empty line or
+  **Esc** returns to the game. **PgUp/PgDn** or the mouse wheel scroll the history. Joins and leaves
+  appear as notices. When the chat is closed, new messages show briefly in the bottom-left corner
+  with an unread count. Accents and Greek/Cyrillic letters display using a system font.
+- **Private rooms** are only for players with the room's 6-character invite code, plus a password if
+  the room has one. Friends can be invited directly.
+- **Challenge** another player in your channel or room (or any online friend). When they accept, both
+  link cables connect through the server's relay, using the same lockstep as network play with
+  **Internet** sync. Challenges and room invites pop up in the top-right corner, even mid-game.
+  Press **Y** to accept or **N** to decline, or answer from **Online** in the menu.
+- **Friends**: search players by name, send and accept requests, see who is online or linked.
+- **Match history** lists who you linked with, the games, the duration and how the session ended.
+  For the English releases of Pokémon Red/Blue/Yellow and Gold/Silver/Crystal, AcidBoy also
+  records finished **trades** (who gave which Pokémon) and **link battle** winners. Both emulators
+  report what they saw, and the result is marked *verified* when the reports match. Species are shown
+  by the games' internal index numbers.
+
+### Running the server
+
+The server (`src/server/AcidBoy.Server`) is ASP.NET Core with PostgreSQL:
+
+```sh
+docker compose -f src/server/docker-compose.yml up -d     # PostgreSQL for development
+dotnet run --project src/server/AcidBoy.Server             # http://localhost:5280, applies migrations
+dotnet run --project src/AcidBoy.Desktop -c Release -- --server http://localhost:5280
+```
+
+In Development the server enables **Sign in with Developer** (a name, no password) so you can test
+without OAuth apps. For real sign-in, register an OAuth app with each provider using the callback
+`https://<your server>/auth/callback/github` (or `discord`, `google`). Then put the credentials in
+user secrets or environment variables, never in `appsettings.json`:
+
+```sh
+cd src/server/AcidBoy.Server
+dotnet user-secrets set "Auth:Providers:github:ClientId" "..."
+dotnet user-secrets set "Auth:Providers:github:ClientSecret" "..."
+dotnet user-secrets set "Auth:SigningKey" "<base64 of 32 random bytes>"   # required outside Development
+```
+
+| Setting | Meaning |
+|---|---|
+| `ConnectionStrings:AcidBoy` | PostgreSQL connection string |
+| `Auth:SigningKey` | Base64 key (32+ bytes) that signs access tokens and relay tickets |
+| `Auth:EnableDevLogin` | Allow the name-only developer sign-in (Development only) |
+| `Auth:Providers:<github/discord/google>` | OAuth `ClientId` / `ClientSecret`; providers without both are hidden |
+| `Relay:WaitForPartner` / `Relay:IdleTimeout` | How long the relay waits for the second player / for any traffic |
+| `Database:MigrateOnStartup` | Apply EF Core migrations at startup (default on) |
+
+Put the server behind HTTPS (a reverse proxy is fine; `X-Forwarded-*` headers are honored). Lobby
+state (who is in which channel, chat, rooms and challenges) lives in memory, so run a single
+instance. Accounts, friendships, matches and results are stored in PostgreSQL.
+
 ## Command line
 
 ```
 acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--scale n]
         [--filter none|scanlines|lcd|crt|smooth] [--mute]
-        [--link-local rom2 | --link-host [port] | --link-join host[:port]]
+        [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
 acidboy rom --headless [--seconds n] [--screenshot out.png]
 ```
 
@@ -216,12 +280,21 @@ src/AcidBoy.Core       Platform-independent emulator (no dependencies)
 src/AcidBoy.Desktop    Raylib frontend: DesktopApp (window, input, pacing), AudioOutput, Settings,
                        headless runner (Program)
   Video/               Shader filters (VideoEffects), frame blending (FrameBlender), GameView
-  Link/                NetworkLink: TCP link cable with lockstep sync
+  Link/                NetworkLink: link cable over TCP or the online relay, with lockstep sync
+  Online/              AcidBoy Online client: sign-in (OAuth loopback + PKCE), lobby hub, menus,
+                       Pokémon trade/battle result trackers
   Input/               Controllers: SDL3 and Raylib backends, InputManager (players, bindings, rumble),
                        mapping recorder for unrecognized controllers
   Ui/                  Menu toolkit (MenuScreen, UiInput), file browser, controls, controllers and
                        controller setup screens
-tests/AcidBoy.Tests    xUnit tests (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable)
+src/server
+  AcidBoy.Online.Contracts  DTOs and hub method names shared by the server and the emulator
+  AcidBoy.Server       ASP.NET Core server: auth (JWT + refresh tokens, OAuth), SignalR lobby hub,
+                       WebSocket link relay, EF Core / PostgreSQL (Data/Migrations)
+  docker-compose.yml   Development database
+tests/AcidBoy.Tests    xUnit tests (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client)
+tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
+                       skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.
 ```
 
 To add a mapper, subclass `Cartridge` and register its cartridge type codes in `Cartridge.Load`.
@@ -233,5 +306,7 @@ Override `RequiresTick`/`Tick` for hardware that runs on its own clock and
 - Fixed-length mode 3 (no sprite/scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
 - No CGB compatibility mode: monochrome games on the CGB/AGB models use the CGB-mode feature set rather than the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - No save states or MBC1 multicart (MBC1M) detection yet.
-- The link cable transfers whole bytes (the 8 bits are not clocked individually), and network play needs both sides to use the same AcidBoy version.
+- The link cable transfers whole bytes (the 8 bits are not clocked individually), and network play needs both sides to use the same AcidBoy version (link protocol 3).
+- Online trade/battle results are reported by the players' emulators, so they are informational rather than tamper-proof. Only the English Pokémon releases are recognized.
+- The online lobby keeps its live state in one server process; it does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
