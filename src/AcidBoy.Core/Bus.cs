@@ -151,6 +151,18 @@ public sealed class Bus
 
     private int BankedWramOffset(ushort address) => (_wramBank << 12) | (address & 0x0FFF);
 
+    /// <summary>
+    /// Reads work RAM (0xC000-0xDFFF) without side effects, taking 0xD000-0xDFFF from WRAM bank
+    /// <paramref name="bank"/> whatever bank the game has selected. For tools that watch game state.
+    /// </summary>
+    public byte PeekWram(ushort address, int bank = 1)
+    {
+        if (address is < 0xC000 or > 0xDFFF) throw new ArgumentOutOfRangeException(nameof(address));
+        if (address < 0xD000) return _wram[address & 0x0FFF];
+        int banks = _wram.Length >> 12;
+        return _wram[(Math.Clamp(bank, 1, banks - 1) << 12) | (address & 0x0FFF)];
+    }
+
     private byte ReadIo(ushort address)
     {
         switch (address)

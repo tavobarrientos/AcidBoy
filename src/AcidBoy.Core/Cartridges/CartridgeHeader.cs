@@ -15,6 +15,12 @@ public sealed class CartridgeHeader
     public required byte OldLicensee { get; init; }
     public required bool HeaderChecksumValid { get; init; }
 
+    /// <summary>Mask ROM version number (0x14C); tells revisions of the same game apart.</summary>
+    public byte Version { get; init; }
+
+    /// <summary>Big-endian sum of every ROM byte except these two (0x14E-0x14F). Not verified by hardware.</summary>
+    public ushort GlobalChecksum { get; init; }
+
     /// <summary>The cartridge declares Game Boy Color support (0x80 or 0xC0).</summary>
     public bool SupportsCgb => (CgbFlag & 0x80) != 0;
 
@@ -94,6 +100,8 @@ public sealed class CartridgeHeader
             SgbFlag = rom[0x146],
             OldLicensee = rom[0x14B],
             HeaderChecksumValid = checksum == rom[0x14D],
+            Version = rom[0x14C],
+            GlobalChecksum = (ushort)(rom[0x14E] << 8 | rom[0x14F]),
         };
     }
 }
