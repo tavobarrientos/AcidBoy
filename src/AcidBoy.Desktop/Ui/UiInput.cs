@@ -34,8 +34,11 @@ internal sealed class UiInput
     /// <summary>A printable character typed this frame (type-to-jump in lists).</summary>
     public char? Typed { get; private set; }
 
-    /// <summary>Every printable character typed this frame (text entry).</summary>
+    /// <summary>Every printable ASCII character typed this frame (text entry).</summary>
     public string TypedText { get; private set; } = "";
+
+    /// <summary>Every printable character typed this frame, including accents and other scripts.</summary>
+    public string TypedUnicode { get; private set; } = "";
 
     public Vector2 Mouse { get; private set; }
     public bool MouseMoved { get; private set; }
@@ -63,9 +66,14 @@ internal sealed class UiInput
                  || pads.AnyPressed(PadInput.West);
 
         var typed = new System.Text.StringBuilder();
+        var unicode = new System.Text.StringBuilder();
         for (int c = Raylib.GetCharPressed(); c != 0; c = Raylib.GetCharPressed())
+        {
             if (c is >= 32 and < 127) typed.Append((char)c);
+            if (c >= 32 && c != 127 && c <= 0x10FFFF && c is < 0xD800 or > 0xDFFF) unicode.Append(char.ConvertFromUtf32(c));
+        }
         TypedText = typed.ToString();
+        TypedUnicode = unicode.ToString();
         Typed = TypedText.Length > 0 ? TypedText[0] : null;
 
         Mouse = Raylib.GetMousePosition();

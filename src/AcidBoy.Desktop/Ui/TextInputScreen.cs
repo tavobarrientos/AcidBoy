@@ -41,9 +41,9 @@ internal sealed class TextInputScreen : MenuScreen
         if (ctrl && Raylib.IsKeyPressed(KeyboardKey.V))
             Append(Raylib.GetClipboardText_() ?? "");
         else if (!ctrl)
-            Append(input.TypedText);
+            Append(UiText.HasUnicode ? input.TypedUnicode : input.TypedText);
 
-        if (input.Parent && _text.Length > 0) _text = _text[..^1];
+        if (input.Parent && _text.Length > 0) _text = TextEditing.RemoveLast(_text);
         if (Raylib.IsKeyPressed(KeyboardKey.Delete)) _text = "";
 
         if (input.Confirm)
@@ -56,8 +56,7 @@ internal sealed class TextInputScreen : MenuScreen
 
     private void Append(string text)
     {
-        foreach (char c in text)
-            if (c is >= ' ' and < (char)127 && _text.Length < _maxLength) _text += c;
+        _text = TextEditing.Append(_text, text, _maxLength, UiText.HasUnicode);
         if (text.Length > 0) _error = null;
     }
 }

@@ -177,12 +177,12 @@ internal class MenuScreen
         Raylib.DrawRectangleRounded(panel, 0.04f, 8, UiStyle.Panel);
         Raylib.DrawRectangleLinesEx(panel, 1, UiStyle.PanelEdge);
 
-        Raylib.DrawText(Title, (int)panel.X + 20, (int)panel.Y + 14, 24, UiStyle.Title);
+        UiText.Draw(Title, (int)panel.X + 20, (int)panel.Y + 14, 24, UiStyle.Title);
         if (Subtitle is { } subtitle)
         {
             int maxWidth = (int)panel.Width - 40;
             string shown = SubtitleIsPath ? UiStyle.FitStart(subtitle, 14, maxWidth) : UiStyle.Fit(subtitle, 14, maxWidth);
-            Raylib.DrawText(shown, (int)panel.X + 20, (int)panel.Y + 42, 14, UiStyle.Dim);
+            UiText.Draw(shown, (int)panel.X + 20, (int)panel.Y + 42, 14, UiStyle.Dim);
         }
 
         int rows = VisibleRows();
@@ -200,12 +200,12 @@ internal class MenuScreen
             if (value is not null)
             {
                 string shown = item.Adjust is not null && item.IsEnabled ? $"< {value} >" : value;
-                valueWidth = Raylib.MeasureText(shown, 20);
-                Raylib.DrawText(shown, (int)(row.X + row.Width - valueWidth - 12), (int)row.Y + 7, 20, color);
+                valueWidth = UiText.Measure(shown, 20);
+                UiText.Draw(shown, (int)(row.X + row.Width - valueWidth - 12), (int)row.Y + 7, 20, color);
             }
 
             string label = UiStyle.Fit(item.Label, 20, (int)row.Width - valueWidth - 40);
-            Raylib.DrawText(label, (int)row.X + 12, (int)row.Y + 7, 20, color);
+            UiText.Draw(label, (int)row.X + 12, (int)row.Y + 7, 20, color);
         }
 
         // Scrollbar
@@ -220,8 +220,8 @@ internal class MenuScreen
         string? hint = Items.Count > 0 ? Items[Math.Clamp(Selected, 0, Items.Count - 1)].Hint : null;
         int footerY = (int)(panel.Y + panel.Height - FooterHeight + 10);
         if (hint is not null)
-            Raylib.DrawText(UiStyle.Fit(hint, 16, (int)panel.Width - 40), (int)panel.X + 20, footerY, 16, UiStyle.Dim);
-        Raylib.DrawText(UiStyle.Fit(HelpText, 14, (int)panel.Width - 40), (int)panel.X + 20, footerY + 24, 14, UiStyle.Disabled);
+            UiText.Draw(UiStyle.Fit(hint, 16, (int)panel.Width - 40), (int)panel.X + 20, footerY, 16, UiStyle.Dim);
+        UiText.Draw(UiStyle.Fit(HelpText, 14, (int)panel.Width - 40), (int)panel.X + 20, footerY + 24, 14, UiStyle.Disabled);
     }
 
     protected virtual string HelpText => "Arrows: move/change   Enter: select   Esc: back";
@@ -243,18 +243,18 @@ internal static class UiStyle
     /// <summary>Shortens text with "..." so it fits <paramref name="maxWidth"/> pixels.</summary>
     public static string Fit(string text, int size, int maxWidth)
     {
-        if (maxWidth <= 0 || Raylib.MeasureText(text, size) <= maxWidth) return text;
+        if (maxWidth <= 0 || UiText.Measure(text, size) <= maxWidth) return text;
         int length = text.Length;
-        while (length > 1 && Raylib.MeasureText(text[..length] + "...", size) > maxWidth) length--;
+        while (length > 1 && UiText.Measure(text[..length] + "...", size) > maxWidth) length--;
         return text[..length] + "...";
     }
 
     /// <summary>Shortens text from the start ("...end") so the most specific part stays visible.</summary>
     public static string FitStart(string text, int size, int maxWidth)
     {
-        if (maxWidth <= 0 || Raylib.MeasureText(text, size) <= maxWidth) return text;
+        if (maxWidth <= 0 || UiText.Measure(text, size) <= maxWidth) return text;
         int start = 0;
-        while (start < text.Length - 1 && Raylib.MeasureText("..." + text[start..], size) > maxWidth) start++;
+        while (start < text.Length - 1 && UiText.Measure("..." + text[start..], size) > maxWidth) start++;
         return "..." + text[start..];
     }
 }
