@@ -1,0 +1,76 @@
+/* Starlight theme for the docs, matching the landing page and the README banners. */
+:root {
+  --sl-font: "Open Sans", "Segoe UI", system-ui, sans-serif;
+  --sl-font-mono: "Cascadia Code", ui-monospace, Consolas, monospace;
+  --ab-display: "Lexend", "Segoe UI", system-ui, sans-serif;
+  --ab-lime: #c5f802;
+
+  /* Dark, like banner-dark.png */
+  --sl-color-accent-low: #26330a;
+  --sl-color-accent: #c5f802;
+  --sl-color-accent-high: #e5ff9c;
+  --sl-color-white: #f5f5f2;
+  --sl-color-gray-1: #e4e4df;
+  --sl-color-gray-2: #c3c4bd;
+  --sl-color-gray-3: #92938d;
+  --sl-color-gray-4: #5b5c5f;
+  --sl-color-gray-5: #2c2d32;
+  --sl-color-gray-6: #18191c;
+  --sl-color-black: #0e0f11;
+}
+
+/* Light, like banner-light.png */
+:root[data-theme="light"] {
+  --sl-color-accent-low: #e6f6b8;
+  --sl-color-accent: #4b7a00;
+  --sl-color-accent-high: #2e4c00;
+  --sl-color-white: #161515;
+  --sl-color-gray-1: #262520;
+  --sl-color-gray-2: #3d3b35;
+  --sl-color-gray-3: #5b5850;
+  --sl-color-gray-4: #8c8876;
+  --sl-color-gray-5: #d8d0b6;
+  --sl-color-gray-6: #efe8d3;
+  --sl-color-gray-7: #f6f1e2;
+  --sl-color-black: #fcf8ec;
+}
+
+h1, h2, h3, h4,
+.site-title,
+.sl-markdown-content :is(h1, h2, h3, h4) {
+  font-family: var(--ab-display);
+  letter-spacing: -0.015em;
+}
+h1#_top { font-weight: 800; }
+.site-title { font-weight: 800; font-size: 1.3rem; }
+
+/* Lime underline on the current sidebar item, like the landing page's accents. */
+:root:not([data-theme="light"]) .sidebar-content a[aria-current="page"] { color: #121212; }
+
+.sl-markdown-content table { border-radius: 12px; }
+.sl-markdown-content img { border-radius: 12px; }
+
+/* Mermaid diagrams (rendered in the browser by DocsFooter.astro). */
+.sl-markdown-content pre.mermaid {
+  background: var(--sl-color-gray-6);
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 16px;
+  padding: 1rem;
+  text-align: center;
+  overflow-x: auto;
+  color: transparent; /* hides the source until it is drawn */
+}
+.sl-markdown-content pre.mermaid[data-processed] { color: inherit; }
+/* Same background as the diagram's own (see DocsFooter.astro), so labels sit on a matching color. */
+:root[data-theme="light"] .sl-markdown-content pre.mermaid { background: #fcf8ec; border-color: var(--sl-color-gray-5); }
+/* Diagrams keep their natural size; wide ones scroll inside the box. */
+.sl-markdown-content pre.mermaid svg { max-width: none; height: auto; margin-inline: auto; display: block; }
+
+/* Font Awesome icons that stand in for emoji marks in docs/ (see scripts/sync-docs.mjs). */
+.sl-markdown-content .fa-icon {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  vertical-align: -0.1em;
+  color: var(--sl-color-accent);
+}

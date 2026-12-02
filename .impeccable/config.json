@@ -1,0 +1,44 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "site/src/styles/landing.css"
+        ],
+        "createdAt": "2026-12-02T05:14:38.030Z",
+        "reason": "Claude: lime divider between logo and wordmark copied from public/banner-*.png, which the user asked to base the design on"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "site/src/pages/index.astro"
+        ],
+        "createdAt": "2026-12-02T05:14:38.223Z",
+        "reason": "Claude: cream sampled from public/banner-light.png (#faf5e7), which the user asked to base the design on"
+      },
+      {
+        "rule": "overused-font",
+        "value": "open sans",
+        "createdAt": "2026-12-02T05:14:33.471Z",
+        "reason": "Claude: matches the tagline face in public/banner-light.png, which the user asked to base the design on",
+        "files": [
+          "site/**"
+        ]
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/src/pages/index.astro"
+        ],
+        "createdAt": "2026-12-02T05:14:33.654Z",
+        "reason": "Claude: static scan misses CSS padding; hero, .panel, .footer-inner and .wordmark divider all have 1-4rem padding, verified in browser screenshots"
+      }
+    ]
+  }
+}

@@ -17,6 +17,7 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestN
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windowed (no ROM: opens the menu)
 dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
 docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # server on :5280
+cd site && npm install && npm run dev                                     # website (landing + docs) on :4321
 dotnet ef migrations add <Name> --project src/server/AcidBoy.Server --output-dir Data/Migrations          # local tool (dotnet tool restore)
 ```
 
@@ -128,6 +129,13 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - **Styles:** Tailwind v4 through the standalone CLI in the `AcidBoyTailwind` MSBuild target. The version and SHA-256 are pinned in the csproj, and the output `wwwroot/admin.css` is gitignored. Skip the step with `-p:AcidBoySkipTailwind=true`.
 - Server tests use `ServerFixture`: a Testcontainers Postgres plus `WebApplicationFactory`, with SignalR over long polling. `[DockerFact]` skips them without Docker.
 - `LiveServerTests` run only when `ACIDBOY_SERVER_URL` is set.
+
+### Website (`site`)
+
+- Astro + Starlight. The landing page is `src/pages/index.astro` (styles in `src/styles/landing.css`, LCD and theme toggle in `src/scripts/landing.js`); the docs theme is `src/styles/docs.css`.
+- `scripts/sync-docs.mjs` generates `src/content/docs/docs/` from `docs/` and `public/media/` from the repo's `public/` (both gitignored). Edit `docs/`, not the copies; add new pages to the `sidebar` in `astro.config.mjs`.
+- Mermaid blocks render in the browser through the `Footer` override (`src/components/DocsFooter.astro`). The landing page and docs share Starlight's `starlight-theme` localStorage key.
+- `.github/workflows/pages.yml` deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`, `docs/` or `public/`. It passes `SITE_URL`/`SITE_BASE` from `configure-pages`, so links must use the base (`import.meta.env.BASE_URL`, or `base` in `sync-docs.mjs`), never a bare `/`.
 
 ### Tests (`tests/AcidBoy.Tests`)
 

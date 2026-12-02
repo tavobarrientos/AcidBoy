@@ -1,0 +1,78 @@
+---
+// Starlight's footer, plus the Mermaid renderer for diagrams in docs/ (```mermaid blocks).
+import Default from "@astrojs/starlight/components/Footer.astro";
+---
+<Default><slot /></Default>
+
+<script>
+  const blocks = [...document.querySelectorAll<HTMLElement>("pre.mermaid")];
+
+  if (blocks.length) {
+    const sources = blocks.map((b) => b.textContent ?? "");
+    const { default: mermaid } = await import("mermaid");
+
+    // Every color is set explicitly: Mermaid's derived colors are too faint on these backgrounds.
+    // ink: text and lines; box: node and actor fill; edge: borders; accent: lime highlights.
+    const palette = (dark: boolean) => {
+      const c = dark
+        ? { bg: "#18191c", ink: "#f5f5f2", soft: "#c3c4bd", box: "#25262b", edge: "#c5f802", line: "#d9dad4",
+            group: "#1f2024", groupEdge: "#4a4b50", note: "#2f3d0c", noteEdge: "#9fd60a" }
+        : { bg: "#fcf8ec", ink: "#161515", soft: "#3d3b35", box: "#f1ead6", edge: "#4b7a00", line: "#2b2a26",
+            group: "#f6f1e2", groupEdge: "#bfb699", note: "#e6f6b8", noteEdge: "#4b7a00" };
+      return {
+        darkMode: dark, background: c.bg, fontSize: "15px",
+        textColor: c.ink, primaryTextColor: c.ink, secondaryTextColor: c.ink, tertiaryTextColor: c.ink,
+        primaryColor: c.box, primaryBorderColor: c.edge, secondaryColor: c.note, secondaryBorderColor: c.noteEdge,
+        tertiaryColor: c.group, tertiaryBorderColor: c.groupEdge,
+        lineColor: c.line, defaultLinkColor: c.line, edgeLabelBackground: c.bg,
+        clusterBkg: c.group, clusterBorder: c.groupEdge, titleColor: c.ink,
+        // Sequence diagrams
+        actorBkg: c.box, actorBorder: c.edge, actorTextColor: c.ink, actorLineColor: c.soft,
+        signalColor: c.line, signalTextColor: c.ink,
+        labelBoxBkgColor: c.box, labelBoxBorderColor: c.edge, labelTextColor: c.ink, loopTextColor: c.ink,
+        noteBkgColor: c.note, noteBorderColor: c.noteEdge, noteTextColor: c.ink,
+        activationBkgColor: c.note, activationBorderColor: c.edge, sequenceNumberColor: c.bg,
+        // ER diagrams
+        attributeBackgroundColorOdd: c.bg, attributeBackgroundColorEven: c.group,
+      };
+    };
+
+    const render = async () => {
+      const dark = document.documentElement.dataset.theme !== "light";
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: "base",
+        fontFamily: '"Open Sans", system-ui, sans-serif',
+        themeVariables: palette(dark),
+        // Draw at full size and scroll sideways, instead of shrinking wide diagrams until the text is unreadable.
+        flowchart: { useMaxWidth: false },
+        // Sequence messages wrap between the participants, so long URLs don't stretch the diagram.
+        sequence: { useMaxWidth: false, wrap: true, width: 140, actorMargin: 40, messageMargin: 34,
+                    messageFontSize: 14, actorFontSize: 15, noteFontSize: 14 },
+        er: { useMaxWidth: false },
+        class: { useMaxWidth: false },
+        state: { useMaxWidth: false },
+      });
+      blocks.forEach((b, i) => { b.removeAttribute("data-processed"); b.textContent = sources[i]; });
+      await mermaid.run({ nodes: blocks });
+
+      // A diagram a little wider than the column is shrunk to fit; a much wider one keeps its
+      // size and scrolls, because shrinking it would make the text too small to read.
+      for (const block of blocks) {
+        const svg = block.querySelector("svg");
+        if (!svg) continue;
+        const natural = svg.viewBox.baseVal?.width || svg.getBoundingClientRect().width;
+        const style = getComputedStyle(block);
+        const available = block.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        if (natural > available && natural <= available * 1.3) {
+          svg.style.width = "100%";
+          svg.style.maxWidth = `${natural}px`;
+        }
+      }
+    };
+
+    await render();
+    // Redraw when the theme picker changes the theme.
+    new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  }
+</script>

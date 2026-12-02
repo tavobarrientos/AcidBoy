@@ -1,0 +1,16 @@
+---
+// Draws a Font Awesome icon as inline SVG at build time (no icon font or script in the page).
+import type { IconDefinition } from "@fortawesome/free-brands-svg-icons";
+
+interface Props {
+  icon: IconDefinition;
+  class?: string;
+}
+
+const { icon, class: className } = Astro.props;
+const [width, height, , , path] = icon.icon;
+const paths = Array.isArray(path) ? path : [path];
+---
+<svg class:list={["fa-icon", className]} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" focusable="false">
+  {paths.map((d) => <path fill="currentColor" d={d} />)}
+</svg>

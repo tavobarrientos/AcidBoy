@@ -1,0 +1,235 @@
+---
+import "../styles/landing.css";
+import { faApple, faLinux, faWindows } from "@fortawesome/free-brands-svg-icons";
+import FaIcon from "../components/FaIcon.astro";
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AcidBoy: a Game Boy emulator with online play</title>
+  <meta name="description" content="AcidBoy plays Game Boy, Game Boy Color and Super Game Boy games, links two games over a cable, your network or the internet, and keeps score of Tetris, Dr. Mario and Pokémon battles.">
+  <meta property="og:title" content="AcidBoy">
+  <meta property="og:description" content="A Game Boy, Game Boy Color and Super Game Boy emulator, with online play built in.">
+  <meta property="og:image" content={new URL(`${base}media/social-preview.png`, Astro.site)}>
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href={`${base}media/logo.png`}>
+  <script is:inline>
+    // Shares the docs' theme setting (Starlight's key), applied before the page paints.
+    try { const t = localStorage.getItem("starlight-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;800&family=Open+Sans:wght@400;600;700&family=Silkscreen&display=swap" rel="stylesheet">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="cloud" viewBox="0 0 19 6" shape-rendering="crispEdges">
+      <path d="M6 0h4v1H6zM4 1h8v1H4zM12 1h3v1h-3zM3 2h14v1H3zM1 3h17v1H1zM0 4h19v1H0zM1 5h17v1H1z"/>
+    </symbol>
+    <symbol id="drop" viewBox="0 0 12 16">
+      <path d="M6 0C6 0 0 7.2 0 10.2A6 6 0 0 0 12 10.2C12 7.2 6 0 6 0Z"/>
+    </symbol>
+  </svg>
+
+  <header class="top">
+    <a class="brand" href={base}>
+      <img src={`${base}media/logo.png`} alt="" width="40" height="40">
+      <span>AcidBoy</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#link">Link cable</a>
+      <a href="#online">Online</a>
+      <a href="#start">Get started</a>
+      <a href={`${base}docs/`}>Docs</a>
+      <a href="https://github.com/tavobarrientos/AcidBoy">GitHub</a>
+    </nav>
+    <button class="theme" type="button" id="theme" aria-label="Switch to light theme">
+      <span class="theme-icon" aria-hidden="true"></span>
+    </button>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <svg class="cloud c1" aria-hidden="true"><use href="#cloud"/></svg>
+      <svg class="cloud c2" aria-hidden="true"><use href="#cloud"/></svg>
+      <svg class="cloud c3" aria-hidden="true"><use href="#cloud"/></svg>
+
+      <div class="hero-copy">
+        <div class="wordmark">
+          <img src={`${base}media/logo.png`} alt="" width="112" height="112">
+          <div>
+            <h1 id="title">AcidBoy</h1>
+            <p class="kicker">Game Boy emulator</p>
+          </div>
+        </div>
+        <p class="lede">Play Game Boy, Game Boy Color and Super Game Boy games, then link up with a friend across the room or across the world. AcidBoy keeps score.</p>
+        <div class="actions">
+          <a class="button primary" href="#start">Get started</a>
+          <a class="button" href={`${base}docs/`}>Read the docs</a>
+        </div>
+        <ul class="platforms" aria-label="Runs on">
+          <li><FaIcon icon={faWindows} />Windows</li>
+          <li><FaIcon icon={faApple} />macOS</li>
+          <li><FaIcon icon={faLinux} />Linux</li>
+          <li class="dotnet">.NET 10</li>
+        </ul>
+      </div>
+
+      <div class="hero-device">
+        <div class="shadow-wrap">
+        <svg class="drip" aria-hidden="true"><use href="#drop"/></svg>
+        <div class="handheld">
+          <div class="screen">
+            <canvas id="lcd" width="160" height="144" role="img" aria-label="The AcidBoy title on a Game Boy screen, in the selected palette"></canvas>
+          </div>
+          <div class="controls" aria-hidden="true">
+            <span class="dpad"></span>
+            <span class="abutton"></span>
+          </div>
+        </div>
+        </div>
+        <fieldset class="palettes">
+          <legend>Screen palette</legend>
+          <label><input type="radio" name="palette" value="green" checked><span class="swatch" data-p="green"></span>Green</label>
+          <label><input type="radio" name="palette" value="gray"><span class="swatch" data-p="gray"></span>Gray</label>
+          <label><input type="radio" name="palette" value="pocket"><span class="swatch" data-p="pocket"></span>Pocket</label>
+          <label><input type="radio" name="palette" value="light"><span class="swatch" data-p="light"></span>Light</label>
+        </fieldset>
+      </div>
+
+      <svg class="hills" viewBox="0 0 1440 140" preserveAspectRatio="none" aria-hidden="true">
+        <path class="hill-back" d="M0 78C220 30 430 24 690 62S1170 118 1440 46V140H0Z"/>
+        <path class="hill-front" d="M0 112C260 76 520 132 820 104S1250 70 1440 96V140H0Z"/>
+      </svg>
+    </section>
+
+    <section id="features" class="section">
+      <div class="split">
+        <div>
+          <h2>Three consoles in one</h2>
+          <p class="intro">Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2–4 player multi-tap. AcidBoy picks the right console for each game, or you choose one yourself.</p>
+          <ul class="drops">
+            <li><strong>Accurate</strong>Passes Blargg's CPU and timing tests, <code>dmg-acid2</code> and <code>cgb-acid2</code>.</li>
+            <li><strong>Saves that travel</strong>Battery saves, including the MBC3 clock, also work in VBA-M and BGB.</li>
+            <li><strong>Any controller</strong>Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble and a setup wizard for the rest.</li>
+            <li><strong>Retro screen effects</strong>Scanlines, LCD grid, CRT curvature, frame blending and GBC color correction.</li>
+          </ul>
+        </div>
+        <div class="gallery">
+          <figure class="shot"><img src={`${base}media/screenshots/gameplay-cgb.png`} alt="cgb-acid2 test ROM running in Game Boy Color mode" width="640" height="576" loading="lazy"><figcaption>Game Boy Color</figcaption></figure>
+          <figure class="shot lifted"><img src={`${base}media/screenshots/filter-crt.png`} alt="The same picture with the CRT filter" width="640" height="576" loading="lazy"><figcaption>With the CRT filter</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="link" class="section">
+      <div class="heading-center">
+        <h2>A link cable that reaches anywhere</h2>
+        <p class="intro">Trade, battle and play versus modes the way the games were made to be played.</p>
+      </div>
+      <div class="cable">
+        <article class="panel">
+          <h3>Two games in one window</h3>
+          <p>Run both side by side and hand a controller to a friend. Link a game with itself to trade between two saves.</p>
+        </article>
+        <span class="wire" aria-hidden="true"></span>
+        <article class="panel">
+          <h3>Over your network</h3>
+          <p>One player hosts, the other types the address. Both games stay in lockstep, so they see the same timing as a real cable.</p>
+        </article>
+        <span class="wire" aria-hidden="true"></span>
+        <article class="panel acid">
+          <h3>Across the internet</h3>
+          <p>Challenge someone on AcidBoy Online and the server carries the cable. No IP addresses, no port forwarding.</p>
+        </article>
+      </div>
+      <figure class="shot wide"><img src={`${base}media/screenshots/link-cable-local.png`} alt="A Game Boy game and a Game Boy Color game linked side by side in one window" width="968" height="432" loading="lazy"><figcaption>Two games linked in one window: Game Boy on the left, Game Boy Color on the right.</figcaption></figure>
+    </section>
+
+    <section id="online" class="section">
+      <div class="split reverse">
+        <div>
+          <h2>AcidBoy Online</h2>
+          <p class="intro">Sign in with GitHub, Discord or Google. Join a channel to see who's around and what they're playing, chat over the running game, add friends and send a challenge. When they accept, your games connect.</p>
+          <dl class="pairs">
+            <div><dt>Channels and rooms</dt><dd>Public lobbies, plus private rooms behind an invite code.</dd></div>
+            <div><dt>Chat</dt><dd>Press T to talk while the game keeps running.</dd></div>
+            <div><dt>Challenges</dt><dd>They pop up mid-game. Press Y to accept.</dd></div>
+            <div><dt>Match history</dt><dd>Every link, with its rounds, battles and trades.</dd></div>
+          </dl>
+        </div>
+        <div class="gallery">
+          <figure class="shot"><img src={`${base}media/screenshots/online-lobby.png`} alt="An online channel with two players and the games they have loaded" width="640" height="576" loading="lazy"><figcaption>A channel, with each player's game</figcaption></figure>
+          <figure class="shot lifted"><img src={`${base}media/screenshots/online-chat.png`} alt="Chat open over a running game" width="640" height="576" loading="lazy"><figcaption>Chat over the game</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="scores" class="section">
+      <div class="panel scores">
+        <div>
+          <h2>It keeps score for you</h2>
+          <p class="intro">While two players are linked, AcidBoy watches the game and records each round, set and trade. A result counts only when both players' emulators saw the same thing, and verified wins go to your records and the leaderboards.</p>
+        </div>
+        <table class="games">
+          <caption class="visually-hidden">Games with win detection</caption>
+          <thead><tr><th scope="col">Game</th><th scope="col">What's recorded</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Tetris</th><td>Each 2-player round, and the set (first to 5)</td></tr>
+            <tr><th scope="row">Dr. Mario</th><td>Each 2-player round, and the match (first to 3)</td></tr>
+            <tr><th scope="row">Pokémon Red, Blue, Yellow</th><td>Battle winners with both lead Pokémon, and trades</td></tr>
+            <tr><th scope="row">Pokémon Gold, Silver, Crystal</th><td>Battle winners with both lead Pokémon, and trades</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="start" class="section">
+      <div class="heading-center">
+        <h2>Get started</h2>
+        <p class="intro">Three steps from nothing to playing.</p>
+      </div>
+      <ol class="steps">
+        <li class="panel">
+          <h3>Install the .NET 10 SDK</h3>
+          <p>It's free from <a href="https://dotnet.microsoft.com/download">dotnet.microsoft.com</a>, for Windows, macOS and Linux.</p>
+        </li>
+        <li class="panel">
+          <h3>Get the code</h3>
+          <pre><code>git clone https://github.com/tavobarrientos/AcidBoy
+cd AcidBoy</code></pre>
+        </li>
+        <li class="panel">
+          <h3>Run a game</h3>
+          <pre><code>dotnet run --project src/AcidBoy.Desktop -c Release -- game.gb</code></pre>
+          <p>Or start without a game and pick one from the menu. Esc opens the menu at any time.</p>
+        </li>
+      </ol>
+      <p class="more">Read the <a href={`${base}docs/getting-started/`}>getting started guide</a>, or <a href={`${base}docs/server/overview/`}>run your own AcidBoy Online server</a>.</p>
+    </section>
+  </main>
+
+  <footer class="bottom">
+    <svg class="hills" viewBox="0 0 1440 140" preserveAspectRatio="none" aria-hidden="true">
+      <path class="hill-back" d="M0 78C220 30 430 24 690 62S1170 118 1440 46V140H0Z"/>
+      <path class="hill-front" d="M0 112C260 76 520 132 820 104S1250 70 1440 96V140H0Z"/>
+    </svg>
+    <div class="footer-inner">
+      <a class="brand" href={base}><img src={`${base}media/logo.png`} alt="" width="32" height="32"><span>AcidBoy</span></a>
+      <p>AcidBoy is not affiliated with or endorsed by Nintendo. Game Boy, Game Boy Color and Super Game Boy are trademarks of Nintendo. AcidBoy includes no games or boot ROMs; play only games you own.</p>
+      <p>Screenshots show Matt Currie's MIT-licensed <a href="https://github.com/mattcurrie/dmg-acid2">dmg-acid2</a> and <a href="https://github.com/mattcurrie/cgb-acid2">cgb-acid2</a> test ROMs.</p>
+    </div>
+  </footer>
+
+  <script>
+    import "../scripts/landing.js";
+  </script>
+</body>
+</html>

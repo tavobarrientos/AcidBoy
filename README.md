@@ -14,6 +14,7 @@ Load your games, link up with a friend across the room or across the world, and 
 ![C#](https://img.shields.io/badge/C%23-latest-239120?logo=csharp&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 
+[**Website**](https://tavobarrientos.github.io/AcidBoy/) ·
 [**Getting started**](docs/getting-started.md) ·
 [**Documentation**](docs/README.md) ·
 [**Controls**](#controls) ·
@@ -522,6 +523,8 @@ src/server
   docker-compose.yml   Development database
 docs/                  User and developer documentation
 public/                Logo, README banners, screenshots and the GitHub social preview
+site/                  Website: landing page and these docs (Astro + Starlight; docs/ is copied in at build time)
+.github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
 tests/AcidBoy.Tests    xUnit tests (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
                        skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.

@@ -52,7 +52,8 @@ AcidBoy/
 │   └── AcidBoy.Server.Tests/         Server integration tests (Testcontainers PostgreSQL)
 │
 ├── docs/                             This documentation
-└── public/                           Logo, README banners, screenshots, social preview
+├── public/                           Logo, README banners, screenshots, social preview
+└── site/                             Website: landing page + docs (Astro + Starlight)
 ```
 
 ## Building and testing
@@ -75,6 +76,35 @@ Test ROMs (Blargg, Mooneye, dmg-acid2, cgb-acid2) are not in the repository. Run
 `acidboy rom.gb --headless`. Note that `dmg-acid2` matches its reference image only with `--gray`.
 
 Running the desktop app, or tests that touch `Settings`, writes to the real settings folder.
+
+## Website
+
+`site/` is the project website: a landing page (`src/pages/index.astro`) and these docs, built with
+[Astro](https://astro.build/) and [Starlight](https://starlight.astro.build/). It needs Node.js 22 or newer.
+
+```sh
+cd site
+npm install
+npm run dev        # http://localhost:4321
+npm run build      # static site in site/dist
+```
+
+- **These docs are the source.** `scripts/sync-docs.mjs` runs before `dev` and `build`. It copies `docs/`
+  into `src/content/docs/docs/`, takes each page's title from its first `# heading`, turns links between
+  `.md` files into site links and renders ` ```mermaid ` blocks. It also copies the logo and screenshots from
+  `public/`. The copies are gitignored, so edit `docs/` and `public/`, never the copies. While `npm run dev`
+  is running, run `npm run sync` again to pick up changes.
+- **New pages** need an entry in the `sidebar` in `astro.config.mjs`.
+- **Hosting under a path** (such as GitHub Pages at `/AcidBoy/`): set `SITE_BASE=/AcidBoy` and
+  `SITE_URL=https://<user>.github.io` when building.
+- **Publishing:** every push to `main` that changes `site/`, `docs/` or `public/` builds the site and
+  deploys it to GitHub Pages (`.github/workflows/pages.yml`, or run it by hand from the Actions tab). It
+  needs **Settings > Pages > Source: GitHub Actions** once. The site is at
+  `https://tavobarrientos.github.io/AcidBoy/`.
+- **Custom domain:** add the DNS record (a `CNAME` to `tavobarrientos.github.io` for a subdomain, or
+  GitHub's `A`/`AAAA` records for a root domain), then enter the domain under **Settings > Pages > Custom
+  domain** and enable HTTPS. The workflow reads the address from GitHub on every run, so it needs no change
+  and no `CNAME` file.
 
 ## Conventions
 
