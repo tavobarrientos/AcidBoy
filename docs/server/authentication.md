@@ -11,12 +11,12 @@ sequenceDiagram
     participant B as Browser
     participant S as AcidBoy server
     participant P as GitHub / Discord / Google
-    E->>E: listen on 127.0.0.1:<random port>; make verifier, challenge = SHA-256(verifier), state
+    E->>E: listen on 127.0.0.1:random port, make verifier, challenge = SHA-256(verifier) and state
     E->>B: open /auth/{provider}/start?redirect_uri=http://127.0.0.1:port/callback&code_challenge&state
     B->>S: GET /auth/{provider}/start
     S->>P: OAuth authorize (server's client id)
     P->>S: /auth/callback/{provider} (code)
-    S->>S: find or create the account; one-time code bound to the challenge (1 min)
+    S->>S: find or create the account, then a one-time code bound to the challenge (1 min)
     S->>B: redirect to http://127.0.0.1:port/callback?code&state
     B->>E: GET /callback (state checked)
     E->>S: POST /auth/token {code, codeVerifier}
