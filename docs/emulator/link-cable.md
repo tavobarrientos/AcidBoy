@@ -17,6 +17,8 @@ Pick a second ROM and both run side by side:
 
 The two consoles run in 8 slices per frame, so they are never more than about 2 ms of game time apart.
 
+<img src="../../public/screenshots/link-cable-local.png" alt="A Game Boy game and a Game Boy Color game linked side by side; the outlined one is controlled by player 1" width="720">
+
 ## Network link (`Link/NetworkLink.cs`)
 
 `NetworkLink` connects two AcidBoy instances over any byte stream: a TCP socket for direct play, or
@@ -91,6 +93,8 @@ waits for the server's answer.
 | Notification when it ends | "X unplugged the link cable", or the error |
 | Console log | Every link event with a timestamp (`link: starting / linked with / closed / partner stopped answering`) |
 
+<img src="../../public/screenshots/online-linked.png" alt="A linked game with the green 'Linked: Misty' indicator in the bottom-right corner" width="400">
+
 ### Threading
 
 All public methods are called from the main thread. The read thread queues messages for `Poll()`,
@@ -99,6 +103,8 @@ the console's serial port and the link's clock. The main thread holds it while e
 the read thread takes it with `TryEnter` only, to apply transfers between frames.
 
 ## Direct network play
+
+<img src="../../public/screenshots/link-cable-menu.png" alt="Link cable menu: two games in this window, host, join, port and network sync" width="400">
 
 1. One player chooses **Host network game**. The menu shows this PC's addresses; the default port is 5738.
 2. The other chooses **Join network game...** and types `192.168.1.5`, `name:port` or `[ipv6]:port`.

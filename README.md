@@ -51,6 +51,10 @@ Load your games, link up with a friend across the room or across the world, and 
     <td align="center"><img src="public/screenshots/controllers.png" alt="Controllers menu" width="400"><br><sub>Controllers</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src="public/screenshots/online-lobby.png" alt="Online lobby with two players" width="400"><br><sub>AcidBoy Online: a channel</sub></td>
+    <td align="center"><img src="public/screenshots/online-chat.png" alt="Chat over the running game" width="400"><br><sub>In-game chat</sub></td>
+  </tr>
+  <tr>
     <td align="center" colspan="2"><img src="public/screenshots/link-cable-local.png" alt="Two games linked side by side in one window" width="806"><br><sub>Link cable: two games in one window (Game Boy and Game Boy Color)</sub></td>
   </tr>
 </table>

@@ -21,6 +21,13 @@ dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb
 With no ROM the menu opens; press **Ctrl+O** to browse, or drop a `.gb`/`.gbc` file on the window.
 **Esc** opens the menu at any time. See [Desktop app](emulator/desktop-app.md) for controls and settings.
 
+<table>
+  <tr>
+    <td align="center"><img src="../public/screenshots/file-browser.png" alt="The Open ROM file browser" width="400"><br><sub>Open ROM (Ctrl+O)</sub></td>
+    <td align="center"><img src="../public/screenshots/gameplay-cgb.png" alt="A Game Boy Color game running" width="400"><br><sub>Playing</sub></td>
+  </tr>
+</table>
+
 ## Build and test
 
 ```sh

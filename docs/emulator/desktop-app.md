@@ -33,6 +33,13 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Online... | AcidBoy Online ([Online client](online-client.md)) |
 | Settings | Below |
 
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/menu.png" alt="Main menu" width="400"><br><sub>Main menu</sub></td>
+    <td align="center"><img src="../../public/screenshots/file-browser.png" alt="Open ROM file browser" width="400"><br><sub>Open ROM</sub></td>
+  </tr>
+</table>
+
 The menu toolkit (`Ui/`) is immediate-mode:
 - `MenuSystem` keeps a stack of `MenuScreen`s built from `MenuItem`s (label, value, hint, enabled, activate, adjust).
 - `LiveMenuScreen` rebuilds its items when the data they show changes.
@@ -52,6 +59,13 @@ and Greek/Cyrillic letters display. Without one, it falls back to raylib's ASCII
 | Controls... | Remap every action for keyboard and gamepad; swap gamepad A/B |
 | Controllers... | Players 1-4, stick sensitivity, rumble, setup for unrecognized controllers |
 | Restore defaults | Everything except recent ROMs, controller assignments, link addresses and the online sign-in |
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/settings.png" alt="Settings menu" width="400"><br><sub>Settings</sub></td>
+    <td align="center"><img src="../../public/screenshots/video-effects.png" alt="Video effects menu" width="400"><br><sub>Video effects</sub></td>
+  </tr>
+</table>
 
 Filters run in a GLSL 3.30 shader; if a GPU can't compile it, the picture is drawn unfiltered.
 
@@ -90,7 +104,9 @@ Other keys:
 | **Y** / **N** | Answer a challenge or invite pop-up |
 | **F9** | RAM dump (Debug builds only) |
 
-All game and hotkey actions can be remapped.
+All game and hotkey actions can be remapped in **Settings > Controls...**:
+
+<img src="../../public/screenshots/controls.png" alt="Controls screen: every action with its keyboard and gamepad bindings" width="480">
 
 Gamepad bindings are by **button position**, so the defaults mirror the Game Boy's A-right/B-left
 layout on every controller. Labels come from the controller type. Menu confirm and cancel swap on
@@ -106,10 +122,19 @@ Nintendo pads.
 - **Unrecognized controllers:** set them up in Settings → Controllers → set up. The result is written
   as an SDL mapping to `gamecontrollerdb.txt` next to `settings.json`.
 
+<img src="../../public/screenshots/controllers.png" alt="Controllers screen" width="480">
+
 ## Video (`Video/`)
 
 `GameView` holds a texture and a `FrameBlender` per displayed console. `VideoEffects` holds the shader.
 Line effects fade out below 3x scale, where they would only cause aliasing.
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/gameplay-cgb.png" alt="Unfiltered picture" width="400"><br><sub>Filter: None</sub></td>
+    <td align="center"><img src="../../public/screenshots/filter-crt.png" alt="CRT filter" width="400"><br><sub>Filter: CRT</sub></td>
+  </tr>
+</table>
 
 ## Command line
 

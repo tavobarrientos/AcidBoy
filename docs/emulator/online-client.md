@@ -16,6 +16,8 @@ under Online → Server or with `--server`). Everything here uses the server's
 - **`--server` runs:** with `--server`, the sign-in is not saved, because it belongs to that server.
 - **Banned accounts:** sign-in is refused with the reason and the end date.
 
+<img src="../../public/screenshots/online-sign-in.png" alt="Online menu before signing in: GitHub and Developer sign-in, and the server" width="400">
+
 ## The Online menu
 
 | Item | What it does |
@@ -31,17 +33,33 @@ under Online → Server or with `--server`). Everything here uses the server's
 | Leaderboards... | The top players per game, ranked by verified match wins |
 | Sign out | |
 
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/online-menu.png" alt="Online menu after signing in" width="400"><br><sub>Online menu</sub></td>
+    <td align="center"><img src="../../public/screenshots/online-channels.png" alt="Channel list with player counts" width="400"><br><sub>Channels</sub></td>
+  </tr>
+</table>
+
 ### Lobby screen
 
 - **Players:** the screen lists the players in your channel or room with their loaded game and status (Linked).
 - **Player actions:** pick a player to **Challenge to link**, **Add friend**, **Invite to my room** (friends) or remove them.
 - **Restriction while linked:** you can't challenge while you are linked; unplug first.
 
+<img src="../../public/screenshots/online-lobby.png" alt="Lobby screen for the General channel: chat, two players and their games" width="400">
+
 ### Challenges
 
 1. The challenged player gets a pop-up: "X (POKEMON RED) wants to link with you", **Y** accepts and **N** declines.
 2. It expires after 30 seconds.
 3. On accept, both emulators plug their cable into the server's relay and the link starts. Online links always use the Internet sync setting.
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/online-challenge.png" alt="Challenge pop-up in the top-right corner: Y accepts, N declines" width="400"><br><sub>An incoming challenge</sub></td>
+    <td align="center"><img src="../../public/screenshots/online-linked.png" alt="Linked game with the 'Linked: Misty' indicator" width="400"><br><sub>Linked through the relay</sub></td>
+  </tr>
+</table>
 
 ### Chat
 
@@ -51,6 +69,8 @@ Press **T** to open the chat over the running game:
 - **Notices:** joins and leaves appear as dimmed lines.
 - **While the chat is closed:** new messages show briefly in the bottom-left corner with an unread count.
 - **Limits:** messages are up to 200 characters, 5 messages per 5 seconds. Muted players are told until when.
+
+<img src="../../public/screenshots/online-chat.png" alt="Chat overlay over the running game" width="400">
 
 ### Notifications
 
@@ -73,6 +93,13 @@ Opening one shows:
 - both games, when it started and how long it lasted;
 - how it ended and who ended it;
 - every round, battle and trade, marked **Verified** (both emulators saw it) or **One side only** (it doesn't count).
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/match-history.png" alt="Match history list" width="400"><br><sub>Match history</sub></td>
+    <td align="center"><img src="../../public/screenshots/match-detail.png" alt="One match: both games, start, length and how it ended" width="400"><br><sub>A match</sub></td>
+  </tr>
+</table>
 
 See [Win detection](win-detection.md) for which games report results and [Data model](../server/data-model.md#match-outcomes)
 for how a winner is decided.
