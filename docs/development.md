@@ -2,26 +2,57 @@
 
 ## Repository layout
 
-```
-AcidBoy.slnx
-Directory.Build.props            net10.0, C# latest, nullable and implicit usings for every project
-dotnet-tools.json                dotnet-ef (dotnet tool restore)
-src/AcidBoy.Core                 Emulator: Cpu, Bus, Ppu, Timer, Joypad, Serial, Interrupts, GameBoy
-  Audio/  Hardware/  Sgb/  Link/  Cartridges/
-src/AcidBoy.Desktop              The acidboy app
-  DesktopApp.cs  EmulatorSession.cs  Settings.cs  Options.cs  Program.cs  AudioOutput.cs
-  Input/  Ui/  Video/  Link/ (NetworkLink)
-  Online/                        OnlineClient, OAuthLoopback, OnlineMenus, ChatOverlay, MatchResults
-    Games/                       Result trackers, Pokémon names, RAM dumps
-src/server
-  AcidBoy.Online.Contracts       DTOs, hub method names, GameKeys (shared with the emulator)
-  AcidBoy.Server
-    Auth/  Lobby/  Relay/  Matches/  Data/ (+ Migrations)  Admin/ (Blazor + Tailwind)
-    Program.cs  ApiEndpoints.cs  appsettings*.json
-  docker-compose.yml             Development PostgreSQL
-tests/AcidBoy.Tests              Core and desktop tests
-tests/AcidBoy.Server.Tests       Server integration tests
-docs/                            This documentation
+```text
+AcidBoy/
+├── AcidBoy.slnx                      Solution
+├── Directory.Build.props             net10.0, C# latest, nullable and implicit usings for every project
+├── dotnet-tools.json                 dotnet-ef (restore with `dotnet tool restore`)
+│
+├── src/
+│   ├── AcidBoy.Core/                 The emulator itself: no dependencies, platform independent
+│   │   ├── Cpu.cs  Bus.cs  Ppu.cs    CPU, memory bus (drives all timing), picture processor
+│   │   ├── Timer.cs  Joypad.cs  Serial.cs  Interrupts.cs
+│   │   ├── GameBoy.cs                Entry point: RunFrame() / RunDots()
+│   │   ├── Audio/                    APU and its four channels
+│   │   ├── Cartridges/               Header, ROM only, MBC1, MBC3 (+ RealTimeClock), MBC5
+│   │   ├── Hardware/                 HardwareModel: DMG, MGB, CGB, AGB, SGB, SGB2
+│   │   ├── Link/                     ISerialLink and the in-process LocalLink
+│   │   └── Sgb/                      Super Game Boy packets, commands, colorization, border
+│   │
+│   ├── AcidBoy.Desktop/              The `acidboy` app (Raylib + SDL3)
+│   │   ├── DesktopApp.cs             Main loop, pacing, menus, hotkeys, link modes
+│   │   ├── EmulatorSession.cs        One loaded ROM and its .sav file
+│   │   ├── Program.cs  Options.cs    Command line and headless runner
+│   │   ├── Settings.cs               settings.json
+│   │   ├── AudioOutput.cs            Audio stream; paces the emulation
+│   │   ├── Assets/                   App icon
+│   │   ├── Input/                    SDL3 / Raylib backends, InputManager, controller mapping
+│   │   ├── Link/                     NetworkLink: lockstep link cable over TCP or the relay
+│   │   ├── Online/                   OnlineClient, OAuthLoopback, OnlineMenus, ChatOverlay
+│   │   │   └── Games/                Win-detection trackers, Pokémon names, RAM dumps
+│   │   ├── Ui/                       Menu toolkit, file browser, controls and controller screens
+│   │   └── Video/                    Shader filters, frame blending, GameView
+│   │
+│   └── server/
+│       ├── docker-compose.yml        PostgreSQL for development
+│       ├── AcidBoy.Online.Contracts/ DTOs, hub method names, GameKeys (shared with the emulator)
+│       └── AcidBoy.Server/           ASP.NET Core
+│           ├── Program.cs            Startup and wiring
+│           ├── ApiEndpoints.cs       REST API
+│           ├── Admin/                Staff dashboard (Blazor Server + Tailwind CSS)
+│           ├── Auth/                 OAuth, JWT and refresh tokens, moderation checks
+│           ├── Data/                 EF Core model and Migrations/
+│           ├── Lobby/                SignalR hub, in-memory lobby state, friends
+│           ├── Matches/              Match outcomes and leaderboards
+│           ├── Relay/                WebSocket link relay and its tickets
+│           └── wwwroot/              Dashboard CSS (generated), logo, favicon
+│
+├── tests/
+│   ├── AcidBoy.Tests/                Core and desktop tests (xUnit)
+│   └── AcidBoy.Server.Tests/         Server integration tests (Testcontainers PostgreSQL)
+│
+├── docs/                             This documentation
+└── public/                           Logo, README banners, screenshots, social preview
 ```
 
 ## Building and testing
