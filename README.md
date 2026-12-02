@@ -1,17 +1,90 @@
-# AcidBoy
+<div align="center">
 
-A Game Boy / Game Boy Color emulator written in C# (.NET 10). Runs on Windows, macOS and Linux.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="public/banner-light.png">
+  <img alt="AcidBoy, a Game Boy emulator" src="public/banner-light.png" width="100%">
+</picture>
 
-**Full documentation is in [`docs/`](docs/README.md):**
-- [getting started](docs/getting-started.md);
-- the emulator: [core](docs/emulator/core.md), [desktop app](docs/emulator/desktop-app.md),
-  [link cable](docs/emulator/link-cable.md), [online client](docs/emulator/online-client.md) and
-  [win detection](docs/emulator/win-detection.md);
-- the [game server](docs/server/overview.md);
-- the [admin dashboard](docs/admin/dashboard.md);
-- [development](docs/development.md) and [troubleshooting](docs/troubleshooting.md).
+**A Game Boy, Game Boy Color and Super Game Boy emulator, with online play built in.**
 
-## Status
+Load your games, link up with a friend across the room or across the world, and let AcidBoy keep score.
+
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![C#](https://img.shields.io/badge/C%23-latest-239120?logo=csharp&logoColor=white)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
+
+[**Getting started**](docs/getting-started.md) ·
+[**Documentation**](docs/README.md) ·
+[**Controls**](#controls) ·
+[**Online play**](#acidboy-online) ·
+[**Troubleshooting**](docs/troubleshooting.md)
+
+</div>
+
+---
+
+## Highlights
+
+- **Accurate emulation.** It passes Blargg's CPU and timing tests, `dmg-acid2` and `cgb-acid2`.
+- **Three consoles in one.** Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2-4 player multi-tap.
+- **Link cable.** Play two games side by side in one window, or over your network.
+- **AcidBoy Online.** Sign in with GitHub, Discord or Google, then chat, add friends and challenge players without forwarding ports.
+- **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
+- **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
+- **Retro video effects.** Scanlines, LCD grid, CRT curvature, frame blending and GBC color correction.
+- **Battery saves that work elsewhere.** `.sav` files, including the MBC3 real-time clock, are compatible with VBA-M and BGB.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="public/screenshots/gameplay-cgb.png" alt="Game Boy Color test ROM running" width="400"><br><sub>Game Boy Color</sub></td>
+    <td align="center"><img src="public/screenshots/filter-crt.png" alt="The same game with the CRT filter" width="400"><br><sub>CRT filter</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="public/screenshots/menu.png" alt="Main menu" width="400"><br><sub>Main menu</sub></td>
+    <td align="center"><img src="public/screenshots/settings.png" alt="Settings menu" width="400"><br><sub>Settings</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="public/screenshots/video-effects.png" alt="Video effects menu" width="400"><br><sub>Video effects</sub></td>
+    <td align="center"><img src="public/screenshots/controllers.png" alt="Controllers menu" width="400"><br><sub>Controllers</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="public/screenshots/link-cable-local.png" alt="Two games linked side by side in one window" width="806"><br><sub>Link cable: two games in one window (Game Boy and Game Boy Color)</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots show Matt Currie's MIT-licensed <a href="https://github.com/mattcurrie/dmg-acid2">dmg-acid2</a> and <a href="https://github.com/mattcurrie/cgb-acid2">cgb-acid2</a> test ROMs.</sub>
+
+## Quick start
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```sh
+dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb
+```
+
+Or start it with no arguments and pick a ROM from the menu. You can also drag a ROM onto the window.
+
+> [!TIP]
+> Press **Esc** (or **Guide**, or **Select + Start** on a controller) at any time to open the menu.
+
+<details>
+<summary><b>Building a standalone app</b></summary>
+
+The frontend uses [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) for the window, graphics and audio and
+[SDL3](https://github.com/ppy/SDL3-CS) for controllers. Both packages ship native libraries for every target:
+
+```sh
+dotnet publish src/AcidBoy.Desktop -c Release -r win-x64     --self-contained
+dotnet publish src/AcidBoy.Desktop -c Release -r linux-x64   --self-contained
+dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained   # or osx-x64
+```
+
+</details>
+
+## What works
 
 | Component | Notes |
 |---|---|
@@ -25,19 +98,339 @@ A Game Boy / Game Boy Color emulator written in C# (.NET 10). Runs on Windows, m
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
-Verified with: Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `halt_bug`; `dmg-acid2` and `cgb-acid2`;
-Mooneye `emulator-only/mbc5/*` (all ROM sizes) and `emulator-only/mbc1/*` (except the MBC1M multicart test).
+**Verified with:**
+- Blargg `cpu_instrs`, `instr_timing`, `mem_timing` and `halt_bug`;
+- `dmg-acid2` and `cgb-acid2`;
+- Mooneye `emulator-only/mbc5/*` (all ROM sizes) and `emulator-only/mbc1/*` (except the MBC1M multicart test).
 
 ### Save files
 
-Battery-backed RAM is saved next to the ROM as `<rom>.sav`. For MBC3 cartridges with a clock, the
-RTC state is appended in the common 48-byte VBA-M/BGB footer format, so saves are interchangeable
-with those emulators. The clock runs with emulated time (it pauses and fast-forwards with the game)
-and, when a save is loaded, catches up on the real time that passed since it was written.
+Battery-backed RAM is saved next to the ROM as `<rom>.sav`.
 
-Rumble cartridges (MBC5 types 0x1C-0x1E) vibrate player 1's controllers (can be turned off in Settings > Controllers).
+- **MBC3 cartridges with a clock** append the RTC state in the common 48-byte VBA-M/BGB footer format, so saves work in those emulators too.
+- **The clock runs on emulated time.** It pauses and fast-forwards with the game. When a save is loaded, it catches up on the real time that passed since the save was written.
+- **Rumble cartridges** (MBC5 types 0x1C-0x1E) vibrate player 1's controllers. Turn this off in Settings > Controllers.
 
-## Hardware models
+## Controls
+
+Default keys (all remappable in **Settings > Controls**):
+
+| Game Boy | Keyboard | Gamepad |
+|---|---|---|
+| D-pad | Arrow keys | D-pad / left stick |
+| A | X | Right face button (Xbox B, Circle, Switch A) |
+| B | Z | Bottom or left face button (Xbox A/X, Cross/Square, Switch B/Y) |
+| Start | Enter | Start / Menu / Options / + |
+| Select | Backspace or Right Shift | Back / View / Share / - |
+| Fast forward (hold) | Tab | Right shoulder or trigger |
+
+| Hotkey | Action |
+|---|---|
+| **Esc** / **F1** | Menu |
+| **Ctrl+O** | Open ROM |
+| **Ctrl+Q** | Quit |
+| **P** | Pause |
+| **R** | Reset |
+| **B** | Toggle the SGB border |
+| **F11** | Fullscreen |
+| **T** | Online chat |
+| **F2** | Switch sides (two games in one window) |
+
+Gamepad bindings follow button **position**, so A is on the right and B on the left, as on a Game Boy. On Nintendo pads that also matches the printed letters.
+To put A on the bottom button instead, use **Settings > Controls > Swap gamepad A and B**.
+
+<details>
+<summary><b>Controller support in detail</b></summary>
+
+AcidBoy reads controllers through SDL3. SDL3 has its own drivers for:
+- Xbox controllers;
+- PlayStation 4 and 5 (USB and Bluetooth);
+- the Switch Pro Controller and Joy-Cons (two Joy-Cons act as one controller; a single one works held sideways).
+
+Its built-in database recognizes thousands more, such as 8BitDo and GameSir. Controllers can be plugged in and out at any time.
+
+**Settings > Controllers...** shows them and lets you:
+
+- **Assign each controller to player 1-4.** The keyboard is always player 1; players 2-4 are only used
+  by Super Game Boy multi-player games. A new controller takes the first free player, and each controller is
+  remembered, so it gets the same player next time. Switch and PS5 controllers show their player number on their
+  LEDs. Press Enter to vibrate a controller and see which one it is.
+- **Set the stick/trigger sensitivity** and turn rumble on or off.
+- **Set up an unrecognized controller.** Press each button when asked (Space skips a missing button).
+  "Remap a controller..." does the same for a recognized controller with wrong buttons. The result is
+  saved as an SDL mapping in `gamecontrollerdb.txt` next to `settings.json`. You can also paste lines
+  from the community [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) there.
+
+If SDL3 cannot be loaded, AcidBoy falls back to Raylib's basic gamepad support: no rumble, no LEDs and
+no setup screen. If Steam is running, Steam Input may take over a controller. Disable it for AcidBoy if
+buttons behave oddly.
+
+</details>
+
+## Menu and settings
+
+Press **Esc** or **F1** to pause and open the menu. On a gamepad, press Guide, or Select and Start together.
+
+| Menu item | What it does |
+|---|---|
+| **Open ROM...** | Built-in file browser for folders and `.gb`/`.gbc`/`.sgb` files. It lists drives on Windows. **Backspace** goes to the parent folder; type a letter to jump. |
+| **Recent ROMs** | Your last 10 games |
+| **Link cable...** / **Online...** | Play with someone else (see below) |
+| **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light), SGB border, window scale, fullscreen, volume and fast-forward speed |
+| **Reset game** / **Quit** | Restart the game, or close AcidBoy |
+
+The menu works with the keyboard, the mouse and any controller:
+- **Mouse:** click, scroll with the wheel, and right-click to step a value back.
+- **Controller:** move with the D-pad or stick. The bottom button selects and the right one goes back. Nintendo controllers swap them, to match their A/B.
+
+### Video effects
+
+All of them are optional and off by default (**Settings > Video effects...**):
+
+| Effect | What it does |
+|---|---|
+| Filter: Scanlines | Dark gaps between pixel rows, like a CRT TV |
+| Filter: LCD grid | Thin gaps around every pixel, like the Game Boy's LCD |
+| Filter: CRT | Curved screen, scanlines, RGB aperture mask and vignette |
+| Filter: Smooth | Bilinear smoothing instead of sharp pixels |
+| Effect strength | Intensity of scanlines / grid / CRT (10-100%) |
+| Frame blending | Mixes consecutive frames like the slow original LCD; fixes games that flicker sprites for transparency |
+| GBC color correction | Softer, warmer colors like the real Game Boy Color screen (color games only) |
+
+- Filters run in a GLSL 3.30 shader. If your GPU can't compile it, the picture is simply drawn without the filter.
+- Line effects fade out below 3x scale, where they would only cause aliasing.
+
+**Where settings live:** `settings.json` in `%APPDATA%\AcidBoy` (Windows),
+`~/Library/Application Support/AcidBoy` (macOS) or `~/.config/AcidBoy` (Linux). Command-line
+options override them for that run only, until you change the same setting in the menu.
+
+## Link cable
+
+Choose **Link cable...** in the main menu to connect two games for trading, battles and versus modes.
+
+**Two games in this window**
+- Pick a second ROM, and both games run side by side.
+- Player 1 (the keyboard and player-1 controllers) plays the outlined game. **F2** switches sides, and a player-2 controller plays the other game.
+- You hear the game you control.
+- You can link a game with itself, for example to trade between two saves. The second save is kept in `<rom>.2.sav`.
+
+**Over the network**
+1. One player chooses **Host network game**. It uses TCP port 5738 by default, and the menu shows this PC's addresses.
+2. The other player chooses **Join network game...** and types the host's address: `192.168.1.5`, `name:port` or `[ipv6]:port`.
+3. Allow AcidBoy through the firewall when asked. Over the internet, the host must forward the port.
+
+<details>
+<summary><b>How network sync works</b></summary>
+
+Network play runs in **lockstep**. Each side reports how far it has emulated and never runs more than
+half a frame ahead of the other (**Network sync: LAN**), so games see the same timing as with a real
+cable. Latency therefore slows both games down. **Network sync: Internet** allows four frames of drift,
+which keeps high-latency links playable.
+
+Link transfers are timestamped, and a listening game never runs ahead of its partner, so link protocols
+stay correct at any drift. See [Link cable](docs/emulator/link-cable.md) for details.
+
+When one side stops, the other side says why:
+- "X is in the menu";
+- "X paused the game";
+- "X is not responding" (the link closes after 20 s of silence).
+
+A permanent indicator in the bottom-right corner shows the link state. Fast forward is off while linked.
+
+</details>
+
+## AcidBoy Online
+
+Choose **Online...** in the main menu to find other players without swapping IP addresses or forwarding
+ports. You need an AcidBoy server (see [Running the server](docs/server/overview.md)). The default is
+`http://localhost:5280`. Change it under **Online > Server**, or use `--server` for one run.
+
+| | |
+|---|---|
+| **Sign in** | With GitHub, Discord or Google. AcidBoy opens your browser, and you come back signed in. The sign-in is remembered (encrypted with DPAPI on Windows) until you choose **Sign out**. |
+| **Channels** | Public lobbies such as "General" or "Pokémon Gen 1". They show who is there and which game each player has loaded. |
+| **Chat** | Press **T** to chat over the game, which keeps running with its buttons released. See the details below. |
+| **Private rooms** | Only for players with the room's 6-character invite code, plus a password if the room has one. Friends can be invited directly. |
+| **Challenges** | Challenge anyone in your channel or room, or any online friend. When they accept, your link cables connect through the server's relay, with **Internet** sync. Challenges and invites pop up in the top-right corner, even mid-game. Press **Y** to accept or **N** to decline. |
+| **Friends** | Search players by name, send and accept requests, and see who is online or linked. |
+| **Match history** | Who you linked with, the games, the duration and how the session ended, with a W/L/D badge and the score. Open a match to see every round, battle and trade. |
+| **Records and leaderboards** | **My records** shows your wins, losses and draws in each game. **Leaderboards** ranks players per game by verified match wins. |
+
+**Chat details:**
+- **Enter** sends, and the line stays open.
+- **Enter** on an empty line, or **Esc**, returns to the game.
+- **PgUp/PgDn** or the mouse wheel scroll the history.
+- When the chat is closed, new messages show briefly in the bottom-left corner with an unread count.
+- Joins and leaves appear as notices. Accents and Greek/Cyrillic letters display using a system font.
+
+### Win detection
+
+While two players are linked, AcidBoy watches the game's memory and reports each round, set and trade.
+
+- **Both emulators report what they saw.** A result only counts (it is *verified*) when both reports match.
+- **A set result decides the match at once.** Otherwise, the player with more verified round wins at the end of the match wins.
+
+| Game | What is detected |
+|---|---|
+| Tetris | Each 2-player round (win, loss or draw) and the set (first to 5 wins) |
+| Dr. Mario | Each 2-player round (win, loss or draw) and the match (first to 3 wins) |
+| Pokémon Red, Blue, Yellow (English) | Link battle winners with both lead Pokémon, and trades (by name) |
+| Pokémon Gold, Silver, Crystal (English) | Link battle winners with both lead Pokémon, and trades (by name) |
+
+The trackers use addresses from public disassemblies: kaspermeerts/tetris (**Tetris**),
+gbbolt/drmario-gbbolt (**Dr. Mario**) and pret (**Pokémon**).
+
+<details>
+<summary><b>Help add more games</b></summary>
+
+More PvP games can be added one at a time:
+- puzzle games: Tetris DX, Yoshi, Yoshi's Cookie, Kirby's Star Stacker, Tetris Attack, Pokémon Puzzle Challenge, Puyo Puyo;
+- sports games: Tennis, Golf, Baseball, Mario Tennis, Mario Golf, F-1 Race;
+- others: Wario Blast, Super Mario Bros. Deluxe, the Pokémon Trading Card Game, Dragon Warrior Monsters.
+
+The admin dashboard lists the most-played linked games that have no tracker yet. To find where a new
+game keeps its state:
+1. Run a Debug build and press **F9** at two moments, for example mid-round and on the "you win" screen. Each press writes a RAM dump to `<settings folder>/ram-dumps`.
+2. Run `acidboy --ram-diff a.ram b.ram` to list the bytes that changed.
+
+See [Win detection](docs/emulator/win-detection.md) for the full guide.
+
+</details>
+
+## Running the server
+
+The server (`src/server/AcidBoy.Server`) is ASP.NET Core with PostgreSQL:
+
+```sh
+docker compose -f src/server/docker-compose.yml up -d     # PostgreSQL for development
+dotnet run --project src/server/AcidBoy.Server             # http://localhost:5280, applies migrations
+dotnet run --project src/AcidBoy.Desktop -c Release -- --server http://localhost:5280
+```
+
+> [!NOTE]
+> In Development, the server enables **Sign in with Developer** (a name, no password), so you can test without OAuth apps.
+
+<details>
+<summary><b>Real sign-in and configuration</b></summary>
+
+Register an OAuth app with each provider, using the callback
+`https://<your server>/auth/callback/github` (or `discord`, `google`). Then put the credentials in
+user secrets or environment variables, never in `appsettings.json`:
+
+```sh
+cd src/server/AcidBoy.Server
+dotnet user-secrets set "Auth:Providers:github:ClientId" "..."
+dotnet user-secrets set "Auth:Providers:github:ClientSecret" "..."
+dotnet user-secrets set "Auth:SigningKey" "<base64 of 32 random bytes>"   # required outside Development
+```
+
+| Setting | Meaning |
+|---|---|
+| `ConnectionStrings:AcidBoy` | PostgreSQL connection string |
+| `Auth:SigningKey` | Base64 key (32+ bytes) that signs access tokens and relay tickets |
+| `Auth:EnableDevLogin` | Allow the name-only developer sign-in (Development only) |
+| `Auth:Providers:<github/discord/google>` | OAuth `ClientId` / `ClientSecret`; providers without both are hidden |
+| `Relay:WaitForPartner` / `Relay:IdleTimeout` | How long the relay waits for the second player / for any traffic |
+| `Database:MigrateOnStartup` | Apply EF Core migrations at startup (default on) |
+
+Put the server behind HTTPS. A reverse proxy is fine; `X-Forwarded-*` headers are honored.
+
+Lobby state (who is in which channel, chat, rooms and challenges) lives in memory, so run a single
+instance. Accounts, friendships, matches and results are stored in PostgreSQL.
+
+More in the [server documentation](docs/server/overview.md).
+
+</details>
+
+### Admin dashboard
+
+`https://<your server>/admin` is a web dashboard for staff only. Its pages:
+
+- **Overview:** players online, live links, and charts for matches, sign-ups, how matches ended and the top games. It also shows win-detection coverage and the popular games that still have no tracker.
+- **Live:** channels and rooms with their players, and the links being relayed.
+- **Players:** search players and open their profiles, with each player's W/L record per game.
+- **Matches:** filter by player, game, outcome and date. Each match page shows:
+  - both players with their ROM fingerprints;
+  - a timeline, including who ended the link;
+  - the winner and score;
+  - every result, with both players' reports side by side when they disagree.
+- **Leaderboards:** the top players in each game.
+- **Chat:** recent messages in every channel and room.
+- **Channels** and **Roles** (Admins only).
+- **Audit log:** every staff action.
+
+<details>
+<summary><b>Roles, moderation and security</b></summary>
+
+| | Moderator | Admin |
+|---|---|---|
+| Live view, stats, players, chat | ✓ | ✓ |
+| Kick from a lobby, mute or ban players (timed or permanent) | ✓ | ✓ |
+| Moderate other staff | | ✓ (Admins must be demoted first) |
+| Create, edit, reorder and delete channels | | ✓ |
+| Grant and remove roles | | ✓ |
+| Audit log | own actions | everyone's |
+
+**How a punished player is affected:**
+- **Banned:** signed out everywhere at once, any relayed link ends, and signing in is refused with the reason until the ban expires.
+- **Muted:** can't chat.
+- **Kicked:** leaves their channel or room.
+
+In each case the player sees the reason in the emulator.
+
+**Security:**
+- **Staff sign in with GitHub only.** The developer name-only sign-in never opens the dashboard.
+- **The dashboard has its own cookie**, limited to `/admin`, `HttpOnly`, `SameSite=Strict` and valid for 8 hours. Game tokens are never accepted there.
+- **Roles are checked against the database on every request and every action**, so removing someone's role takes effect at once.
+- **Changes are protected and logged:** they require the dashboard's anti-forgery token, are rate-limited per staff member, and are written to the audit log.
+
+</details>
+
+<details>
+<summary><b>Setting up the dashboard</b></summary>
+
+1. Create a GitHub OAuth app (GitHub > Settings > Developer settings > OAuth Apps). Use
+   `http://localhost:5280/auth/callback/github` as the callback for local testing, or
+   `https://<your server>/auth/callback/github` in production.
+2. Configure the server, including the first Admin. That's your numeric GitHub user id; see
+   `gh api user --jq .id` or `https://api.github.com/users/<name>`:
+
+   ```sh
+   cd src/server/AcidBoy.Server
+   dotnet user-secrets set "Auth:Providers:github:ClientId" "<client id>"
+   dotnet user-secrets set "Auth:Providers:github:ClientSecret" "<client secret>"
+   dotnet user-secrets set "Admin:Bootstrap:0" "github:<your numeric GitHub id>"
+   ```
+
+3. Open `/admin` and sign in with GitHub. Bootstrap identities are always Admins. Add more staff
+   from **Roles**; they must have signed in with GitHub once, either in AcidBoy or on the dashboard.
+
+**Styling:** the dashboard uses Tailwind CSS v4.
+- The build downloads the standalone Tailwind CLI (pinned version and SHA-256) into `obj/tailwind/` and compiles `Admin/Styles/admin.css`. No Node or CDN is needed.
+- Offline, build with `-p:AcidBoySkipTailwind=true` to keep the last generated CSS.
+
+See the [admin dashboard documentation](docs/admin/dashboard.md).
+
+</details>
+
+## Command line
+
+```
+acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--scale n]
+        [--filter none|scanlines|lcd|crt|smooth] [--mute]
+        [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
+acidboy --ram-diff a.ram b.ram
+acidboy rom --headless [--seconds n] [--screenshot out.png]
+```
+
+Headless mode runs without a window and prints serial output, which is how most test ROMs report
+results. It stops early when a Blargg test prints `Passed`/`Failed` or a Mooneye test hits its
+success signature.
+
+## For developers
+
+<details>
+<summary><b>Hardware models</b></summary>
 
 Everything that differs between consoles lives in one shared abstraction,
 `AcidBoy.Core.Hardware.HardwareModel`. Components never ask "is this a Game Boy Color?"; they ask
@@ -67,7 +460,14 @@ var gb = new GameBoy(cartridge);                                              //
 var gba = new GameBoy(cartridge, new GameBoyOptions { Model = HardwareModel.Agb });
 ```
 
-### Super Game Boy
+To add a model, derive from `HardwareModel` (or extend `DmgModel` / `CgbModel` and override only
+what differs). `Validate()` rejects inconsistent combinations, such as `TileAttributes` with a
+single VRAM bank.
+
+</details>
+
+<details>
+<summary><b>Super Game Boy</b></summary>
 
 The SGB subsystem (`AcidBoy.Core.Sgb`) attaches to the joypad register and the PPU:
 
@@ -80,300 +480,16 @@ The SGB subsystem (`AcidBoy.Core.Sgb`) attaches to the joypad register and the P
   `GameBoy.FrameWidth`/`FrameHeight` report the current output size.
 
 Commands are only honored when the cartridge header enables SGB functions (0x146 = 0x03 and
-0x14B = 0x33), like the real SGB BIOS. Other games still get the default SGB palette. SNES-side
-features (SGB sound effects, SNES code upload, OBJ_TRN) are ignored, and the built-in SGB border
-artwork is not included: games that never upload a border show a plain backdrop.
+0x14B = 0x33), like the real SGB BIOS. Other games still get the default SGB palette.
 
-To add a model, derive from `HardwareModel` (or extend `DmgModel` / `CgbModel` and override only
-what differs). `Validate()` rejects inconsistent combinations, such as `TileAttributes` with a
-single VRAM bank.
+Some features are not emulated:
+- SNES-side features (SGB sound effects, SNES code upload, OBJ_TRN) are ignored.
+- The built-in SGB border artwork is not included, so games that never upload a border show a plain backdrop.
 
-## Build and run
+</details>
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download).
-
-```sh
-dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb
-```
-
-You can also start it with no arguments: the menu opens so you can browse for a ROM, or drag a
-ROM onto the window.
-
-## Menu and settings
-
-Press **Esc** or **F1** (gamepad: Guide, or Select+Start together) to pause and open the menu:
-
-- **Open ROM...** (also **Ctrl+O**): built-in file browser. Folders and `.gb`/`.gbc`/`.sgb` files,
-  drive list on Windows, **Backspace** for the parent folder, type a letter to jump.
-- **Recent ROMs**: the last 10 games.
-- **Reset game**, **Settings**, **Quit** (also **Ctrl+Q**).
-
-**Settings:** hardware model, DMG palette (Green, Gray, Pocket, Light), SGB border, window scale,
-fullscreen, volume and fast-forward speed. **Video effects...** (all optional, off by default):
-
-| Effect | What it does |
-|---|---|
-| Filter: Scanlines | Dark gaps between pixel rows, like a CRT TV |
-| Filter: LCD grid | Thin gaps around every pixel, like the Game Boy's LCD |
-| Filter: CRT | Curved screen, scanlines, RGB aperture mask and vignette |
-| Filter: Smooth | Bilinear smoothing instead of sharp pixels |
-| Effect strength | Intensity of scanlines / grid / CRT (10-100%) |
-| Frame blending | Mixes consecutive frames like the slow original LCD; fixes games that flicker sprites for transparency |
-| GBC color correction | Softer, warmer colors like the real Game Boy Color screen (color games only) |
-
-Filters run in a GLSL 3.30 shader; if a GPU can't compile it, the picture is simply drawn unfiltered.
-Line effects fade out below 3x scale, where they would only cause aliasing. **Controls...** remaps every action
-(Enter, then press a key or a controller button; Delete clears). The menu works with keyboard, mouse (click, wheel,
-right-click to step a value back) and any controller (D-pad/stick; the bottom button selects and the right one goes
-back, or the other way round on Nintendo controllers, matching their A/B).
-
-Settings are saved to `settings.json` in `%APPDATA%\AcidBoy` (Windows),
-`~/Library/Application Support/AcidBoy` (macOS) or `~/.config/AcidBoy` (Linux). Command-line
-options override them for that run only, until you change the same setting in the menu.
-
-### Standalone builds
-
-The frontend uses [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) for the window, graphics and audio and
-[SDL3](https://github.com/ppy/SDL3-CS) for controllers; both packages ship native libraries for every target:
-
-```sh
-dotnet publish src/AcidBoy.Desktop -c Release -r win-x64     --self-contained
-dotnet publish src/AcidBoy.Desktop -c Release -r linux-x64   --self-contained
-dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained   # or osx-x64
-```
-
-## Controls
-
-Default keys (all remappable in Settings > Controls):
-
-| Game Boy | Keyboard | Gamepad |
-|---|---|---|
-| D-pad | Arrow keys | D-pad / left stick |
-| A | X | Right face button (Xbox B, Circle, Switch A) |
-| B | Z | Bottom or left face button (Xbox A/X, Cross/Square, Switch B/Y) |
-| Start | Enter | Start / Menu / Options / + |
-| Select | Backspace or Right Shift | Back / View / Share / - |
-| Fast forward (hold) | Tab | Right shoulder or trigger |
-
-Gamepad bindings are by button **position**, so the defaults mirror the Game Boy's A-right/B-left
-layout on every controller (and match the printed letters on Nintendo pads). Settings > Controls >
-**Swap gamepad A and B** puts A on the bottom button instead. Hold **Tab** to fast forward. Other keys:
-**P** pause, **R** reset, **B** toggle the SGB border, **F11** fullscreen, **T** online chat, **Esc** menu.
-
-### Controllers
-
-Controllers are read through SDL3, which has its own drivers for Xbox, PlayStation 4/5 (USB and
-Bluetooth), the Switch Pro Controller and Joy-Cons (two Joy-Cons act as one controller; a single one
-works held sideways), and recognizes thousands more (8BitDo, GameSir, ...) from its built-in database.
-Controllers can be plugged in and out at any time. Settings > **Controllers...** shows them and:
-
-- assigns each controller to player 1-4 (the keyboard is always player 1; players 2-4 are only used
-  by Super Game Boy multi-player games). New controllers take the first free player, and each
-  controller is remembered, so it gets the same player next time. Switch and PS5 controllers show
-  their player number on their LEDs; Enter vibrates a controller to identify it;
-- sets the stick/trigger sensitivity and turns rumble on or off;
-- **sets up unrecognized controllers**: press each button when asked (Space skips a missing button).
-  "Remap a controller..." does the same for a recognized controller with wrong buttons. The result is
-  saved as an SDL mapping in `gamecontrollerdb.txt` next to `settings.json`; you can also paste lines
-  from the community [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) there.
-
-If SDL3 cannot be loaded, AcidBoy falls back to Raylib's basic gamepad support (no rumble, no LEDs,
-no setup screen). With Steam running, Steam Input may take over a controller; disable it for AcidBoy if
-buttons behave oddly.
-
-## Link cable
-
-Main menu > **Link cable...** connects two games for trading, battles and versus modes:
-
-- **Two games in this window**: pick a second ROM and both run side by side. Player 1 (keyboard and
-  player-1 controllers) plays the outlined game; **F2** switches sides, and a player-2 controller plays
-  the other one. You hear the game you control. Linking a game with itself (e.g. to trade between two
-  saves) keeps the second save in `<rom>.2.sav`.
-- **Over the network**: one player chooses **Host network game** (TCP port 5738 by default; the menu
-  shows this PC's addresses), the other **Join network game...** and types the host's address
-  (`192.168.1.5`, `name:port`, `[ipv6]:port`). Allow AcidBoy through the firewall when asked; over the
-  internet the host must forward the port.
-
-Network play runs in **lockstep**: each side reports how far it has emulated and never runs more than
-half a frame ahead of the other (**Network sync: LAN**), so games see the same timing as with a real
-cable. Latency therefore slows both games down; **Network sync: Internet** allows four frames of drift,
-which keeps high-latency links playable. Link transfers are timestamped and a listening game never
-runs ahead of its partner, so link protocols stay correct at any drift (see
-[Link cable](docs/emulator/link-cable.md)). When a side stops, the other says why:
-- "X is in the menu";
-- "X paused the game";
-- "X is not responding" (after 20 s of silence the link closes).
-
-A permanent indicator in the bottom-right corner shows the link state. Fast forward is off while linked.
-
-## AcidBoy Online
-
-Main menu > **Online...** lets players find each other without swapping IP addresses or forwarding
-ports. It needs an AcidBoy server (see [Running the server](#running-the-server)); the default is
-`http://localhost:5280`, changeable under **Online > Server** or with `--server` for one run.
-
-- **Sign in** with GitHub, Discord or Google: AcidBoy opens your browser, and you come back signed in.
-  The sign-in is remembered (encrypted with DPAPI on Windows) until you choose **Sign out**.
-- **Channels** are public lobbies ("General", "Pokémon Gen 1", ...). They show who is there and
-  which game each player has loaded.
-- **Chat**: press **T** (rebindable) to open the chat over the game. The game keeps running while you
-  type, with its buttons released. **Enter** sends and the line stays open; Enter on an empty line or
-  **Esc** returns to the game. **PgUp/PgDn** or the mouse wheel scroll the history. Joins and leaves
-  appear as notices. When the chat is closed, new messages show briefly in the bottom-left corner
-  with an unread count. Accents and Greek/Cyrillic letters display using a system font.
-- **Private rooms** are only for players with the room's 6-character invite code, plus a password if
-  the room has one. Friends can be invited directly.
-- **Challenge** another player in your channel or room (or any online friend). When they accept, both
-  link cables connect through the server's relay, using the same lockstep as network play with
-  **Internet** sync. Challenges and room invites pop up in the top-right corner, even mid-game.
-  Press **Y** to accept or **N** to decline, or answer from **Online** in the menu.
-- **Friends**: search players by name, send and accept requests, see who is online or linked.
-- **Match history** lists who you linked with, the games, the duration and how the session ended,
-  with a W/L/D badge and the score when a winner was detected. Open a match to see every round,
-  battle and trade, and who ended the link.
-- **My records** shows your wins, losses and draws in each game. **Leaderboards** ranks players per
-  game by verified match wins.
-
-#### Win detection
-
-While two players are linked, AcidBoy watches the game's memory and reports each round, set and
-trade. Both emulators report what they saw, and a result only counts (*verified*) when both reports
-match. A set result decides the match at once. Otherwise the player with more verified round wins
-when the match ends is the winner.
-
-| Game | What is detected |
-|---|---|
-| Tetris | Each 2-player round (win, loss or draw) and the set (first to 5 wins) |
-| Dr. Mario | Each 2-player round (win, loss or draw) and the match (first to 3 wins) |
-| Pokémon Red, Blue, Yellow (English) | Link battle winners with both lead Pokémon, and trades (by name) |
-| Pokémon Gold, Silver, Crystal (English) | Link battle winners with both lead Pokémon, and trades (by name) |
-
-The trackers use addresses from public disassemblies:
-- **Tetris:** kaspermeerts/tetris.
-- **Dr. Mario:** gbbolt/drmario-gbbolt.
-- **Pokémon:** pret.
-
-More PvP games can be added one at a time:
-- puzzle games: Tetris DX, Yoshi, Yoshi's Cookie, Kirby's Star Stacker, Tetris Attack, Pokémon Puzzle Challenge, Puyo Puyo;
-- sports games: Tennis, Golf, Baseball, Mario Tennis, Mario Golf, F-1 Race;
-- others: Wario Blast, Super Mario Bros. Deluxe, the Pokémon Trading Card Game, Dragon Warrior Monsters.
-
-The admin dashboard lists the most-played linked games that have no tracker yet. To find where a new
-game keeps its state:
-1. Run a Debug build and press **F9** at two moments, for example mid-round and on the "you win" screen. Each press writes a RAM dump to `<settings folder>/ram-dumps`.
-2. Run `acidboy --ram-diff a.ram b.ram` to list the bytes that changed.
-
-### Running the server
-
-The server (`src/server/AcidBoy.Server`) is ASP.NET Core with PostgreSQL:
-
-```sh
-docker compose -f src/server/docker-compose.yml up -d     # PostgreSQL for development
-dotnet run --project src/server/AcidBoy.Server             # http://localhost:5280, applies migrations
-dotnet run --project src/AcidBoy.Desktop -c Release -- --server http://localhost:5280
-```
-
-In Development the server enables **Sign in with Developer** (a name, no password) so you can test
-without OAuth apps. For real sign-in, register an OAuth app with each provider using the callback
-`https://<your server>/auth/callback/github` (or `discord`, `google`). Then put the credentials in
-user secrets or environment variables, never in `appsettings.json`:
-
-```sh
-cd src/server/AcidBoy.Server
-dotnet user-secrets set "Auth:Providers:github:ClientId" "..."
-dotnet user-secrets set "Auth:Providers:github:ClientSecret" "..."
-dotnet user-secrets set "Auth:SigningKey" "<base64 of 32 random bytes>"   # required outside Development
-```
-
-| Setting | Meaning |
-|---|---|
-| `ConnectionStrings:AcidBoy` | PostgreSQL connection string |
-| `Auth:SigningKey` | Base64 key (32+ bytes) that signs access tokens and relay tickets |
-| `Auth:EnableDevLogin` | Allow the name-only developer sign-in (Development only) |
-| `Auth:Providers:<github/discord/google>` | OAuth `ClientId` / `ClientSecret`; providers without both are hidden |
-| `Relay:WaitForPartner` / `Relay:IdleTimeout` | How long the relay waits for the second player / for any traffic |
-| `Database:MigrateOnStartup` | Apply EF Core migrations at startup (default on) |
-
-Put the server behind HTTPS (a reverse proxy is fine; `X-Forwarded-*` headers are honored). Lobby
-state (who is in which channel, chat, rooms and challenges) lives in memory, so run a single
-instance. Accounts, friendships, matches and results are stored in PostgreSQL.
-
-### Admin dashboard
-
-`https://<your server>/admin` is a web dashboard for staff only. Its pages:
-
-- **Overview:** players online, live links, and charts for matches, sign-ups, how matches ended and the top games. It also shows win-detection coverage and the popular games that still have no tracker.
-- **Live:** channels and rooms with their players, and the links being relayed.
-- **Players:** search players and open their profiles, with each player's W/L record per game.
-- **Matches:** filter by player, game, outcome and date. Each match page shows:
-  - both players with their ROM fingerprints;
-  - a timeline, including who ended the link;
-  - the winner and score;
-  - every result, with both players' reports side by side when they disagree.
-- **Leaderboards:** the top players in each game.
-- **Chat:** recent messages in every channel and room.
-- **Channels** and **Roles** (Admins only).
-- **Audit log:** every staff action.
-
-| | Moderator | Admin |
-|---|---|---|
-| Live view, stats, players, chat | ✓ | ✓ |
-| Kick from a lobby, mute or ban players (timed or permanent) | ✓ | ✓ |
-| Moderate other staff | | ✓ (Admins must be demoted first) |
-| Create, edit, reorder and delete channels | | ✓ |
-| Grant and remove roles | | ✓ |
-| Audit log | own actions | everyone's |
-
-**How a punished player is affected:**
-- **Banned:** signed out everywhere at once, any relayed link ends, and signing in is refused with the reason until the ban expires.
-- **Muted:** can't chat.
-- **Kicked:** leaves their channel or room.
-
-In each case the player sees the reason in the emulator.
-
-**Security:**
-- **Staff sign in with GitHub only.** The developer name-only sign-in never opens the dashboard.
-- **The dashboard has its own cookie**, limited to `/admin`, `HttpOnly`, `SameSite=Strict` and valid for 8 hours. Game tokens are never accepted there.
-- **Roles are checked against the database on every request and every action**, so removing someone's role takes effect at once.
-- **Changes are protected and logged:** they require the dashboard's anti-forgery token, are rate-limited per staff member, and are written to the audit log.
-
-**Setup:**
-
-1. Create a GitHub OAuth app (GitHub > Settings > Developer settings > OAuth Apps). Use
-   `http://localhost:5280/auth/callback/github` as the callback for local testing, or
-   `https://<your server>/auth/callback/github` in production.
-2. Configure the server, including the first Admin. That's your numeric GitHub user id; see
-   `gh api user --jq .id` or `https://api.github.com/users/<name>`:
-
-   ```sh
-   cd src/server/AcidBoy.Server
-   dotnet user-secrets set "Auth:Providers:github:ClientId" "<client id>"
-   dotnet user-secrets set "Auth:Providers:github:ClientSecret" "<client secret>"
-   dotnet user-secrets set "Admin:Bootstrap:0" "github:<your numeric GitHub id>"
-   ```
-
-3. Open `/admin` and sign in with GitHub. Bootstrap identities are always Admins. Add more staff
-   from **Roles**; they must have signed in with GitHub once, either in AcidBoy or on the dashboard.
-
-**Styling:** the dashboard uses Tailwind CSS v4.
-- The build downloads the standalone Tailwind CLI (pinned version and SHA-256) into `obj/tailwind/` and compiles `Admin/Styles/admin.css`. No Node or CDN is needed.
-- Offline, build with `-p:AcidBoySkipTailwind=true` to keep the last generated CSS.
-
-## Command line
-
-```
-acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--scale n]
-        [--filter none|scanlines|lcd|crt|smooth] [--mute]
-        [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
-acidboy --ram-diff a.ram b.ram
-acidboy rom --headless [--seconds n] [--screenshot out.png]
-```
-
-Headless mode runs without a window and prints serial output, which is how most test ROMs report
-results. It stops early when a Blargg test prints `Passed`/`Failed` or a Mooneye test hits its
-success signature.
-
-## Layout
+<details>
+<summary><b>Project layout</b></summary>
 
 ```
 src/AcidBoy.Core       Platform-independent emulator (no dependencies)
@@ -385,6 +501,7 @@ src/AcidBoy.Core       Platform-independent emulator (no dependencies)
   Cartridges/          Header parsing, ROM-only / MBC1 / MBC3 (+ RealTimeClock) / MBC5 mappers
 src/AcidBoy.Desktop    Raylib frontend: DesktopApp (window, input, pacing), AudioOutput, Settings,
                        headless runner (Program)
+  Assets/              App icon (window icon and Windows .exe icon)
   Video/               Shader filters (VideoEffects), frame blending (FrameBlender), GameView
   Link/                NetworkLink: link cable over TCP or the online relay, with lockstep sync
   Online/              AcidBoy Online client: sign-in (OAuth loopback + PKCE), lobby hub, menus
@@ -399,6 +516,8 @@ src/server
                        WebSocket link relay, EF Core / PostgreSQL (Data/Migrations)
     Admin/             Staff dashboard: Blazor Server components, Tailwind CSS v4 styles, AdminService
   docker-compose.yml   Development database
+docs/                  User and developer documentation
+public/                Logo, README banners, screenshots and the GitHub social preview
 tests/AcidBoy.Tests    xUnit tests (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
                        skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.
@@ -408,12 +527,35 @@ To add a mapper, subclass `Cartridge` and register its cartridge type codes in `
 Override `RequiresTick`/`Tick` for hardware that runs on its own clock and
 `ExportSaveData`/`ImportSaveData` for battery state beyond plain RAM.
 
+</details>
+
+See [Development](docs/development.md) for building, testing and contributing.
+
 ## Known limitations
 
-- Fixed-length mode 3 (no sprite/scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
-- No CGB compatibility mode: monochrome games on the CGB/AGB models use the CGB-mode feature set rather than the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
-- No save states or MBC1 multicart (MBC1M) detection yet.
-- The link cable transfers whole bytes (the 8 bits are not clocked individually), and network play needs both sides to use the same AcidBoy version (link protocol 3).
-- Online trade/battle results are reported by the players' emulators, so they are informational rather than tamper-proof. Only the English Pokémon releases are recognized.
-- The online lobby keeps its live state in one server process; it does not scale out to several instances yet.
+- Mode 3 has a fixed length (no sprite or scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
+- There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
+- There are no save states or MBC1 multicart (MBC1M) detection yet.
+- The link cable transfers whole bytes; the 8 bits are not clocked individually.
+- Network play needs both sides to use the same AcidBoy version (link protocol 3).
+- Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
+- The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
+
+## Documentation
+
+| | |
+|---|---|
+| [Getting started](docs/getting-started.md) | Install, run your first game, play online |
+| [Core](docs/emulator/core.md) | How the emulator works inside |
+| [Desktop app](docs/emulator/desktop-app.md) | Menus, input, video and audio |
+| [Link cable](docs/emulator/link-cable.md) / [Online client](docs/emulator/online-client.md) | Playing together |
+| [Win detection](docs/emulator/win-detection.md) | Trackers and adding new games |
+| [Game server](docs/server/overview.md) | Running and configuring the server |
+| [Admin dashboard](docs/admin/dashboard.md) | Staff tools and moderation |
+| [Development](docs/development.md) / [Troubleshooting](docs/troubleshooting.md) | Contributing and fixing problems |
+
+## Legal
+
+AcidBoy is not affiliated with or endorsed by Nintendo. Game Boy, Game Boy Color and Super Game Boy
+are trademarks of Nintendo. AcidBoy does not include any games or boot ROMs; use only games you own.
