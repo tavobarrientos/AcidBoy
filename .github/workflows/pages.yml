@@ -44,9 +44,11 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run build
+      # Pages reports a custom domain as http://, but serves it over HTTPS; absolute URLs
+      # (the social preview image, the sitemap) should use https.
+      - run: SITE_URL="${PAGES_ORIGIN/#http:/https:}" npm run build
         env:
-          SITE_URL: ${{ steps.pages.outputs.origin }}
+          PAGES_ORIGIN: ${{ steps.pages.outputs.origin }}
           SITE_BASE: ${{ steps.pages.outputs.base_path || '/' }}
 
       - uses: actions/upload-pages-artifact@v5
