@@ -103,6 +103,20 @@ internal sealed class DesktopApp
     private TextureFilter CurrentTextureFilter => VideoEffects.TextureFilterFor(EffectiveFilter);
     private bool NetLinked => _net is { State: LinkState.Connected };
 
+    /// <summary>Sets the window's title-bar and taskbar icon from the embedded logo (ignored on macOS, where the app bundle provides it).</summary>
+    private static void SetWindowIcon()
+    {
+        using var stream = typeof(DesktopApp).Assembly.GetManifestResourceStream("AcidBoy.Desktop.icon.png");
+        if (stream is null) return;
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        var icon = Raylib.LoadImageFromMemory(".png", buffer.ToArray());
+        if (!Raylib.IsImageValid(icon)) return;
+        Raylib.ImageFormat(ref icon, PixelFormat.UncompressedR8G8B8A8); // the only format SetWindowIcon accepts
+        Raylib.SetWindowIcon(icon);
+        Raylib.UnloadImage(icon);
+    }
+
     public int Run()
     {
         Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
@@ -110,6 +124,7 @@ internal sealed class DesktopApp
         Raylib.InitWindow(GameBoy.ScreenWidth * EffectiveScale, GameBoy.ScreenHeight * EffectiveScale, "AcidBoy");
         Raylib.SetWindowMinSize(GameBoy.ScreenWidth, GameBoy.ScreenHeight);
         Raylib.SetExitKey(KeyboardKey.Null); // Esc opens the menu instead of quitting
+        SetWindowIcon();
         _effects.Load();
         UiText.Load();
         _view.Ensure(GameBoy.ScreenWidth, GameBoy.ScreenHeight, CurrentTextureFilter);

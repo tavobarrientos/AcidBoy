@@ -6,7 +6,11 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <TieredPGO>true</TieredPGO>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\icon.png" LogicalName="AcidBoy.Desktop.icon.png" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
     <ProjectReference Include="..\server\AcidBoy.Online.Contracts\AcidBoy.Online.Contracts.csproj" />

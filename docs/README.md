@@ -1,3 +1,5 @@
+<img src="../public/logo.png" alt="AcidBoy logo" width="96" align="right">
+
 # AcidBoy documentation
 
 AcidBoy is a Game Boy / Game Boy Color emulator written in C# (.NET 10). AcidBoy Online adds
