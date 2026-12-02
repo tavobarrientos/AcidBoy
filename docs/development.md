@@ -100,7 +100,7 @@ npm run build      # static site in site/dist
 - **Publishing:** every push to `main` that changes `site/`, `docs/` or `public/` builds the site and
   deploys it to GitHub Pages (`.github/workflows/pages.yml`, or run it by hand from the Actions tab). It
   needs **Settings > Pages > Source: GitHub Actions** once. The site is at
-  `https://tavobarrientos.github.io/AcidBoy/`.
+  `https://barrientos.io/AcidBoy/` (the account's custom domain; `tavobarrientos.github.io/AcidBoy/` redirects there).
 - **Custom domain:** add the DNS record (a `CNAME` to `tavobarrientos.github.io` for a subdomain, or
   GitHub's `A`/`AAAA` records for a root domain), then enter the domain under **Settings > Pages > Custom
   domain** and enable HTTPS. The workflow reads the address from GitHub on every run, so it needs no change

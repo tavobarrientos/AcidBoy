@@ -14,7 +14,7 @@ Load your games, link up with a friend across the room or across the world, and 
 ![C#](https://img.shields.io/badge/C%23-latest-239120?logo=csharp&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 
-[**Website**](https://tavobarrientos.github.io/AcidBoy/) ·
+[**Website**](https://barrientos.io/AcidBoy/) ·
 [**Getting started**](docs/getting-started.md) ·
 [**Documentation**](docs/README.md) ·
 [**Controls**](#controls) ·
