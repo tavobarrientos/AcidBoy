@@ -1,6 +1,6 @@
 ---
 import "../styles/landing.css";
-import { faApple, faLinux, faWindows } from "@fortawesome/free-brands-svg-icons";
+import { faAndroid, faApple, faLinux, faWindows } from "@fortawesome/free-brands-svg-icons";
 import FaIcon from "../components/FaIcon.astro";
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
@@ -74,12 +74,18 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
           <a class="button primary" href="#start">Get started</a>
           <a class="button" href={`${base}docs/`}>Read the docs</a>
         </div>
-        <ul class="platforms" aria-label="Runs on">
-          <li><FaIcon icon={faWindows} />Windows</li>
-          <li><FaIcon icon={faApple} />macOS</li>
-          <li><FaIcon icon={faLinux} />Linux</li>
-          <li class="dotnet">.NET 10</li>
-        </ul>
+        <div class="platform-rows">
+          <ul class="platforms" aria-label="Runs on">
+            <li><FaIcon icon={faWindows} />Windows</li>
+            <li><FaIcon icon={faApple} />macOS</li>
+            <li><FaIcon icon={faLinux} />Linux</li>
+            <li class="dotnet">.NET 10</li>
+          </ul>
+          <ul class="platforms" aria-label="On phones">
+            <li><FaIcon icon={faAndroid} />Android</li>
+            <li><FaIcon icon={faApple} />iOS</li>
+          </ul>
+        </div>
       </div>
 
       <div class="hero-device">
