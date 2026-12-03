@@ -15,6 +15,10 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     private LinkDiscoveryResponder? _responder;
     private IDisposable? _multicast;
     private IBleLink? _ble;
+    private Hosting _hosting;
+    private NetworkLink? _hosted;
+
+    private enum Hosting { None, WiFi, Bluetooth }
 
     public EmulatorHost Host => host;
 
@@ -28,6 +32,8 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     public void StartLocal(EmulatorSession partner)
     {
         StopDiscovery();
+        _hosting = Hosting.None;
+        _hosted = null;
         host.AttachPartner(partner);
         Gamepads.ResetPlayers();
     }
@@ -47,6 +53,8 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
             return $"Could not host on port {port}: {ex.Message}";
         }
         Attach(link);
+        _hosting = Hosting.WiFi;
+        _hosted = link;
         _multicast = LinkPlatform.AcquireMulticast();
         try
         {
@@ -95,7 +103,10 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     {
         Disconnect();
         string name = BleUuids.AdvertisedName(Title);
-        Attach(NetworkLink.Connect(ct => Ble.HostAsync(name, ct), Title, RomHash, isHost: true, HostingBluetooth));
+        var link = NetworkLink.Connect(ct => Ble.HostAsync(name, ct), Title, RomHash, isHost: true, HostingBluetooth);
+        Attach(link);
+        _hosting = Hosting.Bluetooth;
+        _hosted = link;
     }
 
     /// <summary>Connects to a phone hosting over Bluetooth.</summary>
@@ -107,8 +118,8 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
 
     /// <summary>
     /// A phone always uses the loose (4-frame) sync. A Wi-Fi round trip takes 5-30 ms and Bluetooth LE's a connection
-    /// interval or two, while the LAN sync lets a console run only half a frame (8 ms) ahead: both games would crawl.
-    /// One loose side is enough, so this also keeps a phone linked with a desktop on the LAN setting at full speed.
+    /// interval or two, while the LAN sync lets a console run only half a frame (8 ms) ahead: both games would stall on
+    /// every frame. Both sides run with the larger lead, so a desktop on the LAN setting follows the phone's.
     /// </summary>
     private void Attach(NetworkLink link)
     {
@@ -121,11 +132,31 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     public void Disconnect()
     {
         StopDiscovery();
+        _hosting = Hosting.None;
+        _hosted = null;
         if (host.Linked)
         {
             host.DetachLink();
             Gamepads.ResetPlayers();
         }
+    }
+
+    /// <summary>
+    /// After the network link closed: if this phone hosted and somebody had joined, hosts again the same way, so the
+    /// other player can rejoin. Returns an error if hosting again failed, or null (also when there is nothing to do).
+    /// </summary>
+    public string? HostAgain(out bool hosting)
+    {
+        hosting = false;
+        Hosting mode = _hosting;
+        bool hadGuest = _hosted?.PeerTitle is not null;
+        _hosting = Hosting.None;
+        _hosted = null;
+        if (mode == Hosting.None || !hadGuest || host.Linked) return null;
+        if (mode == Hosting.Bluetooth) HostBluetooth(); // permissions were granted the first time
+        else if (HostWifi() is { } error) return error;
+        hosting = true;
+        return null;
     }
 
     /// <summary>Called every tick: stops answering LAN searches once somebody joined (or the link closed).</summary>

@@ -292,7 +292,10 @@ public sealed class EmulatorHostTests : IDisposable
 
         // Paused hosts still poll the link, so the handshake completes before anything runs.
         WaitFor(() => linkA.PeerTitle is not null && linkB.PeerTitle is not null);
+        // The games run on their own clocks until both use the cable, so the slave listens before the master sends,
+        // as on real hardware: a byte sent to a Game Boy that is not listening is lost.
         slave.Resume();
+        WaitFor(() => linkA.InUse);
         master.Resume();
         WaitFor(() => linkA.LocalTime > 70224 * 10 && linkB.LocalTime > 70224 * 10);
         Assert.Equal(0x99, SerialData(master, 0));

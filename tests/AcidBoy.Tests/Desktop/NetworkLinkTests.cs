@@ -247,6 +247,10 @@ public class NetworkLinkTests
         using var slowLink = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "B", null, isHost: false, "relay");
         fastLink.MaxLead = slowLink.MaxLead = 70224 * 4; // online "Internet" sync
         WaitFor(() => fastLink.PeerTitle is not null && slowLink.PeerTitle is not null, fastLink, slowLink);
+        // Both games are at the cable (say, both players in Pokemon's Cable Club), so the consoles run in lockstep.
+        // A game listening alone runs freely: its partner is not there to send anything yet.
+        UseTheCable(fastLink, slowLink);
+        UseTheCable(slowLink, fastLink);
 
         GameBoy fast = ListenThenSend(45);  // gives up after ~2000 dots and sends
         GameBoy slow = ListenThenSend(136); // would give up after ~6000 dots
@@ -285,11 +289,100 @@ public class NetworkLinkTests
         using var join = NetworkLink.Join($"127.0.0.1:{host.Port}", "B");
         WaitFor(() => host.State == LinkState.Connected && join.State == LinkState.Connected, host, join);
 
-        GameBoy gb = LinkTests.Create([0x18, 0xFE]);
+        UseTheCable(join, host);
+        GameBoy gb = LinkTests.Create(UsesTheCable);
         host.Attach(gb);
-        long ran = host.Run(gb, 70224 * 4, 20); // partner never runs
+        long ran = host.Run(gb, 70224 * 4, 20); // partner never runs again
         Assert.True(host.Stalled);
+        Assert.True(host.Synced);
         Assert.InRange(ran, host.MaxLead, host.MaxLead + NetworkLink.SliceDots);
+    }
+
+    /// <summary>Lets <paramref name="link"/>'s game touch the cable for one slice, and waits until its partner knows.</summary>
+    internal static void UseTheCable(NetworkLink link, NetworkLink partner)
+    {
+        GameBoy gb = LinkTests.Create(UsesTheCable);
+        link.Attach(gb);
+        link.Run(gb, NetworkLink.SliceDots, 20);
+        WaitFor(() => partner.PeerInUse, link, partner);
+    }
+
+    [Fact]
+    public void A_Game_Listening_Alone_Runs_Freely()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "test");
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "B", null, isHost: false, "test");
+        WaitFor(() => host.State == LinkState.Connected && join.State == LinkState.Connected, host, join);
+
+        // A title screen waiting for a second player, whose partner is elsewhere in its game.
+        GameBoy gb = LinkTests.Create(LinkSteppingTests.Transfer(0x99, 0x80));
+        host.Attach(gb);
+        long ran = host.Run(gb, 70224 * 4, 20);
+        Assert.True(host.InUse);
+        Assert.False(host.Synced);
+        Assert.False(host.Stalled);
+        Assert.InRange(ran, 70224 * 4, 70224 * 4 + NetworkLink.SliceDots);
+    }
+
+    /// <summary>
+    /// Requests a transfer and cancels it at once, then loops: the cable counts as in use for <see cref="NetworkLink.IdleDots"/>,
+    /// with no byte moving and no game listening.
+    /// </summary>
+    // LD A,0x80 ; LDH (SC),A ; LD A,0 ; LDH (SC),A ; JR -2
+    internal static readonly byte[] UsesTheCable = [0x3E, 0x80, 0xE0, 0x02, 0x3E, 0x00, 0xE0, 0x02, 0x18, 0xFE];
+
+    [Fact]
+    public void A_Side_Runs_Freely_While_The_Cable_Is_Idle()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "test");
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "B", null, isHost: false, "test");
+        WaitFor(() => host.State == LinkState.Connected && join.State == LinkState.Connected, host, join);
+
+        GameBoy gb = LinkTests.Create([0x18, 0xFE]); // never touches the serial port
+        host.Attach(gb);
+        long ran = host.Run(gb, 70224 * 8, 20); // the partner never runs, and that does not matter
+        Assert.False(host.Stalled);
+        Assert.False(host.InUse);
+        Assert.InRange(ran, 70224 * 8, 70224 * 8 + NetworkLink.SliceDots);
+    }
+
+    [Fact]
+    public void Both_Sides_Run_With_The_Larger_Lead()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var desktop = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "PC", null, isHost: true, "test");
+        using var phone = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "PHONE", null, isHost: false, "test");
+        desktop.MaxLead = 70224 / 2; // LAN sync
+        phone.MaxLead = 70224 * 4;   // a phone always asks for the loose sync
+        WaitFor(() => desktop.PeerMaxLead == 70224 * 4 && phone.PeerMaxLead == 70224 / 2, desktop, phone);
+        Assert.Equal(70224 * 4, desktop.Lead);
+        Assert.Equal(70224 * 4, phone.Lead);
+
+        UseTheCable(phone, desktop);
+        GameBoy gb = LinkTests.Create(UsesTheCable);
+        desktop.Attach(gb);
+        long ran = desktop.Run(gb, 70224 * 8, 20); // the partner never runs
+        Assert.InRange(ran, 70224 * 4, 70224 * 4 + NetworkLink.SliceDots);
+    }
+
+    [Fact]
+    public void A_Host_Can_Host_Again_On_The_Same_Port_After_Its_Guest_Leaves()
+    {
+        var first = NetworkLink.Host(0, "A", IPAddress.Loopback);
+        int port = first.Port;
+        var guest = NetworkLink.Join($"127.0.0.1:{port}", "B");
+        WaitFor(() => first.PeerTitle is not null && guest.PeerTitle is not null, first, guest);
+        guest.Dispose(); // the guest unplugs
+        WaitFor(() => first.State == LinkState.Closed, first, first);
+        first.Dispose();
+
+        // What both apps do when their guest leaves: host again on the same port, and the guest rejoins.
+        using var again = NetworkLink.Host(port, "A", IPAddress.Loopback);
+        using var rejoin = NetworkLink.Join($"127.0.0.1:{port}", "B");
+        WaitFor(() => again.PeerTitle is not null && rejoin.PeerTitle is not null, again, rejoin);
+        Assert.Equal("B", again.PeerTitle);
     }
 
     [Fact]

@@ -50,6 +50,12 @@ public sealed class Serial
     /// <summary>True while this console is armed to receive a transfer clocked by the partner.</summary>
     public bool WaitingForExternalClock => (_control & 0x81) == 0x80;
 
+    /// <summary>True while a transfer is requested (SC bit 7), with either clock.</summary>
+    public bool TransferRequested => (_control & 0x80) != 0;
+
+    /// <summary>How many times the game has requested a transfer (written SC with bit 7 set), even briefly.</summary>
+    public long TransferRequests { get; private set; }
+
     public void Tick(int cycles)
     {
         if (!_transferring || WaitingForLink) return;
@@ -116,6 +122,7 @@ public sealed class Serial
         }
 
         _control = (byte)(value & (_fastSerial ? 0x83 : 0x81));
+        if ((_control & 0x80) != 0) TransferRequests++;
         if ((_control & 0x81) != 0x81)
         {
             // Stopping a transfer (or switching to the external clock) cancels our own one.

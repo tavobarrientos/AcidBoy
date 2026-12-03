@@ -204,11 +204,15 @@ public sealed class PlayPage : ContentPage
     private void OnLinkClosed(string? error) => MainThread.BeginInvokeOnMainThread(async () =>
     {
         if (_closed) return;
+        string message = error ?? "The other player unplugged the link cable.";
+        if (!message.EndsWith('.')) message += ".";
+        if (_link.HostAgain(out bool hosting) is { } hostError) message += $" {hostError}";
+        else if (hosting) message += " You are still hosting, so they can join again.";
         _link.Poll();
         Gamepads.ResetPlayers();
         UpdateLinkStatus();
         Redraw();
-        await DisplayAlertAsync("Link cable", error ?? "The other player unplugged the link cable.", "OK");
+        await DisplayAlertAsync("Link cable", message, "OK");
     });
 
     /// <summary>Shows why the game waits on the network partner, after a second of waiting.</summary>
