@@ -3,28 +3,116 @@ using AcidBoy.Client;
 namespace AcidBoy.Mobile.Pages;
 
 /// <summary>
-/// The desktop's settings that apply to a phone, plus the touch controls. Changes apply at once (the hardware model
-/// when a game starts or is reset) and are kept between runs.
+/// Settings, by category: each row shows the current values and opens a page with that category's settings (the
+/// desktop's settings that apply to a phone, plus the touch controls). Changes apply at once (the hardware model when a
+/// game starts or is reset) and are kept between runs.
 /// </summary>
 public sealed class SettingsPage : ContentPage
 {
     private const string DocsUrl = "https://barrientos.io/AcidBoy/docs/emulator/mobile-app/";
 
+    private readonly List<(Label Summary, Func<string> Describe)> _summaries = [];
+
     public SettingsPage()
     {
         Title = "Settings";
         Theme.Background(this);
-        Build();
+
+        var version = Theme.Text($"AcidBoy {AppInfo.Current.VersionString}", 13, soft: true);
+        version.Margin = new Thickness(0, 24, 0, 8);
+        var help = Theme.SecondaryButton("Help and docs", async () => await Launcher.Default.OpenAsync(DocsUrl));
+        help.HorizontalOptions = LayoutOptions.Start;
+        var restore = Theme.SecondaryButton("Restore defaults", async () =>
+        {
+            if (!await DisplayAlertAsync("Restore defaults?", "Every setting goes back to how it started. Your games and saves stay.",
+                    "Restore", "Cancel"))
+                return;
+            MobileSettings.RestoreDefaults();
+            RefreshSummaries();
+        });
+        restore.HorizontalOptions = LayoutOptions.Start;
+
+        Content = new ScrollView
+        {
+            Content = new VerticalStackLayout
+            {
+                Padding = new Thickness(20, 8, 20, 32), Spacing = 10,
+                Children =
+                {
+                    Category("Emulation", "Console, colors, SGB border, fast-forward", EmulationSummary, BuildEmulation),
+                    Category("Picture", "Filters and color", PictureSummary, BuildPicture),
+                    Category("Sound", "Sound and volume", SoundSummary, BuildSound),
+                    Category("Controls", "Touch buttons and controllers", ControlsSummary, BuildControls),
+                    version,
+                    help,
+                    restore,
+                },
+            },
+        };
     }
 
-    private void Build()
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        RefreshSummaries(); // back from a category page
+    }
+
+    private void RefreshSummaries()
+    {
+        foreach (var (summary, describe) in _summaries) summary.Text = describe();
+    }
+
+    // ------------------------------------------------------------------ summaries
+
+    private static string EmulationSummary() =>
+        $"{ModelName(MobileSettings.Model)} · {PaletteName(MobileSettings.Palette)} · "
+        + $"Border {(MobileSettings.SgbBorder ? "on" : "off")} · {MobileSettings.FastForwardSpeed}x";
+
+    private static string PictureSummary()
+    {
+        var parts = new List<string> { $"Filter: {MobileSettings.Filter.Describe()}" };
+        if (MobileSettings.Blending) parts.Add("Blending");
+        if (MobileSettings.ColorCorrection) parts.Add("Color correction");
+        return string.Join(" · ", parts);
+    }
+
+    private static string SoundSummary() =>
+        MobileSettings.Sound ? $"On · {Math.Round(MobileSettings.Volume * 100)}%" : "Off";
+
+    private static string ControlsSummary() =>
+        $"Buttons {Math.Round(MobileSettings.ControlsOpacity * 100)}% · Vibrate {(MobileSettings.Haptics ? "on" : "off")} · "
+        + $"Rumble {(MobileSettings.Rumble ? "on" : "off")}";
+
+    private static string ModelName(string model) =>
+        HardwareModels.Parse(model) is { } parsed ? parsed.ShortName : "Auto";
+
+    // ------------------------------------------------------------------ category pages
+
+    private static View[] BuildEmulation()
     {
         var model = MakePicker(HardwareModels.Choices.Select(HardwareModels.Describe).ToList(),
             HardwareModels.Describe(MobileSettings.Model),
             index => MobileSettings.Model = HardwareModels.Choices[index]);
         var palette = MakePicker(DmgPalettes.All.Select(p => p.Name).ToList(), PaletteName(MobileSettings.Palette),
             index => MobileSettings.Palette = DmgPalettes.All[index].Name);
+        int[] speeds = Enumerable.Range(2, 9).ToArray();
+        var fastForward = MakePicker(speeds.Select(s => $"{s}x").ToList(), $"{MobileSettings.FastForwardSpeed}x",
+            index => MobileSettings.FastForwardSpeed = speeds[index]);
 
+        return
+        [
+            Row("Hardware model", "Applies when a game starts or is reset. Auto: Game Boy Color for color games, "
+                + "Super Game Boy for SGB games, else the original Game Boy.", model),
+            Row("Game Boy colors", "For original Game Boy games; color games keep their own.", palette),
+            Row("SGB border", "The Super Game Boy frame around the screen, for SGB games.",
+                MakeSwitch(MobileSettings.SgbBorder, on => MobileSettings.SgbBorder = on)),
+            Row("Fast-forward speed", "While you hold the fast-forward button, or a controller's right shoulder or trigger.",
+                fastForward),
+        ];
+    }
+
+    private static View[] BuildPicture()
+    {
         var filters = Enum.GetValues<VideoFilter>();
         var strength = MakeSlider(MobileSettings.EffectStrength, 0.1, 1, v => MobileSettings.EffectStrength = v);
         strength.IsEnabled = MobileSettings.Filter.HasStrength();
@@ -34,75 +122,96 @@ public sealed class SettingsPage : ContentPage
             strength.IsEnabled = filters[index].HasStrength();
         });
 
+        return
+        [
+            Row("Filter", "None, Scanlines, LCD grid, CRT or Smooth.", filter),
+            Row("Effect strength", "How strong scanlines, the LCD grid and the CRT look are.", strength),
+            Row("Frame blending", "Blends each frame with the last, like the original LCD. Some games flicker without it.",
+                MakeSwitch(MobileSettings.Blending, on => MobileSettings.Blending = on)),
+            Row("GBC color correction", "Softer colors like the Game Boy Color screen (color games only).",
+                MakeSwitch(MobileSettings.ColorCorrection, on => MobileSettings.ColorCorrection = on)),
+        ];
+    }
+
+    private static View[] BuildSound()
+    {
         var volume = MakeSlider(MobileSettings.Volume, 0, 1, v => MobileSettings.Volume = v);
-        var sound = MakeSwitch(MobileSettings.Sound, on => { MobileSettings.Sound = on; volume.IsEnabled = on; });
         volume.IsEnabled = MobileSettings.Sound;
+        var sound = MakeSwitch(MobileSettings.Sound, on => { MobileSettings.Sound = on; volume.IsEnabled = on; });
 
-        int[] speeds = Enumerable.Range(2, 9).ToArray();
-        var fastForward = MakePicker(speeds.Select(s => $"{s}x").ToList(), $"{MobileSettings.FastForwardSpeed}x",
-            index => MobileSettings.FastForwardSpeed = speeds[index]);
+        return [Row("Sound", null, sound), Row("Volume", null, volume)];
+    }
 
-        var version = Theme.Text($"AcidBoy {AppInfo.Current.VersionString}", 13, soft: true);
-        var help = Theme.SecondaryButton("Help and docs", async () => await Launcher.Default.OpenAsync(DocsUrl));
-        help.HorizontalOptions = LayoutOptions.Start;
-        var restore = Theme.SecondaryButton("Restore defaults", async () =>
+    private static View[] BuildControls() =>
+    [
+        Section("Touch buttons"),
+        Row("Button visibility", null, MakeSlider(MobileSettings.ControlsOpacity, 0.2, 1, v => MobileSettings.ControlsOpacity = v)),
+        Row("Vibrate on press", "A short tick when a touch button goes down.",
+            MakeSwitch(MobileSettings.Haptics, on => MobileSettings.Haptics = on)),
+        Row("Hide with a controller", "Hides the touch buttons while a controller is connected.",
+            MakeSwitch(MobileSettings.HideControlsWithGamepad, on => MobileSettings.HideControlsWithGamepad = on)),
+
+        Section("Controllers"),
+        Row("Rumble", "Rumble cartridges vibrate the phone.",
+            MakeSwitch(MobileSettings.Rumble, on => MobileSettings.Rumble = on)),
+        Row("Stick sensitivity", "How far a controller's stick or trigger must move to count as pressed.",
+            MakeSlider(MobileSettings.StickThreshold, 0.2, 0.9, v => MobileSettings.StickThreshold = v)),
+    ];
+
+    /// <summary>One category's settings on their own page.</summary>
+    private sealed class CategoryPage : ContentPage
+    {
+        public CategoryPage(string title, View[] rows)
         {
-            if (!await DisplayAlertAsync("Restore defaults?", "Every setting goes back to how it started. Your games and saves stay.",
-                    "Restore", "Cancel"))
-                return;
-            MobileSettings.RestoreDefaults();
-            Build();
-        });
-        restore.HorizontalOptions = LayoutOptions.Start;
+            Title = title;
+            Theme.Background(this);
+            var stack = new VerticalStackLayout { Padding = new Thickness(20, 8, 20, 32), Spacing = 6 };
+            foreach (var row in rows) stack.Children.Add(row);
+            Content = new ScrollView { Content = stack };
+        }
+    }
 
-        Content = new ScrollView
+    // ------------------------------------------------------------------ building blocks
+
+    /// <summary>A tappable card: the category, what's in it, its current values and a chevron.</summary>
+    private View Category(string title, string contents, Func<string> describe, Func<View[]> build)
+    {
+        var summary = Theme.Text(describe(), 13, soft: true);
+        summary.LineBreakMode = LineBreakMode.TailTruncation;
+        _summaries.Add((summary, describe));
+
+        var accent = Theme.Text(contents.ToUpperInvariant(), 11, bold: true);
+        accent.SetAppThemeColor(Label.TextColorProperty, Theme.Light.Accent, Theme.Dark.Accent);
+
+        var text = new VerticalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { Theme.Text(title, 18, bold: true), accent, summary } };
+        var chevron = Theme.Text("›", 28, soft: true);
+        chevron.VerticalOptions = LayoutOptions.Center;
+
+        var grid = new Grid
         {
-            Content = new VerticalStackLayout
-            {
-                Padding = new Thickness(20, 12, 20, 32), Spacing = 6,
-                Children =
-                {
-                    Section("Emulation"),
-                    Row("Hardware model", "Applies when a game starts or is reset. Auto: Game Boy Color for color games, "
-                        + "Super Game Boy for SGB games, else the original Game Boy.", model),
-                    Row("Game Boy colors", "For original Game Boy games; color games keep their own.", palette),
-                    Row("SGB border", "The Super Game Boy frame around the screen, for SGB games.",
-                        MakeSwitch(MobileSettings.SgbBorder, on => MobileSettings.SgbBorder = on)),
-
-                    Section("Picture"),
-                    Row("Filter", "None, Scanlines, LCD grid, CRT or Smooth.", filter),
-                    Row("Effect strength", "How strong scanlines, the LCD grid and the CRT look are.", strength),
-                    Row("Frame blending", "Blends each frame with the last, like the original LCD. Some games flicker without it.",
-                        MakeSwitch(MobileSettings.Blending, on => MobileSettings.Blending = on)),
-                    Row("GBC color correction", "Softer colors like the Game Boy Color screen (color games only).",
-                        MakeSwitch(MobileSettings.ColorCorrection, on => MobileSettings.ColorCorrection = on)),
-
-                    Section("Sound"),
-                    Row("Sound", null, sound),
-                    Row("Volume", null, volume),
-
-                    Section("Speed"),
-                    Row("Fast-forward speed", "While you hold the fast-forward button, or a controller's right shoulder or trigger.",
-                        fastForward),
-
-                    Section("Controls"),
-                    Row("Vibrate on press", "A short tick when a touch button goes down.",
-                        MakeSwitch(MobileSettings.Haptics, on => MobileSettings.Haptics = on)),
-                    Row("Button visibility", null, MakeSlider(MobileSettings.ControlsOpacity, 0.2, 1, v => MobileSettings.ControlsOpacity = v)),
-                    Row("Hide with a controller", "Hides the touch buttons while a controller is connected.",
-                        MakeSwitch(MobileSettings.HideControlsWithGamepad, on => MobileSettings.HideControlsWithGamepad = on)),
-                    Row("Rumble", "Rumble cartridges vibrate the phone.",
-                        MakeSwitch(MobileSettings.Rumble, on => MobileSettings.Rumble = on)),
-                    Row("Stick sensitivity", "How far a controller's stick or trigger must move to count as pressed.",
-                        MakeSlider(MobileSettings.StickThreshold, 0.2, 0.9, v => MobileSettings.StickThreshold = v)),
-
-                    Section("About"),
-                    version,
-                    help,
-                    restore,
-                },
-            },
+            Padding = new Thickness(18, 14), ColumnSpacing = 12,
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
         };
+        grid.Add(text);
+        grid.Add(chevron, 1);
+
+        var card = new Border
+        {
+            Content = grid, StrokeThickness = 1,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
+        };
+        card.SetAppThemeColor(VisualElement.BackgroundColorProperty, Theme.Light.Panel, Theme.Dark.Panel);
+        card.SetAppThemeColor(Border.StrokeProperty, Theme.Light.Line, Theme.Dark.Line);
+        SemanticProperties.SetDescription(card, $"{title} settings: {contents}");
+
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (_, _) =>
+        {
+            if (Navigation.NavigationStack.LastOrDefault() is CategoryPage) return; // a double tap
+            await Navigation.PushAsync(new CategoryPage(title, build()));
+        };
+        card.GestureRecognizers.Add(tap);
+        return card;
     }
 
     private static string PaletteName(string name) =>
