@@ -4,7 +4,6 @@ using System.Net.Sockets;
 using AcidBoy.Core.Hardware;
 using AcidBoy.Core.Link;
 using AcidBoy.Desktop.Input;
-using AcidBoy.Desktop.Link;
 using AcidBoy.Desktop.Online;
 using AcidBoy.Desktop.Online.Games;
 using AcidBoy.Online;
@@ -48,7 +47,6 @@ internal sealed class DesktopApp
     private readonly VideoEffects _effects = new();
 
     // Link cable: either a network partner or a second game in this window.
-    private const int LinkSlicesPerFrame = 8;
     private const int SplitGap = 8;
     private NetworkLink? _net;
     private bool _netAnnounced;
@@ -237,8 +235,7 @@ internal sealed class DesktopApp
         {
             // Run may close the link (its Closed handler clears _net), so keep our own reference.
             var net = _net!;
-            long ran = net.Run(gb, Ppu.DotsPerFrame, waitMs: 8);
-            complete = !net.Stalled && ran >= Ppu.DotsPerFrame;
+            long ran = LinkStepping.RunNetworkFrame(net, gb, waitMs: 8, out complete);
             if (ran > 0)
             {
                 _view.PushFrame(gb, _settings.FrameBlending);
@@ -249,13 +246,8 @@ internal sealed class DesktopApp
 
         if (_partner is { } partner)
         {
-            // Small slices keep the two consoles within ~2 ms of each other.
             GameBoy other = partner.GameBoy;
-            for (int i = 0; i < LinkSlicesPerFrame; i++)
-            {
-                gb.RunDots(Ppu.DotsPerFrame / LinkSlicesPerFrame);
-                other.RunDots(Ppu.DotsPerFrame / LinkSlicesPerFrame);
-            }
+            LinkStepping.RunLocalFrame(gb, other);
             _view.PushFrame(gb, _settings.FrameBlending);
             _partnerView.PushFrame(other, _settings.FrameBlending);
             return true;
@@ -784,6 +776,13 @@ internal sealed class DesktopApp
         });
         link.Items.Add(new MenuItem
         {
+            Label = "Find games on this network...",
+            Hint = "Lists players hosting on your local network (phones included)",
+            Enabled = Idle,
+            Activate = () => _menu.Push(CreateFindGamesMenu()),
+        });
+        link.Items.Add(new MenuItem
+        {
             Label = "Join network game...",
             Value = () => _settings.LinkAddress,
             Hint = "Connect to a player who is hosting",
@@ -841,8 +840,87 @@ internal sealed class DesktopApp
         return link;
     }
 
+    // LAN discovery: the search runs on a background task and bumps the version when it is done.
+    private LinkDiscoveryResponder? _discovery;
+    private volatile IReadOnlyList<DiscoveredHost>? _found;
+    private volatile bool _searching;
+    private int _foundVersion;
+
+    private MenuScreen CreateFindGamesMenu() =>
+        new LiveMenuScreen("Find games on this network", () => Volatile.Read(ref _foundVersion), items =>
+        {
+            if (_searching)
+                items.Add(new MenuItem { Label = "Searching...", Enabled = () => false });
+            else if (_found is { Count: > 0 } found)
+                foreach (var host in found)
+                    items.Add(new MenuItem
+                    {
+                        Label = host.Title,
+                        Value = () => host.SameRom ? $"{host.Endpoint}  (same game)" : host.Endpoint,
+                        Hint = "Join this player",
+                        Enabled = () => _net is null && _partner is null,
+                        Activate = () =>
+                        {
+                            _settings.LinkAddress = host.Endpoint;
+                            StartJoin(host.Endpoint);
+                            _menu.CloseAll();
+                        },
+                    });
+            else
+                items.Add(new MenuItem
+                {
+                    Label = "No games found",
+                    Hint = "The other player must be hosting on the same network; you can still join by address",
+                    Enabled = () => false,
+                });
+            items.Add(new MenuItem { Label = "Search again", Enabled = () => !_searching, Activate = SearchLan });
+        }) { Shown = SearchLan };
+
+    private void SearchLan()
+    {
+        if (_searching) return;
+        _searching = true;
+        Interlocked.Increment(ref _foundVersion);
+        byte[]? romHash = _session?.RomSha1;
+        _ = Task.Run(async () =>
+        {
+            IReadOnlyList<DiscoveredHost> found;
+            try
+            {
+                found = await LinkDiscovery.SearchAsync(TimeSpan.FromSeconds(1.5), romHash);
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+            {
+                found = [];
+            }
+            _found = found;
+            _searching = false;
+            Interlocked.Increment(ref _foundVersion);
+        });
+    }
+
+    /// <summary>Lets players on the LAN find this host until somebody joins.</summary>
+    private void StartDiscoveryResponder(NetworkLink link)
+    {
+        StopDiscoveryResponder();
+        try
+        {
+            _discovery = LinkDiscovery.Respond(link.Port, LinkTitle, _session?.RomSha1);
+        }
+        catch (SocketException ex)
+        {
+            LogLink($"LAN discovery unavailable: {ex.Message}"); // joining by address still works
+        }
+    }
+
+    private void StopDiscoveryResponder()
+    {
+        _discovery?.Dispose();
+        _discovery = null;
+    }
+
     /// <summary>Online matches always cross the internet, so they get the loose setting.</summary>
-    private long LinkMaxLead => _settings.LinkInternetSync || _onlineMatch is not null ? Ppu.DotsPerFrame * 4 : Ppu.DotsPerFrame / 2;
+    private long LinkMaxLead => LinkStepping.MaxLead(internet: _settings.LinkInternetSync || _onlineMatch is not null);
 
     private bool StartLocalLink(string path)
     {
@@ -881,7 +959,9 @@ internal sealed class DesktopApp
         CloseLinks();
         try
         {
-            SetUpNetworkLink(NetworkLink.Host(port, LinkTitle, romHash: _session?.RomSha1));
+            var link = NetworkLink.Host(port, LinkTitle, romHash: _session?.RomSha1);
+            SetUpNetworkLink(link);
+            StartDiscoveryResponder(link);
             ShowMessage($"Waiting for a player on port {port}");
         }
         catch (SocketException ex)
@@ -933,6 +1013,7 @@ internal sealed class DesktopApp
         _net?.SetActivity(_session is null ? LinkActivity.NoGame : _menu.IsOpen ? LinkActivity.InMenu
             : _paused ? LinkActivity.Paused : LinkActivity.Running);
         _net?.Poll();
+        if (_discovery is not null && _net is not { State: LinkState.Connecting }) StopDiscoveryResponder();
         if (_net is not { } net) return;
         if (net.PeerTitle is { } peer && !_netAnnounced)
         {
@@ -1000,6 +1081,7 @@ internal sealed class DesktopApp
     /// <summary>Unplugs the cable: closes the network connection or the second local game.</summary>
     private void CloseLinks()
     {
+        StopDiscoveryResponder();
         if (_net is { } net)
         {
             _net = null;

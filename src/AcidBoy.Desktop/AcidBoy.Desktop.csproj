@@ -24,6 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="AcidBoy.Client" />
+    <Using Include="AcidBoy.Client.Link" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AcidBoy.Tests" />

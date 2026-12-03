@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using AcidBoy.Client.Link;
 using AcidBoy.Core;
 using AcidBoy.Core.Hardware;
 
@@ -180,5 +182,151 @@ public sealed class EmulatorHostTests : IDisposable
         host.Dispose();
         host.Pause();
         host.Resume();
+    }
+    // ------------------------------------------------------------------ link cable
+
+    private EmulatorSession LinkSession(byte[] program, string name) =>
+        new(TestRoms.Create(0x00, romBanks: 2, program: program), Path.Combine(_folder, name + ".sav"), new GameBoyOptions());
+
+    private static byte SerialData(EmulatorHost host, int console)
+    {
+        host.Pause(); // the console is read on this thread, so stop the emulation first
+        var session = console == 0 ? host.Session : host.Partner!;
+        return (byte)session.GameBoy.Serial.Read(0xFF01);
+    }
+
+    [Fact]
+    public void Two_Games_Linked_In_One_Host_Swap_Bytes_And_Show_Both_Screens()
+    {
+        // Console 0 runs first in each slice: as the slave it is armed before the master starts.
+        using var host = new EmulatorHost(LinkSession(LinkSteppingTests.Transfer(0x99, 0x80), "slave")) { SoundEnabled = false };
+        host.AttachPartner(LinkSession(LinkSteppingTests.Transfer(0x42, 0x81), "master"));
+        Assert.True(host.Linked);
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 5);
+
+        uint[] frame = [];
+        Assert.True(host.CopyFrame(1, ref frame, out int width, out int height) > 0);
+        Assert.Equal((GameBoy.ScreenWidth, GameBoy.ScreenHeight), (width, height));
+        Assert.Equal(0x42, SerialData(host, 0));
+        Assert.Equal(0x99, SerialData(host, 1));
+
+        host.DetachLink();
+        Assert.False(host.Linked);
+        Assert.Equal(0, host.CopyFrame(1, ref frame, out width, out _));
+        Assert.Equal(0, width);
+    }
+
+    [Fact]
+    public void Each_Player_Plays_Their_Own_Console()
+    {
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false };
+        host.AttachPartner(LinkSession([0x18, 0xFE], "partner"));
+        host.SetButton(1, InputSource.Touch, Button.A, true);
+        Assert.Equal(0, host.Buttons);
+        Assert.Equal(1 << (int)Button.A, host.PlayerButtons(1));
+
+        host.Resume();
+        long version = host.FrameVersion;
+        WaitFor(() => host.FrameVersion > version + 1);
+        host.Pause();
+        Assert.False(host.Session.GameBoy.Joypad.AnyPressed);
+        Assert.True(host.Partner!.GameBoy.Joypad.AnyPressed);
+
+        host.ReleaseAll(InputSource.Touch); // every player
+        Assert.Equal(0, host.PlayerButtons(1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => host.SetButton(2, InputSource.Touch, Button.A, true));
+    }
+
+    [Fact]
+    public void A_Reset_Keeps_The_Link_Plugged_In()
+    {
+        // Console 0 runs first in each slice: as the slave it is armed before the master starts.
+        using var host = new EmulatorHost(LinkSession(LinkSteppingTests.Transfer(0x99, 0x80), "slave")) { SoundEnabled = false };
+        host.AttachPartner(LinkSession(LinkSteppingTests.Transfer(0x42, 0x81), "master"));
+        host.DmgPalette = Ppu.GrayPalette;
+        host.Reset();
+        Assert.Same(Ppu.GrayPalette, host.Partner!.GameBoy.Ppu.DmgPalette);
+
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 5);
+        Assert.Equal(0x42, SerialData(host, 0));
+        Assert.Equal(0x99, SerialData(host, 1));
+    }
+
+    [Fact]
+    public void Fast_Forward_Is_Ignored_While_Linked()
+    {
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false, FastForward = 4 };
+        host.AttachPartner(LinkSession([0x18, 0xFE], "partner"));
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 10);
+        host.Pause();
+        long dots = host.Session.GameBoy.Bus.ElapsedDots;
+        Assert.True(dots < (host.FrameVersion + 1) * 70224 + 1000, $"{dots} dots for {host.FrameVersion} frames");
+    }
+
+    [Fact]
+    public void The_Same_Session_Cannot_Be_Its_Own_Partner()
+    {
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false };
+        Assert.Throws<ArgumentException>(() => host.AttachPartner(host.Session));
+    }
+
+    private static (NetworkLink A, NetworkLink B) StreamLinks(string titleA = "A", string titleB = "B")
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        return (NetworkLink.Connect(_ => Task.FromResult<Stream>(a), titleA, null, isHost: true, "test"),
+                NetworkLink.Connect(_ => Task.FromResult<Stream>(b), titleB, null, isHost: false, "test"));
+    }
+
+    [Fact]
+    public void Two_Hosts_Linked_Over_A_Stream_Swap_Bytes()
+    {
+        var (linkA, linkB) = StreamLinks();
+        using var master = new EmulatorHost(LinkSession(LinkSteppingTests.Transfer(0x42, 0x81), "master")) { SoundEnabled = false };
+        using var slave = new EmulatorHost(LinkSession(LinkSteppingTests.Transfer(0x99, 0x80), "slave")) { SoundEnabled = false };
+        slave.AttachNetwork(linkA);
+        master.AttachNetwork(linkB);
+        Assert.Same(linkA, slave.Network);
+
+        // Paused hosts still poll the link, so the handshake completes before anything runs.
+        WaitFor(() => linkA.PeerTitle is not null && linkB.PeerTitle is not null);
+        slave.Resume();
+        master.Resume();
+        WaitFor(() => linkA.LocalTime > 70224 * 10 && linkB.LocalTime > 70224 * 10);
+        Assert.Equal(0x99, SerialData(master, 0));
+        Assert.Equal(0x42, SerialData(slave, 0));
+    }
+
+    [Fact]
+    public void A_Paused_Host_Keeps_Its_Partner_Informed_And_Reports_The_Link_Closing()
+    {
+        var (linkA, peer) = StreamLinks();
+        peer.UnresponsiveTimeout = TimeSpan.FromSeconds(2);
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false };
+        host.AttachNetwork(linkA);
+        string? reason = "not raised";
+        using var closed = new ManualResetEventSlim();
+        host.LinkClosed += error =>
+        {
+            reason = error;
+            closed.Set();
+        };
+
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(3)) // longer than the peer's timeout
+        {
+            peer.Poll();
+            Thread.Sleep(20);
+        }
+        Assert.Equal(LinkState.Connected, peer.State);
+        Assert.Equal(LinkActivity.Paused, peer.PeerActivity);
+
+        peer.Dispose(); // the partner unplugs
+        Assert.True(closed.Wait(5000));
+        Assert.Null(reason); // a goodbye, not an error
+        Assert.Null(host.Network);
+        Assert.False(host.Linked);
     }
 }

@@ -53,7 +53,7 @@ internal sealed class Settings
     /// <summary>Last player (0-3) of each controller, by <see cref="IGamepad.Identity"/>.</summary>
     public Dictionary<string, int> ControllerPlayers { get; set; } = [];
     /// <summary>TCP port for hosting link-cable games.</summary>
-    public int LinkPort { get; set; } = Link.NetworkLink.DefaultPort;
+    public int LinkPort { get; set; } = NetworkLink.DefaultPort;
     /// <summary>The last address joined ("host" or "host:port").</summary>
     public string LinkAddress { get; set; } = "";
     /// <summary>Let linked consoles drift further apart, for high-latency (internet) connections.</summary>
@@ -208,7 +208,7 @@ internal sealed class Settings
         foreach (var (action, inputs) in DefaultPadBindings())
             PadBindings.TryAdd(action, inputs);
         StickThreshold = Math.Clamp(StickThreshold, 20, 90);
-        if (LinkPort is < 1 or > 65535) LinkPort = Link.NetworkLink.DefaultPort;
+        if (LinkPort is < 1 or > 65535) LinkPort = NetworkLink.DefaultPort;
         LinkAddress ??= "";
         if (ParseServerUrl(OnlineServerUrl) is not { } server) OnlineServerUrl = DefaultOnlineServer;
         else OnlineServerUrl = server.AbsoluteUri;

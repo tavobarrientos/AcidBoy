@@ -9,5 +9,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AcidBoy.Tests" />
+    <InternalsVisibleTo Include="AcidBoy.Server.Tests" />
   </ItemGroup>
 </Project>

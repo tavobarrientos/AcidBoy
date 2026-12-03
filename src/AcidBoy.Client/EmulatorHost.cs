@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using AcidBoy.Client.Link;
 using AcidBoy.Core;
+using AcidBoy.Core.Link;
 
 namespace AcidBoy.Client;
 
@@ -10,7 +12,12 @@ public enum InputSource { Touch, Gamepad }
 /// Runs a session on its own thread, for apps whose UI thread can't drive the emulator (the mobile app).
 /// With sound on it is paced by audio like the desktop: it keeps about 50 ms queued in <see cref="Audio"/>,
 /// which the platform's audio device drains. With sound off it runs at the console's 59.73 fps.
-/// The UI reads the newest picture with <see cref="CopyFrame"/>.
+/// The UI reads the newest picture with <see cref="CopyFrame(ref uint[], out int, out int)"/>.
+/// <para>
+/// <b>Link cable</b>, like the desktop: a second game in the same host (<see cref="AttachPartner"/>; console 1,
+/// played by player 1) or a partner across a <see cref="NetworkLink"/> (<see cref="AttachNetwork"/>). The link's
+/// methods are only called on the emulation thread, under the same lock as the frames.
+/// </para>
 /// </summary>
 public sealed class EmulatorHost : IDisposable
 {
@@ -18,7 +25,12 @@ public sealed class EmulatorHost : IDisposable
     public const int TargetBufferedFrames = 2400;
     /// <summary>Battery saves are written at most this often (frames), like the desktop.</summary>
     public const int SaveIntervalFrames = 120;
+    /// <summary>Players with their own buttons: player 0 plays console 0, player 1 the linked second game.</summary>
+    public const int MaxPlayers = 2;
     private const int MaxFramesPerWake = 4;
+    private const int SourceCount = 2;
+    /// <summary>How long a network frame may wait for the partner, as on the desktop.</summary>
+    private const int NetworkWaitMs = 8;
 
     private static readonly double FrameTicks = Stopwatch.Frequency / GameBoy.FramesPerSecond;
 
@@ -27,11 +39,9 @@ public sealed class EmulatorHost : IDisposable
     private readonly object _emulation = new(); // held while frames run; Pause and Reset take it to touch the session
     private readonly object _frameLock = new();
     private readonly ManualResetEventSlim _resume = new(false);
-    private readonly FrameBlender _blender = new();
+    private readonly Screen[] _screens = [new(), new()];
     private readonly float[] _scratch = new float[4096];
-    private readonly int[] _inputs = new int[2];
-    private uint[] _frame = [];
-    private int _frameWidth, _frameHeight;
+    private readonly int[] _inputs = new int[MaxPlayers * SourceCount];
     private long _frameVersion;
     private int _framesSinceSave;
     private long _nextFrameAt;
@@ -41,7 +51,20 @@ public sealed class EmulatorHost : IDisposable
     private volatile bool _soundEnabled = true;
     private volatile bool _rumble;
     private volatile int _fastForward = 1;
+    private volatile int _audioConsole;
     private bool? _sgbBorder;
+
+    // Link cable; changed under _emulation.
+    private volatile EmulatorSession? _partner;
+    private LocalLink? _localLink;
+    private volatile NetworkLink? _net;
+
+    private sealed class Screen
+    {
+        public readonly FrameBlender Blender = new();
+        public uint[] Frame = [];
+        public int Width, Height;
+    }
 
     public EmulatorHost(EmulatorSession session, int sampleRate = 48000)
     {
@@ -52,6 +75,24 @@ public sealed class EmulatorHost : IDisposable
     }
 
     public EmulatorSession Session => _session;
+
+    /// <summary>The second game linked in this host (console 1), or null.</summary>
+    public EmulatorSession? Partner => _partner;
+
+    /// <summary>
+    /// The network link plugged in, or null. The UI may read its status (<see cref="NetworkLink.State"/>,
+    /// <see cref="NetworkLink.Stalled"/>, <see cref="NetworkLink.PeerTitle"/>, ...); everything else is the host's.
+    /// </summary>
+    public NetworkLink? Network => _net;
+
+    /// <summary>Any link cable is plugged in (fast-forward is off then, as on the desktop).</summary>
+    public bool Linked => _partner is not null || _net is not null;
+
+    /// <summary>
+    /// Raised on the emulation thread when the network link closes, with the reason (null for a normal close).
+    /// The host has already unplugged it and keeps running alone.
+    /// </summary>
+    public event Action<string?>? LinkClosed;
 
     /// <summary>Samples for the audio device; empty while paused or with sound off.</summary>
     public AudioRingBuffer Audio { get; }
@@ -77,6 +118,16 @@ public sealed class EmulatorHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Which console is heard while two games are linked here (0 or 1); the other is muted, like the
+    /// desktop's focused side.
+    /// </summary>
+    public int AudioConsole
+    {
+        get => _audioConsole;
+        set => _audioConsole = Math.Clamp(value, 0, 1);
+    }
+
     /// <summary>Show the average of the last two frames (see <see cref="FrameBlender"/>).</summary>
     public bool Blending { get; set; }
 
@@ -90,14 +141,19 @@ public sealed class EmulatorHost : IDisposable
             {
                 _palette = value;
                 _session.GameBoy.Ppu.DmgPalette = value;
+                _partner?.GameBoy.Ppu.DmgPalette = value;
             }
         }
     }
 
-    public void SetButton(InputSource source, Button button, bool pressed)
+    /// <summary>Presses or releases a button of player 0.</summary>
+    public void SetButton(InputSource source, Button button, bool pressed) => SetButton(0, source, button, pressed);
+
+    /// <summary>Presses or releases a button of <paramref name="player"/> (0 or 1).</summary>
+    public void SetButton(int player, InputSource source, Button button, bool pressed)
     {
         int bit = 1 << (int)button;
-        int index = (int)source;
+        int index = Index(player, source);
         int current, updated;
         do
         {
@@ -106,11 +162,32 @@ public sealed class EmulatorHost : IDisposable
         } while (Interlocked.CompareExchange(ref _inputs[index], updated, current) != current);
     }
 
-    /// <summary>Releases every button a source holds (its controller went away, the touch was cancelled).</summary>
-    public void ReleaseAll(InputSource source) => Interlocked.Exchange(ref _inputs[(int)source], 0);
+    /// <summary>Releases every button a source holds for every player (its controller went away, the touch was cancelled).</summary>
+    public void ReleaseAll(InputSource source)
+    {
+        for (int player = 0; player < MaxPlayers; player++) ReleaseAll(player, source);
+    }
 
-    /// <summary>The buttons currently down, one bit per <see cref="Button"/>.</summary>
-    public int Buttons => Volatile.Read(ref _inputs[0]) | Volatile.Read(ref _inputs[1]);
+    /// <summary>Releases every button a source holds for one player.</summary>
+    public void ReleaseAll(int player, InputSource source) => Interlocked.Exchange(ref _inputs[Index(player, source)], 0);
+
+    /// <summary>The buttons player 0 holds, one bit per <see cref="Button"/>.</summary>
+    public int Buttons => PlayerButtons(0);
+
+    /// <summary>The buttons <paramref name="player"/> holds, from every source.</summary>
+    public int PlayerButtons(int player)
+    {
+        int buttons = 0;
+        for (int source = 0; source < SourceCount; source++) buttons |= Volatile.Read(ref _inputs[Index(player, (InputSource)source)]);
+        return buttons;
+    }
+
+    private static int Index(int player, InputSource source)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(player);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(player, MaxPlayers);
+        return player * SourceCount + (int)source;
+    }
 
     /// <summary>
     /// Shows or hides the Super Game Boy border at once (SGB models only; it changes the frame size). Kept across
@@ -123,14 +200,15 @@ public sealed class EmulatorHost : IDisposable
             lock (_emulation)
             {
                 _sgbBorder = value;
-                if (_session.GameBoy.Sgb is { } sgb) sgb.BorderEnabled = value;
+                ApplyBorder(_session.GameBoy);
+                if (_partner is { } partner) ApplyBorder(partner.GameBoy);
             }
         }
     }
 
     /// <summary>
     /// How many frames run for each one at normal speed: 1 is normal, more fast-forwards. Only the normal-speed
-    /// frame's sound is played.
+    /// frame's sound is played. Ignored while a link cable is plugged in.
     /// </summary>
     public int FastForward
     {
@@ -138,8 +216,7 @@ public sealed class EmulatorHost : IDisposable
         set => _fastForward = Math.Max(1, value);
     }
 
-    /// <summary>Starts or continues the emulation.</summary>
-    /// <summary>Does nothing once disposed.</summary>
+    /// <summary>Starts or continues the emulation. Does nothing once disposed.</summary>
     public void Resume()
     {
         if (!_paused || !_running) return;
@@ -148,52 +225,177 @@ public sealed class EmulatorHost : IDisposable
         _resume.Set();
     }
 
-    /// <summary>Stops after the current frame and writes the battery save if it changed.</summary>
-    /// <summary>Stops the emulation and writes the save; does nothing once disposed (the page closing after Quit).</summary>
+    /// <summary>
+    /// Stops after the current frame and writes the battery saves if they changed. Does nothing once disposed
+    /// (the page closing after Quit). A network link stays connected and tells the partner this side is paused.
+    /// </summary>
     public void Pause()
     {
         if (!_running) return;
         _paused = true;
         _resume.Reset();
-        lock (_emulation) _session.SaveIfDirty();
+        lock (_emulation)
+        {
+            _session.SaveIfDirty();
+            _partner?.SaveIfDirty();
+        }
         Audio.Clear();
     }
 
     /// <summary>
-    /// Power-cycles the console (the battery save is written first). New <paramref name="options"/> take effect,
-    /// such as another hardware model; without them the console restarts as it was.
+    /// Power-cycles the console, and the linked second game (the battery saves are written first). New
+    /// <paramref name="options"/> take effect, such as another hardware model; without them the consoles restart as
+    /// they were. The link cable stays plugged in.
     /// </summary>
     public void Reset(GameBoyOptions? options = null)
     {
         lock (_emulation)
         {
-            _session.SaveIfDirty();
-            _session.Reset(options);
-            _session.GameBoy.Ppu.DmgPalette = _palette;
-            if (_sgbBorder is { } border && _session.GameBoy.Sgb is { } sgb) sgb.BorderEnabled = border;
-            _blender.Reset();
+            ResetSession(_session, options, _screens[0]);
+            if (_partner is { } partner) ResetSession(partner, options, _screens[1]);
+            Relink();
         }
         Audio.Clear();
     }
 
-    /// <summary>
-    /// Copies the newest picture (RGBA pixels, see <see cref="GameBoy.FrameBuffer"/>) into <paramref name="destination"/>,
-    /// resizing it when the frame size changed. Returns a number that grows with every new frame (0: none yet).
-    /// </summary>
-    public long CopyFrame(ref uint[] destination, out int width, out int height)
+    private void ResetSession(EmulatorSession session, GameBoyOptions? options, Screen screen)
     {
+        session.SaveIfDirty();
+        session.Reset(options);
+        session.GameBoy.Ppu.DmgPalette = _palette;
+        ApplyBorder(session.GameBoy);
+        screen.Blender.Reset();
+    }
+
+    private void ApplyBorder(GameBoy gb)
+    {
+        if (_sgbBorder is { } border && gb.Sgb is { } sgb) sgb.BorderEnabled = border;
+    }
+
+    /// <summary>Plugs the cable into the current consoles again (a reset creates new ones).</summary>
+    private void Relink()
+    {
+        _localLink?.Disconnect();
+        _localLink = _partner is { } partner ? new LocalLink(_session.GameBoy.Serial, partner.GameBoy.Serial) : null;
+        _net?.Attach(_session.GameBoy);
+    }
+
+    // ------------------------------------------------------------------ link cable
+
+    /// <summary>
+    /// Links a second game in this host (console 1, played by player 1), like the desktop's "two games in this
+    /// window". Any other link is unplugged first. The partner's palette and border follow this host's.
+    /// </summary>
+    public void AttachPartner(EmulatorSession partner)
+    {
+        ArgumentNullException.ThrowIfNull(partner);
+        if (ReferenceEquals(partner, _session)) throw new ArgumentException("The partner must be a second session", nameof(partner));
+        lock (_emulation)
+        {
+            DetachLocked();
+            partner.GameBoy.Ppu.DmgPalette = _palette;
+            ApplyBorder(partner.GameBoy);
+            _screens[1].Blender.Reset();
+            _partner = partner;
+            Relink();
+        }
+    }
+
+    /// <summary>
+    /// Plugs in a network link (direct TCP, Bluetooth LE or a relay). Any other link is unplugged first. The game
+    /// runs alone until the link connects; from then on frames run in lockstep with the partner. The host owns the
+    /// link: <see cref="DetachLink"/> and <see cref="Dispose"/> dispose it.
+    /// </summary>
+    public void AttachNetwork(NetworkLink link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        lock (_emulation)
+        {
+            DetachLocked();
+            _net = link;
+            link.Closed += OnNetworkClosed;
+            link.Attach(_session.GameBoy);
+        }
+    }
+
+    /// <summary>Unplugs whatever link is plugged in: says goodbye to a network partner, saves and drops the second game.</summary>
+    public void DetachLink()
+    {
+        lock (_emulation) DetachLocked();
+    }
+
+    private void DetachLocked()
+    {
+        if (_net is { } net)
+        {
+            _net = null;
+            net.Closed -= OnNetworkClosed;
+            net.Dispose();
+        }
+        _localLink?.Disconnect();
+        _localLink = null;
+        if (_partner is { } partner)
+        {
+            _partner = null;
+            partner.SaveIfDirty(force: true);
+            lock (_frameLock) _screens[1].Width = _screens[1].Height = 0;
+        }
+        _audioConsole = 0;
+    }
+
+    /// <summary>On the emulation thread, from <see cref="NetworkLink.Poll"/>.</summary>
+    private void OnNetworkClosed(NetworkLink link)
+    {
+        if (!ReferenceEquals(link, _net)) return;
+        string? error = link.Error;
+        lock (_emulation)
+        {
+            _net = null;
+            link.Closed -= OnNetworkClosed;
+            link.Dispose();
+        }
+        LinkClosed?.Invoke(error);
+    }
+
+    /// <summary>Keeps a network link alive while the emulation doesn't run: answers the partner and sends heartbeats.</summary>
+    private void PollNetwork(LinkActivity activity)
+    {
+        lock (_emulation)
+        {
+            if (_net is not { } net) return;
+            net.SetActivity(activity);
+            net.Poll();
+        }
+    }
+
+    // ------------------------------------------------------------------ frames
+
+    /// <summary>
+    /// Copies the newest picture of console 0 (RGBA pixels, see <see cref="GameBoy.FrameBuffer"/>) into
+    /// <paramref name="destination"/>, resizing it when the frame size changed. Returns a number that grows with every
+    /// new frame (0: none yet).
+    /// </summary>
+    public long CopyFrame(ref uint[] destination, out int width, out int height) => CopyFrame(0, ref destination, out width, out height);
+
+    /// <summary>
+    /// Copies the newest picture of <paramref name="console"/>: 0 is this host's game, 1 the linked second game
+    /// (width and height are 0 when there is none).
+    /// </summary>
+    public long CopyFrame(int console, ref uint[] destination, out int width, out int height)
+    {
+        var screen = _screens[Math.Clamp(console, 0, 1)];
         lock (_frameLock)
         {
-            width = _frameWidth;
-            height = _frameHeight;
-            if (_frameVersion == 0) return 0;
-            if (destination.Length != _frame.Length) destination = new uint[_frame.Length];
-            _frame.CopyTo(destination, 0);
+            width = screen.Width;
+            height = screen.Height;
+            if (_frameVersion == 0 || width == 0) return 0;
+            if (destination.Length != screen.Frame.Length) destination = new uint[screen.Frame.Length];
+            screen.Frame.CopyTo(destination, 0);
             return _frameVersion;
         }
     }
 
-    /// <summary>The number of the newest frame, to skip redrawing when nothing changed.</summary>
+    /// <summary>The number of the newest frame (of both consoles), to skip redrawing when nothing changed.</summary>
     public long FrameVersion
     {
         get { lock (_frameLock) return _frameVersion; }
@@ -205,7 +407,13 @@ public sealed class EmulatorHost : IDisposable
         {
             if (_paused)
             {
-                _resume.Wait();
+                // A network partner still needs answers and heartbeats; otherwise only wake to notice a new link.
+                if (_net is null) _resume.Wait(250);
+                else
+                {
+                    PollNetwork(LinkActivity.Paused);
+                    _resume.Wait(16);
+                }
                 continue;
             }
 
@@ -214,12 +422,14 @@ public sealed class EmulatorHost : IDisposable
             lock (_emulation)
             {
                 if (_paused || !_running) continue;
+                _net?.SetActivity(LinkActivity.Running);
                 if (_soundEnabled)
                 {
                     while (ran < MaxFramesPerWake && Audio.AvailableFrames < TargetBufferedFrames)
                     {
-                        RunFrame();
-                        ran++;
+                        bool progressed = RunFrame(out bool complete);
+                        if (progressed) ran++;
+                        if (!complete) break; // waiting for the network partner
                     }
                 }
                 else
@@ -227,10 +437,9 @@ public sealed class EmulatorHost : IDisposable
                     long now = Stopwatch.GetTimestamp();
                     if (now >= _nextFrameAt)
                     {
-                        RunFrame();
-                        ran++;
+                        if (RunFrame(out _)) ran++;
                         _nextFrameAt += (long)FrameTicks;
-                        // Far behind (the app was busy): start over instead of racing to catch up.
+                        // Far behind (the app was busy, or the partner held us back): start over instead of racing.
                         if (now - _nextFrameAt > 4 * FrameTicks) _nextFrameAt = now + (long)FrameTicks;
                     }
                     else
@@ -238,6 +447,7 @@ public sealed class EmulatorHost : IDisposable
                         waitTicks = _nextFrameAt - now;
                     }
                 }
+                if (ran == 0) _net?.Poll(); // nothing ran (no audio room, early): still answer the partner
             }
 
             if (ran == 0)
@@ -245,69 +455,109 @@ public sealed class EmulatorHost : IDisposable
         }
     }
 
-    private void RunFrame()
+    /// <summary>
+    /// Emulates one frame: alone, interleaved with the linked second game, or in lockstep with the network partner
+    /// (which may stop it early; <paramref name="complete"/> is then false). Returns false if nothing ran.
+    /// </summary>
+    private bool RunFrame(out bool complete)
     {
+        complete = true;
         GameBoy gb = _session.GameBoy;
-        int buttons = Buttons;
-        for (int b = 0; b <= (int)Button.Start; b++)
-            gb.SetButton((Button)b, (buttons & (1 << b)) != 0);
+        EmulatorSession? partner = _partner;
+        ApplyButtons(gb, PlayerButtons(0));
+        if (partner is not null) ApplyButtons(partner.GameBoy, PlayerButtons(1));
 
-        // Fast-forward: the extra frames run silently, so the sound keeps its pitch and pacing.
-        for (int extra = _fastForward - 1; extra > 0; extra--)
+        if (_net is { State: LinkState.Connected } net)
         {
-            gb.RunFrame();
-            gb.Apu.DiscardSamples();
+            // The link may close inside (its Closed handler clears _net), so keep our own reference.
+            long dots = LinkStepping.RunNetworkFrame(net, gb, NetworkWaitMs, out complete);
+            if (dots == 0) return false;
         }
-
-        gb.RunFrame();
-
-        if (_soundEnabled)
+        else if (partner is not null)
         {
-            int count;
-            while ((count = gb.Apu.ReadSamples(_scratch)) > 0)
-                Audio.Write(_scratch.AsSpan(0, count));
+            LinkStepping.RunLocalFrame(gb, partner.GameBoy);
         }
         else
         {
-            gb.Apu.DiscardSamples();
+            // Fast-forward: the extra frames run silently, so the sound keeps its pitch and pacing.
+            for (int extra = _net is null ? _fastForward - 1 : 0; extra > 0; extra--)
+            {
+                gb.RunFrame();
+                gb.Apu.DiscardSamples();
+            }
+            gb.RunFrame();
         }
 
-        PublishFrame(gb);
-        _rumble = _session.Cartridge.RumbleActive;
+        GameBoy heard = partner is not null && _audioConsole == 1 ? partner.GameBoy : gb;
+        if (_soundEnabled)
+        {
+            int count;
+            while ((count = heard.Apu.ReadSamples(_scratch)) > 0)
+                Audio.Write(_scratch.AsSpan(0, count));
+        }
+        heard.Apu.DiscardSamples();
+        if (partner is not null) (heard == gb ? partner.GameBoy : gb).Apu.DiscardSamples();
+
+        PublishFrames(gb, partner?.GameBoy);
+        _rumble = _session.Cartridge.RumbleActive || partner?.Cartridge.RumbleActive == true;
 
         if (++_framesSinceSave >= SaveIntervalFrames)
         {
             _framesSinceSave = 0;
             _session.SaveIfDirty();
+            partner?.SaveIfDirty();
         }
+        return true;
     }
 
-    private void PublishFrame(GameBoy gb)
+    private static void ApplyButtons(GameBoy gb, int buttons)
     {
-        ReadOnlySpan<uint> pixels = gb.FrameBuffer;
-        if (Blending)
-        {
-            _blender.Push(pixels);
-            pixels = _blender.Output;
-        }
+        for (int b = 0; b <= (int)Button.Start; b++)
+            gb.SetButton((Button)b, (buttons & (1 << b)) != 0);
+    }
+
+    private void PublishFrames(GameBoy gb, GameBoy? partner)
+    {
+        ReadOnlySpan<uint> first = Blend(_screens[0], gb);
+        ReadOnlySpan<uint> second = partner is null ? default : Blend(_screens[1], partner);
         lock (_frameLock)
         {
-            if (_frame.Length != pixels.Length) _frame = new uint[pixels.Length];
-            pixels.CopyTo(_frame);
-            _frameWidth = gb.FrameWidth;
-            _frameHeight = gb.FrameHeight;
+            Store(_screens[0], gb, first);
+            if (partner is not null) Store(_screens[1], partner, second);
             _frameVersion++;
         }
     }
 
-    /// <summary>Stops the thread and writes the battery save (always, to keep a real-time clock current).</summary>
+    private ReadOnlySpan<uint> Blend(Screen screen, GameBoy gb)
+    {
+        if (!Blending) return gb.FrameBuffer;
+        screen.Blender.Push(gb.FrameBuffer);
+        return screen.Blender.Output;
+    }
+
+    private static void Store(Screen screen, GameBoy gb, ReadOnlySpan<uint> pixels)
+    {
+        if (screen.Frame.Length != pixels.Length) screen.Frame = new uint[pixels.Length];
+        pixels.CopyTo(screen.Frame);
+        screen.Width = gb.FrameWidth;
+        screen.Height = gb.FrameHeight;
+    }
+
+    /// <summary>
+    /// Stops the thread, unplugs the link (a network partner is told goodbye) and writes the battery saves (always,
+    /// to keep a real-time clock current).
+    /// </summary>
     public void Dispose()
     {
         if (!_running) return;
         _running = false;
         _resume.Set();
         _thread.Join(TimeSpan.FromSeconds(2));
-        lock (_emulation) _session.SaveIfDirty(force: true);
+        lock (_emulation)
+        {
+            DetachLocked();
+            _session.SaveIfDirty(force: true);
+        }
         _resume.Dispose();
     }
 }

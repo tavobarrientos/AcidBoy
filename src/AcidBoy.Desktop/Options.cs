@@ -123,7 +123,7 @@ internal sealed class Options
                     break;
                 }
                 case "--link-host":
-                    options.LinkHost = Link.NetworkLink.DefaultPort;
+                    options.LinkHost = NetworkLink.DefaultPort;
                     if (i + 1 < args.Length && int.TryParse(args[i + 1], out int port))
                     {
                         options.LinkHost = port is > 0 and < 65536 ? port : throw new ArgumentException($"Invalid port {port}.");

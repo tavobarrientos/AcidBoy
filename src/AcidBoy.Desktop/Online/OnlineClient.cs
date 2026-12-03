@@ -727,7 +727,7 @@ internal sealed class OnlineClient : IDisposable
 
     // ------------------------------------------------------------------ relay
 
-    /// <summary>Opens the relayed link-cable connection for a match (used by <see cref="Link.NetworkLink.Connect"/>).</summary>
+    /// <summary>Opens the relayed link-cable connection for a match (used by <see cref="NetworkLink.Connect"/>).</summary>
     public async Task<Stream> OpenRelayAsync(MatchReadyDto ready, CancellationToken ct)
     {
         var builder = new UriBuilder(new Uri(Server, $"relay/{ready.MatchId}"))

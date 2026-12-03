@@ -8,12 +8,12 @@ using System.Text;
 using AcidBoy.Core;
 using AcidBoy.Core.Link;
 
-namespace AcidBoy.Desktop.Link;
+namespace AcidBoy.Client.Link;
 
-internal enum LinkState { Connecting, Connected, Closed }
+public enum LinkState { Connecting, Connected, Closed }
 
 /// <summary>Why a side is not emulating, so its partner can say more than "waiting".</summary>
-internal enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame = 3 }
+public enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame = 3 }
 
 /// <summary>
 /// Link cable between two AcidBoy instances over any byte stream: direct TCP (same PC, LAN, or
@@ -38,9 +38,9 @@ internal enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame 
 /// whenever the console is not emulating (<see cref="_emulation"/> guards the console's serial port
 /// and the link's clock).
 /// </para>
-/// Public methods are called from the main thread.
+/// Public methods are called from one thread: the desktop's main thread, or <c>EmulatorHost</c>'s emulation thread.
 /// </summary>
-internal sealed class NetworkLink : ISerialLink, IDisposable
+public sealed class NetworkLink : ISerialLink, IDisposable
 {
     public const int DefaultPort = 5738;
     /// <summary>
