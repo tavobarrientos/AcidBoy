@@ -139,17 +139,20 @@ public sealed class EmulatorHost : IDisposable
     }
 
     /// <summary>Starts or continues the emulation.</summary>
+    /// <summary>Does nothing once disposed.</summary>
     public void Resume()
     {
-        if (!_paused) return;
+        if (!_paused || !_running) return;
         lock (_emulation) _nextFrameAt = Stopwatch.GetTimestamp();
         _paused = false;
         _resume.Set();
     }
 
     /// <summary>Stops after the current frame and writes the battery save if it changed.</summary>
+    /// <summary>Stops the emulation and writes the save; does nothing once disposed (the page closing after Quit).</summary>
     public void Pause()
     {
+        if (!_running) return;
         _paused = true;
         _resume.Reset();
         lock (_emulation) _session.SaveIfDirty();
