@@ -22,8 +22,6 @@ namespace AcidBoy.Desktop;
 internal sealed class DesktopApp
 {
     private const int TargetBufferedFrames = 2400; // ~50 ms of audio queued ahead
-    private static readonly string[] ModelChoices = ["auto", "dmg", "mgb", "cgb", "agb", "sgb", "sgb2"];
-
     private readonly Options _options;
     private readonly Settings _settings;
     private readonly MenuSystem _menu = new();
@@ -628,12 +626,13 @@ internal sealed class DesktopApp
         settings.Items.Add(new MenuItem
         {
             Label = "Hardware model",
-            Value = () => _modelOverridden ? $"{_modelOverride?.ShortName ?? "Auto"} (cmd line)" : DescribeModel(_settings.Model),
+            Value = () => _modelOverridden ? $"{_modelOverride?.ShortName ?? "Auto"} (cmd line)" : HardwareModels.Describe(_settings.Model),
             Hint = "Applies when a ROM is loaded or reset. Auto: CGB for color games, SGB for SGB games, else DMG",
             Adjust = d =>
             {
-                int index = Array.IndexOf(ModelChoices, _settings.Model.ToLowerInvariant());
-                _settings.Model = ModelChoices[(Math.Max(index, 0) + d + ModelChoices.Length) % ModelChoices.Length];
+                string[] choices = HardwareModels.Choices;
+                int index = Array.IndexOf(choices, _settings.Model.ToLowerInvariant());
+                _settings.Model = choices[(Math.Max(index, 0) + d + choices.Length) % choices.Length];
                 _modelOverridden = false;
             },
         });
@@ -1124,7 +1123,7 @@ internal sealed class DesktopApp
         video.Items.Add(new MenuItem
         {
             Label = "Filter",
-            Value = () => DescribeFilter(EffectiveFilter),
+            Value = () => EffectiveFilter.Describe(),
             Hint = !_effects.Available
                 ? "Shader effects are unavailable on this GPU; only Smooth works"
                 : "None, Scanlines, LCD grid, CRT or Smooth (bilinear)",
@@ -1142,7 +1141,7 @@ internal sealed class DesktopApp
             Label = "Effect strength",
             Value = () => $"{_settings.EffectStrength}%",
             Hint = "How strong scanlines, the LCD grid and the CRT look are",
-            Enabled = () => EffectiveFilter is VideoFilter.Scanlines or VideoFilter.LcdGrid or VideoFilter.Crt,
+            Enabled = () => EffectiveFilter.HasStrength(),
             Adjust = d => _settings.EffectStrength = Math.Clamp(_settings.EffectStrength + d * 10, 10, 100),
         });
         video.Items.Add(new MenuItem
@@ -1167,16 +1166,6 @@ internal sealed class DesktopApp
         });
         return video;
     }
-
-    private static string DescribeFilter(VideoFilter filter) => filter switch
-    {
-        VideoFilter.LcdGrid => "LCD grid",
-        VideoFilter.Crt => "CRT",
-        _ => filter.ToString(),
-    };
-
-    private static string DescribeModel(string name) =>
-        HardwareModel.FromName(name) is { } model ? $"{model.ShortName} - {model.Name}" : "Auto";
 
     // ------------------------------------------------------------------ video
 

@@ -1,5 +1,4 @@
 using AcidBoy.Client;
-using GameBoyOptions = AcidBoy.Core.GameBoyOptions;
 
 namespace AcidBoy.Mobile.Pages;
 
@@ -156,7 +155,7 @@ public sealed class LibraryPage : ContentPage
         if (Navigation.NavigationStack.LastOrDefault() is PlayPage) return;
         try
         {
-            var session = App.Library.Open(game, new GameBoyOptions { AudioSampleRate = Game.AudioSinks.SampleRate });
+            var session = App.Library.Open(game, MobileSettings.GameBoyOptions(Game.AudioSinks.SampleRate));
             App.Library.MarkPlayed(game);
             await Navigation.PushAsync(new PlayPage(game, session));
         }

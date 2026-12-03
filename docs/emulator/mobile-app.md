@@ -38,6 +38,8 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 
 - **Touch:** several buttons can be held at once. Slide your thumb around the D-pad to change direction;
   between two arms you press both (diagonals). Touch between A and B to press both.
+- **Fast-forward:** hold the **»** button next to pause (or a controller's right shoulder or trigger). The game
+  runs at the **Fast-forward speed** setting, 5x by default; the sound keeps its normal pitch.
 - **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
   home/menu button. The pause menu has **Resume**, **Reset**, **Settings** and **Quit to library**.
 - **The picture** is scaled by whole numbers when that fills at least twice the Game Boy's size, so every
@@ -57,26 +59,38 @@ desktop app:
 | B | Bottom or left face button (Xbox A/X, Cross/Square, Switch B/Y) |
 | Start | Start / Menu / Options / + |
 | Select | Back / View / Share / - |
+| Fast-forward (hold) | Right shoulder or right trigger (RB/RT, R1/R2, R/ZR) |
 | Pause | Home / Guide, where the system lets the app have it |
 
 While a controller is connected the touch buttons are hidden and the picture gets bigger. Turn that off with
 **Settings > Hide with a controller**. Remapping buttons is not possible yet.
 
-Rumble cartridges (MBC5 with rumble) vibrate the phone.
+Rumble cartridges (MBC5 with rumble) vibrate the phone, unless **Rumble** is off. **Stick sensitivity** sets how
+far the stick or trigger must move to count as pressed.
 
 ## Settings
 
+The settings match the desktop app's, apart from those a phone doesn't need (window size, fullscreen, remapping
+keys and buttons, link and online settings). The defaults are the same too.
+
 | Setting | What it does | Default |
 |---|---|---|
+| Hardware model | Auto, or a console: DMG, MGB, CGB, AGB, SGB or SGB2. Auto picks the Game Boy Color for color games, the Super Game Boy for SGB-enhanced games, and the original Game Boy otherwise. Applies when a game starts or is reset | Auto |
 | Game Boy colors | Green, Gray, Pocket or Light, for original Game Boy games | Green |
+| SGB border | The Super Game Boy frame around the screen. Switches at once | On |
+| Filter | None, Scanlines, LCD grid, CRT or Smooth (bilinear), the same effects as the desktop | None |
+| Effect strength | How strong scanlines, the LCD grid and the CRT look are | 60% |
 | Frame blending | Blends each frame with the last, like the slow original LCD. Fixes games that flicker sprites | Off |
+| GBC color correction | Softer colors like the Game Boy Color screen, for color games | Off |
 | Sound / Volume | Sound on or off, and its volume. On iOS the silent switch also mutes the game | On, 100% |
+| Fast-forward speed | 2x to 10x | 5x |
 | Vibrate on press | A short tick when a touch button goes down | On |
 | Button visibility | How visible the touch buttons are | 85% |
 | Hide with a controller | See [Controllers](#controllers) | On |
+| Rumble | Rumble cartridges vibrate the phone | On |
+| Stick sensitivity | How far a controller's stick or trigger must move to count as pressed | 50% |
 
-The hardware model is chosen from the cartridge, as the desktop's **auto** setting does: Game Boy Color for color
-games, Super Game Boy for SGB-enhanced games, and the original Game Boy otherwise.
+**Restore defaults**, at the bottom of the page, puts every setting back. Your games and saves stay.
 
 ## Saves and storage
 
@@ -107,6 +121,9 @@ flowchart LR
   kept apart and combined, so releasing one doesn't cancel the other.
 - **Audio:** Android streams 48 kHz float samples to an `AudioTrack`; iOS pulls them from an `AVAudioEngine`
   source node in the Ambient category.
+- **Effects:** `ScreenEffects` is the desktop's video-effects shader ported to SkSL (a SkiaSharp runtime effect),
+  so the filters and color correction look the same in both apps. `VideoFilter` and the hardware model choices
+  (`HardwareModels`) live in `AcidBoy.Client`, shared by both.
 - **Drawing:** `PlayPage` redraws a GPU-backed SkiaSharp view (`SKGLView`) when a new frame is ready, scaling the picture with
   nearest-neighbor sampling. `TouchControls` lays out and draws the buttons and turns touch points into buttons.
 

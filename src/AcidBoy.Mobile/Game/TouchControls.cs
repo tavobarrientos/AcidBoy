@@ -22,6 +22,8 @@ public sealed class TouchControls
     public SKRect Select { get; private set; }
     public SKRect Start { get; private set; }
     public SKRect Pause { get; private set; }
+    /// <summary>Held to fast-forward; next to <see cref="Pause"/>, shown with the other buttons.</summary>
+    public SKRect FastForward { get; private set; }
     public bool ButtonsVisible { get; private set; } = true;
 
     public void Layout(float width, float height, int frameWidth, int frameHeight, float density, bool buttonsVisible)
@@ -30,6 +32,7 @@ public sealed class TouchControls
         ButtonsVisible = buttonsVisible;
         float pauseSize = 40 * u;
         Pause = SKRect.Create(width - pauseSize - 10 * u, 10 * u, pauseSize, pauseSize);
+        FastForward = SKRect.Create(Pause.Left - pauseSize - 12 * u, Pause.Top, pauseSize, pauseSize);
 
         if (width <= height) LayoutPortrait(width, height, frameWidth, frameHeight, u, pauseSize);
         else LayoutLandscape(width, height, frameWidth, frameHeight, u, pauseSize);
@@ -121,6 +124,8 @@ public sealed class TouchControls
 
     public bool HitPause(SKPoint p) => Inflate(Pause, 8 * _unit).Contains(p);
 
+    public bool HitFastForward(SKPoint p) => ButtonsVisible && Inflate(FastForward, 6 * _unit).Contains(p);
+
     private static int Bit(Button button) => 1 << (int)button;
     private static bool Has(int mask, Button button) => (mask & Bit(button)) != 0;
     private static float Distance(SKPoint a, SKPoint b) => SKPoint.Distance(a, b);
@@ -131,7 +136,7 @@ public sealed class TouchControls
     private static readonly SKColor Lime = SKColor.Parse("#C5F802");
     private static readonly SKColor OnLime = SKColor.Parse("#121212");
 
-    public void Draw(SKCanvas canvas, int pressed, float opacity, bool dark)
+    public void Draw(SKCanvas canvas, int pressed, bool fastForward, float opacity, bool dark)
     {
         var fill = dark ? SKColor.Parse("#25262B") : SKColor.Parse("#E9E1C9");
         var edge = dark ? SKColor.Parse("#4A4B50") : SKColor.Parse("#BFB699");
@@ -182,6 +187,27 @@ public sealed class TouchControls
         float bar = Pause.Width * 0.12f, barHeight = Pause.Height * 0.4f;
         canvas.DrawRoundRect(SKRect.Create(Pause.MidX - bar * 1.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
         canvas.DrawRoundRect(SKRect.Create(Pause.MidX + bar * 0.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
+
+        if (ButtonsVisible)
+        {
+            // Fast-forward: two triangles pointing right, lit while held.
+            fillPaint.Color = fastForward ? Lime : fill;
+            canvas.DrawOval(FastForward, fillPaint);
+            canvas.DrawOval(FastForward, edgePaint);
+            fillPaint.Color = fastForward ? OnLime : ink;
+            float t = FastForward.Width * 0.2f, cy = FastForward.MidY;
+            using var builder = new SKPathBuilder();
+            for (int i = 0; i < 2; i++)
+            {
+                float x = FastForward.MidX - t + i * t;
+                builder.MoveTo(x, cy - t);
+                builder.LineTo(x + t, cy);
+                builder.LineTo(x, cy + t);
+                builder.Close();
+            }
+            using var arrows = builder.Detach();
+            canvas.DrawPath(arrows, fillPaint);
+        }
 
         canvas.Restore();
 

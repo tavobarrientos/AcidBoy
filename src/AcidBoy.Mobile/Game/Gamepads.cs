@@ -21,6 +21,7 @@ public static class Gamepads
         {
             s_host?.ReleaseAll(InputSource.Gamepad);
             s_host = value;
+            FastForwardHeld = false;
         }
     }
 
@@ -31,6 +32,14 @@ public static class Gamepads
     public static event Action? ConnectionChanged;
 
     public static bool AnyConnected => Volatile.Read(ref s_connected) > 0;
+
+    /// <summary>How far a stick or trigger must move to count as pressed, 0 to 1 (from <see cref="MobileSettings.StickThreshold"/>).</summary>
+    public static float StickThreshold { get; set; } = 0.5f;
+
+    /// <summary>A controller's fast-forward button (right shoulder or trigger, as on the desktop) is held.</summary>
+    public static bool FastForwardHeld { get; private set; }
+
+    public static void SetFastForward(bool held) => FastForwardHeld = held;
 
     public static void Set(Button button, bool pressed) => s_host?.SetButton(InputSource.Gamepad, button, pressed);
 

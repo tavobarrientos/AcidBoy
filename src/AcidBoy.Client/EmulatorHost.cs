@@ -40,6 +40,8 @@ public sealed class EmulatorHost : IDisposable
     private volatile bool _paused = true;
     private volatile bool _soundEnabled = true;
     private volatile bool _rumble;
+    private volatile int _fastForward = 1;
+    private bool? _sgbBorder;
 
     public EmulatorHost(EmulatorSession session, int sampleRate = 48000)
     {
@@ -110,6 +112,32 @@ public sealed class EmulatorHost : IDisposable
     /// <summary>The buttons currently down, one bit per <see cref="Button"/>.</summary>
     public int Buttons => Volatile.Read(ref _inputs[0]) | Volatile.Read(ref _inputs[1]);
 
+    /// <summary>
+    /// Shows or hides the Super Game Boy border at once (SGB models only; it changes the frame size). Kept across
+    /// <see cref="Reset"/>.
+    /// </summary>
+    public bool SgbBorder
+    {
+        set
+        {
+            lock (_emulation)
+            {
+                _sgbBorder = value;
+                if (_session.GameBoy.Sgb is { } sgb) sgb.BorderEnabled = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// How many frames run for each one at normal speed: 1 is normal, more fast-forwards. Only the normal-speed
+    /// frame's sound is played.
+    /// </summary>
+    public int FastForward
+    {
+        get => _fastForward;
+        set => _fastForward = Math.Max(1, value);
+    }
+
     /// <summary>Starts or continues the emulation.</summary>
     public void Resume()
     {
@@ -128,14 +156,18 @@ public sealed class EmulatorHost : IDisposable
         Audio.Clear();
     }
 
-    /// <summary>Power-cycles the console (the battery save is written first).</summary>
-    public void Reset()
+    /// <summary>
+    /// Power-cycles the console (the battery save is written first). New <paramref name="options"/> take effect,
+    /// such as another hardware model; without them the console restarts as it was.
+    /// </summary>
+    public void Reset(GameBoyOptions? options = null)
     {
         lock (_emulation)
         {
             _session.SaveIfDirty();
-            _session.Reset();
+            _session.Reset(options);
             _session.GameBoy.Ppu.DmgPalette = _palette;
+            if (_sgbBorder is { } border && _session.GameBoy.Sgb is { } sgb) sgb.BorderEnabled = border;
             _blender.Reset();
         }
         Audio.Clear();
@@ -216,6 +248,13 @@ public sealed class EmulatorHost : IDisposable
         int buttons = Buttons;
         for (int b = 0; b <= (int)Button.Start; b++)
             gb.SetButton((Button)b, (buttons & (1 << b)) != 0);
+
+        // Fast-forward: the extra frames run silently, so the sound keeps its pitch and pacing.
+        for (int extra = _fastForward - 1; extra > 0; extra--)
+        {
+            gb.RunFrame();
+            gb.Apu.DiscardSamples();
+        }
 
         gb.RunFrame();
 

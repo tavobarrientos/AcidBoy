@@ -4,21 +4,6 @@ using Raylib_cs;
 
 namespace AcidBoy.Desktop.Video;
 
-/// <summary>Post-processing filter applied when the emulator picture is drawn to the window.</summary>
-public enum VideoFilter
-{
-    /// <summary>Sharp, unfiltered pixels.</summary>
-    None,
-    /// <summary>Dark gaps between pixel rows, like a CRT TV.</summary>
-    Scanlines,
-    /// <summary>Thin gaps around every pixel, like the Game Boy's LCD.</summary>
-    LcdGrid,
-    /// <summary>Curved screen, scanlines, RGB aperture mask and vignette.</summary>
-    Crt,
-    /// <summary>Bilinear smoothing.</summary>
-    Smooth,
-}
-
 /// <summary>
 /// GPU post-processing for the game picture: one GLSL 3.30 fragment shader (OpenGL 3.3, as used by
 /// Raylib on Windows, macOS and Linux) implementing every <see cref="VideoFilter"/> plus Game Boy

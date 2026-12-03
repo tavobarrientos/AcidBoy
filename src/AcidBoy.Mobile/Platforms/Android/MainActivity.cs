@@ -13,8 +13,8 @@ namespace AcidBoy.Mobile;
         | ConfigChanges.SmallestScreenSize | ConfigChanges.Density | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation)]
 public class MainActivity : MauiAppCompatActivity
 {
-    private const float StickThreshold = 0.5f;
     private DeviceListener? _listener;
+    private bool _shoulderHeld, _triggerHeld; // fast-forward, as on the desktop: right shoulder or right trigger
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -62,6 +62,12 @@ public class MainActivity : MauiAppCompatActivity
                 if (down && e.RepeatCount == 0) Gamepads.Menu();
                 return true;
             }
+            if (e.KeyCode is Keycode.ButtonR1 or Keycode.ButtonR2)
+            {
+                _shoulderHeld = down;
+                Gamepads.SetFastForward(_shoulderHeld || _triggerHeld);
+                return true;
+            }
             if (Map(e.KeyCode) is { } button)
             {
                 if (!down || e.RepeatCount == 0) Gamepads.Set(button, down);
@@ -75,12 +81,16 @@ public class MainActivity : MauiAppCompatActivity
     {
         if (e is not null && (e.Source & InputSourceType.Joystick) == InputSourceType.Joystick && e.Action == MotionEventActions.Move)
         {
+            // The hat (a d-pad reported as axes) is digital; the stick and trigger use the sensitivity setting.
             float hatX = e.GetAxisValue(Axis.HatX), hatY = e.GetAxisValue(Axis.HatY);
             float x = e.GetAxisValue(Axis.X), y = e.GetAxisValue(Axis.Y);
-            Gamepads.Set(Button.Left, hatX < -StickThreshold || x < -StickThreshold);
-            Gamepads.Set(Button.Right, hatX > StickThreshold || x > StickThreshold);
-            Gamepads.Set(Button.Up, hatY < -StickThreshold || y < -StickThreshold);
-            Gamepads.Set(Button.Down, hatY > StickThreshold || y > StickThreshold);
+            float t = Gamepads.StickThreshold;
+            Gamepads.Set(Button.Left, hatX < -0.5f || x < -t);
+            Gamepads.Set(Button.Right, hatX > 0.5f || x > t);
+            Gamepads.Set(Button.Up, hatY < -0.5f || y < -t);
+            Gamepads.Set(Button.Down, hatY > 0.5f || y > t);
+            _triggerHeld = Math.Max(e.GetAxisValue(Axis.Rtrigger), e.GetAxisValue(Axis.Gas)) > t;
+            Gamepads.SetFastForward(_shoulderHeld || _triggerHeld);
             return true;
         }
         return base.DispatchGenericMotionEvent(e);
