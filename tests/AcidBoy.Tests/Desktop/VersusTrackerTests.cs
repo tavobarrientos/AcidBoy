@@ -4,8 +4,9 @@ using AcidBoy.Core.Cartridges;
 using AcidBoy.Desktop.Online;
 using AcidBoy.Desktop.Online.Games;
 using AcidBoy.Online;
+using AcidBoy.Tests.Core;
 
-namespace AcidBoy.Tests;
+namespace AcidBoy.Tests.Desktop;
 
 public class VersusTrackerTests
 {

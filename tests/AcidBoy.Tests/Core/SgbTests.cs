@@ -3,7 +3,7 @@ using AcidBoy.Core.Cartridges;
 using AcidBoy.Core.Hardware;
 using AcidBoy.Core.Sgb;
 
-namespace AcidBoy.Tests;
+namespace AcidBoy.Tests.Core;
 
 public class SgbTests
 {

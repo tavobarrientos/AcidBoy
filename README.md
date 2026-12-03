@@ -525,7 +525,8 @@ docs/                  User and developer documentation
 public/                Logo, README banners, screenshots and the GitHub social preview
 site/                  Website: landing page and these docs (Astro + Starlight; docs/ is copied in at build time)
 .github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
-tests/AcidBoy.Tests    xUnit tests (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client)
+                       tests.yml: on pull requests, runs the core, desktop and/or server tests for the code changed
+tests/AcidBoy.Tests    xUnit tests, in Core/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
                        skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.
 ```

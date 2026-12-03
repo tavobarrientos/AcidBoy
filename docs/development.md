@@ -48,7 +48,7 @@ AcidBoy/
 │           └── wwwroot/              Dashboard CSS (generated), logo, favicon
 │
 ├── tests/
-│   ├── AcidBoy.Tests/                Core and desktop tests (xUnit)
+│   ├── AcidBoy.Tests/                Core and desktop tests (xUnit), in Core/ and Desktop/
 │   └── AcidBoy.Server.Tests/         Server integration tests (Testcontainers PostgreSQL)
 │
 ├── docs/                             This documentation
@@ -62,6 +62,7 @@ AcidBoy/
 dotnet build AcidBoy.slnx
 dotnet test tests/AcidBoy.Tests
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~NetworkLinkTests"
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."      # or .Desktop.
 dotnet test tests/AcidBoy.Server.Tests
 ACIDBOY_SERVER_URL=http://localhost:5280 dotnet test tests/AcidBoy.Server.Tests --filter "FullyQualifiedName~LiveServer"
 ```
@@ -76,6 +77,25 @@ Test ROMs (Blargg, Mooneye, dmg-acid2, cgb-acid2) are not in the repository. Run
 `acidboy rom.gb --headless`. Note that `dmg-acid2` matches its reference image only with `--gray`.
 
 Running the desktop app, or tests that touch `Settings`, writes to the real settings folder.
+
+### Tests on pull requests
+
+`.github/workflows/tests.yml` runs on every pull request when it is opened or updated, on Linux. It runs
+only the tests for the code the pull request changes:
+
+| Changed | Tests run |
+|---|---|
+| `src/AcidBoy.Core` | Core and desktop (the desktop app is built on the core) |
+| `src/AcidBoy.Desktop` | Desktop; also server when `Online/` or `Link/` changes |
+| `src/server/AcidBoy.Online.Contracts` | Desktop and server |
+| Anything else in `src/server` | Server (in Docker, like locally) |
+| `tests/...` | The group the test belongs to; the shared helpers run core and desktop |
+| Build files or the workflow | Everything |
+
+Docs and website changes run no tests. The **Tests** check sums up the result. Make that one
+required in branch protection, because the individual test jobs are skipped when they don't apply.
+New test classes go in `tests/AcidBoy.Tests/Core/` or `Desktop/`, because the workflow picks the groups by
+namespace.
 
 ## Website
 
