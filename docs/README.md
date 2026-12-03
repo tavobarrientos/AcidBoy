@@ -9,7 +9,7 @@ people who run the server.
 ```mermaid
 flowchart LR
     subgraph PC1["Player 1's PC"]
-        E1["AcidBoy emulator<br/>(AcidBoy.Desktop + AcidBoy.Core)"]
+        E1["AcidBoy emulator<br/>(AcidBoy.Desktop on<br/>AcidBoy.Client + AcidBoy.Core)"]
     end
     subgraph PC2["Player 2's PC"]
         E2["AcidBoy emulator"]
@@ -72,3 +72,31 @@ flowchart LR
 | `AcidBoy.Server` | `src/server/AcidBoy.Server` | The game server: auth, lobby, relay, results, admin dashboard |
 | `AcidBoy.Tests` | `tests/AcidBoy.Tests` | Emulator, desktop and shared client tests |
 | `AcidBoy.Server.Tests` | `tests/AcidBoy.Server.Tests` | Server integration tests (PostgreSQL in Docker) |
+
+How the projects depend on each other (arrows point at what a project references):
+
+```mermaid
+flowchart TB
+    subgraph ui["src/ui"]
+        Desktop["AcidBoy.Desktop<br/>Raylib + SDL3"]
+        Mobile["AcidBoy.Mobile<br/>.NET MAUI + SkiaSharp"]
+    end
+    subgraph infra["src/infra"]
+        Client["AcidBoy.Client<br/>shared app code, no packages"]
+        Core["AcidBoy.Core<br/>the emulator, no dependencies"]
+    end
+    subgraph server["src/server"]
+        Contracts["AcidBoy.Online.Contracts"]
+        Server["AcidBoy.Server"]
+    end
+    Desktop --> Client
+    Mobile --> Client
+    Client --> Core
+    Desktop --> Contracts
+    Server --> Contracts
+```
+
+`AcidBoy.Client` holds everything the two apps share that needs no platform code. The desktop uses its session,
+audio buffer, frame blending, palettes, filter and model definitions. The mobile app uses all of those plus the
+emulation thread (`EmulatorHost`) and the game library with its name and box-art lookup (`GameLibrary`,
+`GameDatabase`).

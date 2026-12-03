@@ -24,6 +24,8 @@ ROM twice keeps one entry. The library lists the most recently played games firs
 Each game shows its box art, its name, the console it's for, the time you've played it and when you last played
 it. Pauses don't count toward play time.
 
+<img src="../../public/screenshots/mobile-library.png" alt="The library with two test ROMs: cgb-acid2 for Game Boy Color and dmg-acid2 for Game Boy, each with a picture of its screen, its console and its play time" width="260">
+
 - **Names:** AcidBoy recognizes a game by its ROM's SHA-1 in the [No-Intro](https://no-intro.org) lists that
   [libretro-database](https://github.com/libretro/libretro-database) publishes, so a renamed file still gets its
   name. Region and revision tags are left out: "Legend of Zelda, The - Link's Awakening (USA, Europe) (Rev 2)"
@@ -61,6 +63,13 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 - **The picture** is scaled by whole numbers when that fills at least twice the Game Boy's size, so every
   pixel is the same size. The Super Game Boy border makes the picture 256x224.
 - The game pauses when you leave the app, lock the phone or take a call, and waits on the pause menu when you return.
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/mobile-play.png" alt="dmg-acid2 running in portrait, with the D-pad, A, B, Select and Start below the screen and fast-forward and pause above it" width="260"><br><sub>Playing</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-pause.png" alt="The pause menu: Resume, Reset, Settings and Quit to library" width="260"><br><sub>Pause menu</sub></td>
+  </tr>
+</table>
 
 ### Controllers
 
@@ -111,6 +120,14 @@ same defaults. Library has the one setting the desktop lacks, since the desktop 
 
 **Restore defaults**, under the categories, puts every setting back. Your games and saves stay.
 
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/mobile-settings.png" alt="The Settings page: Emulation, Picture, Sound, Controls and Library cards, each with its current values" width="260"><br><sub>Settings</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-settings-picture.png" alt="The Picture page: Filter, Effect strength, Frame blending and GBC color correction" width="260"><br><sub>Picture</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-crt.png" alt="cgb-acid2 with the CRT filter: curved screen, scanlines and a vignette" width="260"><br><sub>Filter: CRT</sub></td>
+  </tr>
+</table>
+
 ## Saves and storage
 
 Everything stays in the app's private storage: `roms/<sha1>.gb`, `saves/<sha1>.sav`, the pictures in
@@ -124,13 +141,37 @@ the background and when you quit the game.
 ## How it works
 
 ```mermaid
-flowchart LR
-    UI["PlayPage<br/>(UI thread)"] -- "touch / controller<br/>buttons" --> Host
-    Host["EmulatorHost<br/>(emulation thread)"] -- "RunFrame()" --> GB["GameBoy<br/>(AcidBoy.Core)"]
-    Host -- "samples" --> Ring["AudioRingBuffer"]
-    Ring --> Sink["Audio sink<br/>AudioTrack / AVAudioEngine"]
+flowchart TB
+    subgraph App["AcidBoy.Mobile"]
+        Lib["LibraryPage"]
+        UI["PlayPage<br/>(UI thread)"]
+        Updater["GameInfoUpdater"]
+        Sink["Audio sink<br/>AudioTrack / AVAudioEngine"]
+        Screen["Screen + touch controls<br/>(SkiaSharp, ScreenEffects)"]
+    end
+    subgraph Client["AcidBoy.Client"]
+        Library["GameLibrary<br/>roms/ · saves/ · library.json"]
+        Db["GameDatabase"]
+        Session["EmulatorSession<br/>(ROM + .sav)"]
+        Host["EmulatorHost<br/>(emulation thread)"]
+        Ring["AudioRingBuffer"]
+    end
+    subgraph Core["AcidBoy.Core"]
+        GB["GameBoy"]
+    end
+    Web["libretro on GitHub<br/>No-Intro lists · box art"]
+
+    Lib -- "add / open a game" --> Library
+    Library -- "opens" --> Session
+    Lib --> Updater --> Db -. HTTPS .-> Web
+    Updater -- "names, covers" --> Library
+    Lib -- "starts" --> UI
+    UI -- "touch / controller<br/>buttons" --> Host
+    Host -- "RunFrame()" --> Session --> GB
+    Host -- "samples" --> Ring --> Sink
     Host -- "newest frame" --> UI
-    UI -- "SkiaSharp canvas" --> Screen["Screen + touch controls"]
+    UI --> Screen
+    UI -- "play time" --> Library
 ```
 
 - **`AcidBoy.Client`** (`src/AcidBoy.Client`) holds what the desktop and mobile apps share: `EmulatorSession`

@@ -148,6 +148,7 @@ h1 { font-weight: 800; font-size: clamp(3.2rem, 8vw, 6rem); letter-spacing: -.03
 .button.primary:hover { background: #d4ff2a; border-color: #d4ff2a; }
 .button:active { transform: translateY(1px); }
 
+.platform-rows { display: grid; gap: .5rem; }
 .platforms { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
 .platforms li {
   font: 600 .85rem var(--display); color: var(--muted);
