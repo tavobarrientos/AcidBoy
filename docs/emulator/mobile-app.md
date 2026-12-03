@@ -80,16 +80,38 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 | Choice | What happens |
 |---|---|
 | **Two games on this phone** | Pick a second game from the library (the same one is fine: its second copy keeps its own save, `saves/<sha1>.2.sav`). The screen splits: side by side in landscape, stacked in portrait with the top half turned round for a player sitting opposite. Each half has its own buttons; tap a picture to hear that game |
-| **Host over Wi-Fi** | Waits for a player on the **Host port** (5738). The page shows this phone's address |
+| **Host over Wi-Fi** | Waits for a player on the **Host port** (5738). The page shows this phone's address. If the other player leaves, the phone waits again, so they can rejoin |
 | Found players / **Join by address** | The page lists players hosting on the same Wi-Fi (phones and computers) as it opens; tap one to join, or type an address such as `192.168.1.5` or `name:port` |
-| **Host over Bluetooth** | Waits for a nearby phone, with no network needed |
+| **Host over Bluetooth** | Waits for a nearby phone, with no network needed. Like Wi-Fi, it waits again if the other player leaves |
 | **Find a phone over Bluetooth** | Lists phones hosting over Bluetooth; tap one to join |
-| **Disconnect** | Unplugs the cable |
+| **Disconnect** | Unplugs the cable. On the host it also stops hosting |
 
 Android and iPhone link with each other both ways, and a phone links with the desktop app over Wi-Fi. While
-linked, fast-forward is off, and a banner says why the game waits ("Misty paused the game; waiting...").
-Pausing or leaving the app pauses the game for both players. If the other player leaves, a message says so and
-the game goes on alone.
+linked, fast-forward is off. If the other player leaves, a message says so and the game goes on alone; a host adds
+that it is still hosting.
+
+#### How linked games keep time
+
+Two Game Boys with a cable between them run on their own: one can be on the title screen while the other walks
+around town. Linked games in AcidBoy do the same, so neither slows the other down. Only when **both** games use
+the cable (Pokémon's Cable Club, a Tetris match) do they run in step, a few frames apart at most. Then a banner
+says why a game waits ("Misty paused the game; waiting..."), and pausing or leaving the app holds up the other
+player too.
+
+Phones always allow four frames between the games, the desktop's **Network sync: Internet**, since a Wi-Fi or
+Bluetooth round trip is longer than the half frame of the LAN setting. There is no setting for it on the phone,
+and a desktop on the LAN setting follows the phone. See [Lockstep](link-cable.md#lockstep).
+
+#### Connecting
+
+- **Same network:** both players need to be on the same local network. Searching finds hosts on the same subnet only;
+  otherwise type the host's address.
+- **Phone and computer:** some routers, mesh systems in particular, put phones and computers on different
+  subnets and let the phone reach the computer but not the other way round. If joining a phone that hosts fails,
+  let the computer host and join it from the phone.
+- **Firewall:** a computer that hosts must let AcidBoy through its firewall (Windows asks the first time).
+- **Speed:** build and install the app in Release (`-c Release`). A Debug build on Android runs the emulator
+  without optimizations, too slowly for full speed, and the sound breaks up even without a link.
 
 The first time, Bluetooth asks for permission: **Nearby devices** on Android 12+, location on Android 8-11 (which
 those versions need to search for Bluetooth devices), and Bluetooth on iOS. iOS also asks to use the local
@@ -208,16 +230,18 @@ flowchart TB
     LinkUi -- "second game / network link" --> Host
     LinkUi --> Net
     Ble -- "PacketStream" --> Net
-    Host -- "lockstep" --> Net
+    Host -- "link" --> Net
 ```
 
 - **`AcidBoy.Client`** (`src/AcidBoy.Client`) holds what the desktop and mobile apps share: `EmulatorSession`
   (a ROM and its save), `GameLibrary`, `GameDatabase` (names and box art), `EmulatorHost`, `AudioRingBuffer`, `FrameBlender`, `DmgPalettes`
   and the link cable (`Link/`: `NetworkLink`, `LinkStepping`, `LinkDiscovery`, `PacketStream`).
-- **Link cable:** `EmulatorHost` runs a second game interleaved with the first (`AttachPartner`), or runs in
-  lockstep with a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread. Buttons are kept
-  per player. `LinkManager` (in the app) opens the links; Wi-Fi uses TCP, and Bluetooth uses `IBleLink`, which
-  wraps each platform's GATT code in a `PacketStream`.
+- **Link cable:** `EmulatorHost` runs a second game interleaved with the first (`AttachPartner`), or runs with a
+  `NetworkLink` (`AttachNetwork`): freely while the cable is idle, in lockstep while both games use it. It calls the
+  link only on its emulation thread. Buttons are kept
+  per player. `LinkManager` (in the app) opens the links, always with the 4-frame lead, and hosts again when a
+  guest leaves (`HostAgain`); Wi-Fi uses TCP, and Bluetooth uses `IBleLink`, which wraps each platform's GATT code
+  in a `PacketStream`.
 - **`EmulatorHost`** runs the console on its own thread. With sound on, the audio device sets the pace, as on
   the desktop: the host keeps about 50 ms of sound queued and runs frames only when the queue drops below that.
   With sound off it runs at the console's 59.73 frames per second. Buttons from touch and from controllers are

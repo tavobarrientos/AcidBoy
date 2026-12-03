@@ -18,7 +18,7 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one c
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windowed (no ROM: opens the menu)
 dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
-dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app alone; -t:Run to deploy, net10.0-ios on macOS
+dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app alone; -c Release -t:Run to deploy (Debug runs too slowly on a phone), net10.0-ios on macOS
 docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # server on :5280
 cd site && npm install && npm run dev                                     # website (landing + docs) on :4321
 dotnet ef migrations add <Name> --project src/server/AcidBoy.Server --output-dir Data/Migrations          # local tool (dotnet tool restore)
