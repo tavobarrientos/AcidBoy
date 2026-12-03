@@ -26,7 +26,7 @@ public static class IosGamepads
         foreach (var controller in GCController.Controllers)
         {
             if (controller.ExtendedGamepad is not { } pad) continue;
-            long device = controller.Handle.ToInt64(); // tells the controllers apart for two linked players
+            long device = ((IntPtr)controller.Handle).ToInt64(); // tells the controllers apart for two linked players
             pad.ValueChangedHandler = (gamepad, _) => Read(device, gamepad);
             count++;
         }

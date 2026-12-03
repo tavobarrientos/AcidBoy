@@ -106,7 +106,7 @@ public sealed class AppleBleLink : IBleLink
                 Subscribed.TrySetException(new IOException($"Could not start the Bluetooth server: {error.LocalizedDescription}"));
                 return;
             }
-            peripheral.StartAdvertising(new StartAdvertisingOptions { LocalName = name, ServiceUUIDs = [ServiceUuid] });
+            peripheral.StartAdvertising(new StartAdvertisingOptions { LocalName = name, ServicesUUID = [ServiceUuid] });
         }
 
         public override void AdvertisingStarted(CBPeripheralManager peripheral, NSError? error)
