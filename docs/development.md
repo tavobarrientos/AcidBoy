@@ -119,7 +119,7 @@ dotnet workload install maui-android                           # once (plus maui
 dotnet build src/AcidBoy.Mobile -f net10.0-android
 dotnet build src/AcidBoy.Mobile -f net10.0-android -t:Run       # install and start on a phone or emulator
 dotnet publish src/AcidBoy.Mobile -f net10.0-android -c Release -o out   # out/io.barrientos.acidboy-Signed.apk
-dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, with Xcode
+dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, with Xcode; add -p:AcidBoyIosOnly=true without the Android workload
 ```
 
 - **Android** needs a JDK 17 or newer and the Android SDK (Visual Studio or Android Studio installs both). Run it
