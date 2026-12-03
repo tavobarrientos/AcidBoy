@@ -170,4 +170,15 @@ public sealed class EmulatorHostTests : IDisposable
         host.FastForward = 0;
         Assert.Equal(1, host.FastForward);
     }
+
+    [Fact]
+    public void Pausing_And_Resuming_After_Dispose_Do_Nothing()
+    {
+        // The mobile app disposes the host on Quit, then the page closing pauses it again.
+        var host = new EmulatorHost(Session()) { SoundEnabled = false };
+        host.Resume();
+        host.Dispose();
+        host.Pause();
+        host.Resume();
+    }
 }
