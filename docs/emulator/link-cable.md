@@ -43,11 +43,24 @@ as the desktop (`LinkStepping.RunLocalFrame`):
 Bluetooth LE connection between phones, or a WebSocket stream to the [relay](../server/relay.md) for AcidBoy
 Online.
 
+### Free running
+
+Two Game Boys joined by a cable run on their own clocks: one can be on the title screen while the other plays.
+AcidBoy does the same. A game **uses the cable** while its serial port is requested (SC bit 7), a byte is on its way,
+or it touched the port within the last second (`IdleDots`). Each side tells the other when its use starts and stops
+(`InUse` message). Until **both** games use the cable, neither waits for the other: each counts the partner's clock
+as level with its own (an offset that follows the partner), so lockstep later starts with nobody behind. A game
+listening alone, like Tetris's title screen waiting for a second player, has nobody to wait for either.
+
+A byte sent while the other game is not listening is lost, as on real hardware: the other game reads it as nobody
+answering.
+
 ### Lockstep
 
-Each side counts the dots it has emulated since the cable was plugged in (`LocalTime`) and reports
-it to the partner after every slice (`Time` message). A side may only run while it is less than
-`MaxLead` ahead of the partner's last reported time.
+While both games use the cable (`Synced`), each side counts the dots it has emulated since the cable was plugged in
+(`LocalTime`) and reports it to the partner after every slice (`Time` message). A side may only run while it is less
+than the lead ahead of the partner's last reported time. Each side sends the lead it wants (`MaxLead`, in a `Lead`
+message) and both run with the larger one.
 
 | Setting | `MaxLead` | Use |
 |---|---|---|
@@ -56,9 +69,10 @@ it to the partner after every slice (`Time` message). A side may only run while 
 
 The lead must cover a round trip: a side that runs out of lead waits for the partner's next `Time`. Half a frame
 (about 8 ms) is shorter than a Wi-Fi round trip (5-30 ms, with spikes), so two consoles on the LAN setting over
-Wi-Fi both crawl, at about 40% speed with gaps in the sound. The mobile app therefore always uses 4 frames, and has
-no Network sync setting. One loose side is enough: the other is never held back, so a phone keeps a desktop on the
-LAN setting at full speed too. On a computer, use **Network sync: Internet** over Wi-Fi.
+Wi-Fi both crawl, at about 40% speed with gaps in the sound, and even at full average speed a side that keeps
+running out of lead stalls on almost every frame. The mobile app therefore always asks for 4 frames, and has no
+Network sync setting. Since both sides use the larger lead, a desktop on the LAN setting linked with a phone runs
+with 4 frames too. Between two computers over Wi-Fi, choose **Network sync: Internet** on either one.
 
 Three rules keep games such as Pokémon's Cable Club correct at any lead:
 
@@ -77,7 +91,7 @@ Three rules keep games such as Pokémon's Cable Club correct at any lead:
 If the master's 8 bits finish before the reply arrives, the master pauses (`Serial.WaitingForLink`)
 until it does. The other side shows why it is waiting (see [Status](#status-on-screen)).
 
-### Wire protocol (version 4)
+### Wire protocol (version 5)
 
 Each message is a type byte followed by its payload. Integers are little-endian.
 
@@ -90,6 +104,8 @@ Each message is a type byte followed by its payload. Integers are little-endian.
 | 5 | `Bye` | — | Unplugging (a clean disconnect) |
 | 6 | `Activity` | `u8`: 0 running, 1 paused, 2 in menu, 3 no game | When it changes |
 | 7 | `Ping` | — | After 1 s without sending anything |
+| 8 | `Lead` | `i64` dots this side wants to be allowed ahead | After `Hello`, and when the setting changes |
+| 9 | `InUse` | `u8`: 1 while this side's game uses the cable, 0 after a second without | When it changes |
 
 The version is checked first, so a different version is refused with a clear message instead of
 misreading the payload. Bump `ProtocolVersion` whenever the format changes.
@@ -99,6 +115,7 @@ misreading the payload. Bump `ProtocolVersion` whenever the format changes.
 | 2 | `Hello` carries the ROM SHA-1 |
 | 3 | `Activity` and `Ping` |
 | 4 | `Transfer` carries its emulated time |
+| 5 | `Lead`: both sides run with the larger lead. `InUse`: the games run freely until both use the cable |
 
 ### Liveness
 
@@ -142,6 +159,11 @@ thread takes it with `TryEnter` only, to apply transfers between frames.
    or you can use [AcidBoy Online](online-client.md) instead, which needs no port forwarding.
 
 Phones and computers can host and join each other in any mix.
+
+A host keeps hosting when its guest leaves (unplugs or loses the connection): it waits again on the same port, so
+the guest can rejoin without the host doing anything. **Disconnect** on the host stops hosting. Joining a phone that
+hosts needs a direct route to it; a router that puts the phone and the computer on different subnets often lets the
+phone reach the computer but not the other way round, so let the computer host then.
 
 ### LAN discovery (`Link/LinkDiscovery.cs`)
 

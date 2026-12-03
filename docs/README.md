@@ -47,7 +47,7 @@ flowchart LR
 | Emulator | [Emulator core](emulator/core.md) | CPU, bus timing, PPU, APU, hardware models, Super Game Boy, cartridges and saves |
 | | [Desktop app](emulator/desktop-app.md) | Window, main loop, menus, settings, controls, controllers, video effects, command line |
 | | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, saves, how it's built |
-| | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 4) |
+| | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 5) |
 | | [Online client](emulator/online-client.md) | Sign-in, lobby, chat, challenges, friends, match history, records and leaderboards in the emulator |
 | | [Win detection](emulator/win-detection.md) | Result trackers for Tetris, Dr. Mario and Pokémon, and how to add a game |
 | Game server | [Server overview](server/overview.md) | Components, configuration, deployment |

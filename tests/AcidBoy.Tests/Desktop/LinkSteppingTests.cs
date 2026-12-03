@@ -41,7 +41,8 @@ public class LinkSteppingTests
             Thread.Sleep(5);
         }
 
-        GameBoy gb = LinkTests.Create([0x18, 0xFE]);
+        NetworkLinkTests.UseTheCable(join, host); // an idle cable would let it run freely
+        GameBoy gb = LinkTests.Create(NetworkLinkTests.UsesTheCable);
         host.Attach(gb);
         long ran = LinkStepping.RunNetworkFrame(host, gb, waitMs: 20, out bool complete);
         Assert.False(complete); // the partner never ran, so only half a frame of lead was allowed

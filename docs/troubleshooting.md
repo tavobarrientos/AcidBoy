@@ -15,7 +15,7 @@
 | "X is in the menu; waiting..." / "X paused the game" | The other player opened the menu or paused; linked games run together. The chat (**T**) doesn't pause |
 | "X is not responding (Ns)" | No message from the other emulator for 4 s or more (frozen window, network problem). After 20 s the link closes on its own |
 | One side shows "Linked" and the other doesn't | Check both consoles' `link:` lines and the server's `Match … ended` line; they show who unplugged and why |
-| Game freezes or shows garbage in a link menu (e.g. Pokémon's "PLEASE WAIT!") | Make sure both players run the same AcidBoy version (link protocol 4; an older one is refused with a message). Don't reset or reload a game while linked |
+| Game freezes or shows garbage in a link menu (e.g. Pokémon's "PLEASE WAIT!") | Make sure both players run the same AcidBoy version (link protocol 5; an older one is refused with a message). Don't reset or reload a game while linked |
 | "The other player runs an incompatible AcidBoy" | Different link protocol versions; update both |
 | Direct link: "Connection refused" | The host isn't hosting, a firewall blocks port 5738, or the port isn't forwarded. Use AcidBoy Online instead to avoid port forwarding |
 | Can't challenge a player | They must be in your channel or room (or be a friend), and neither of you may already be linked. Unplug first: **Online → Unplug link cable** |

@@ -1001,6 +1001,13 @@ internal sealed class DesktopApp
             _net = null;
             _stalledSince = -1;
             EndOnlineMatch();
+            // A direct host keeps hosting after its guest leaves, so the guest (or someone else) can join again.
+            // Online links and joined links have no port of their own (Port 0) and end here.
+            if (closed.IsHost && closed.Port > 0 && _netAnnounced)
+            {
+                StartHost(closed.Port);
+                message += $"; still hosting on port {closed.Port}";
+            }
             ShowMessage(message);
             _toasts.Show(message, 8); // stays visible longer than the corner message
         };

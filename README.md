@@ -233,11 +233,12 @@ or a computer, or Bluetooth with another phone, Android and iPhone alike. See [M
 <details>
 <summary><b>How network sync works</b></summary>
 
-Network play runs in **lockstep**. Each side reports how far it has emulated and never runs more than
-half a frame ahead of the other (**Network sync: LAN**), so games see the same timing as with a real
+Linked games run on their own clocks, like two Game Boys, until both use the cable (Pokémon's Cable Club,
+a Tetris match). Then they run in **lockstep**: each side reports how far it has emulated and never runs more
+than half a frame ahead of the other (**Network sync: LAN**), so games see the same timing as with a real
 cable. Latency therefore slows both games down. **Network sync: Internet** allows four frames of drift,
 which keeps high-latency links playable. Use it over Wi-Fi too: a Wi-Fi round trip is longer than half a frame.
-Phones always use it.
+Phones always use it, and both sides run with the looser of the two settings.
 
 Link transfers are timestamped, and a listening game never runs ahead of its partner, so link protocols
 stay correct at any drift. See [Link cable](docs/emulator/link-cable.md) for details.
@@ -559,7 +560,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - There are no save states or MBC1 multicart (MBC1M) detection yet.
 - The link cable transfers whole bytes; the 8 bits are not clocked individually.
-- Network play needs both sides to use the same AcidBoy version (link protocol 4).
+- Network play needs both sides to use the same AcidBoy version (link protocol 5).
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.

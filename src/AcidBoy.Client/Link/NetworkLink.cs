@@ -19,10 +19,15 @@ public enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame = 
 /// Link cable between two AcidBoy instances over any byte stream: direct TCP (same PC, LAN, or
 /// internet with a forwarded port) or a server relay (<see cref="Connect"/>).
 /// <para>
+/// <b>Free running:</b> each game runs at its own pace until both use the cable (<see cref="Synced"/>), as two
+/// Game Boys would. A game uses the cable when it touched its serial port within <see cref="IdleDots"/>; each side
+/// tells the other when that starts and stops.
+/// </para>
+/// <para>
 /// <b>Lockstep:</b> each side counts the dots it has emulated since the cable was plugged in
-/// (<see cref="LocalTime"/>) and reports it to the partner after every slice. A side may only run
-/// while it is less than <see cref="MaxLead"/> ahead of the partner, so the two consoles never
-/// drift apart by more than that.
+/// (<see cref="LocalTime"/>) and reports it to the partner after every slice. While both games use the cable, a side
+/// may only run while it is less than <see cref="Lead"/> ahead of the partner. Until then the partner's clock is
+/// taken as level with ours (an offset that follows it), so lockstep starts with nobody behind.
 /// </para>
 /// <para>
 /// <b>Transfers:</b> the master's byte is sent with the emulated time its transfer started. The
@@ -48,7 +53,7 @@ public sealed class NetworkLink : ISerialLink, IDisposable
     /// 3: <c>Activity</c> (why a side stopped) and <c>Ping</c> (heartbeat while nothing else is sent).
     /// 4: <c>Transfer</c> carries the emulated time the transfer started.
     /// </summary>
-    public const int ProtocolVersion = 4;
+    public const int ProtocolVersion = 5;
 
     /// <summary>A heartbeat goes out when nothing else was sent for this long.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
@@ -59,7 +64,7 @@ public sealed class NetworkLink : ISerialLink, IDisposable
     /// <summary>Emulated time between sync messages.</summary>
     public const int SliceDots = 70224 / 8;
 
-    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7 }
+    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9 }
 
     private readonly ConcurrentQueue<(Message Type, long Value, string? Text, byte[]? Hash)> _inbox = new();
     private readonly SemaphoreSlim _arrived = new(0);
@@ -82,6 +87,10 @@ public sealed class NetworkLink : ISerialLink, IDisposable
     private long _sliceStart;
     private long _localTime;
     private long _peerTime;
+    // The partner's clock in ours is _peerTime - _offset. While the cable is idle the offset follows the partner, so
+    // neither side waits for the other; it freezes while the games use the cable (see InUse).
+    private long _offset;
+    private long _lastUse = long.MinValue / 2, _seenRequests;
     private long _lastHeard;  // Stopwatch timestamps; _lastHeard is written by the read thread
     private long _lastSent;
     private LinkActivity? _sentActivity;
@@ -119,8 +128,28 @@ public sealed class NetworkLink : ISerialLink, IDisposable
     /// <summary>True once the handshake completed and both sides run the exact same ROM.</summary>
     public bool SameRom => PeerRomHash is not null && PeerRomHash.AsSpan().SequenceEqual(_romHash) && _romHash.AsSpan().ContainsAnyExcept((byte)0);
 
-    /// <summary>How far ahead of the partner this side may run, in dots.</summary>
-    public long MaxLead { get; set; } = 70224 / 2;
+    /// <summary>
+    /// How far ahead of the partner this side would like to run, in dots. Both sides tell each other theirs and run with
+    /// the larger (<see cref="Lead"/>): a lead shorter than a round trip makes both games wait on every frame, and a
+    /// side that needs more (a phone on Wi-Fi) must not be held back by a partner that asked for less.
+    /// </summary>
+    public long MaxLead
+    {
+        get => Interlocked.Read(ref _maxLead);
+        set
+        {
+            Interlocked.Exchange(ref _maxLead, value);
+            if (_state == LinkState.Connected) Send(Message.Lead, value);
+        }
+    }
+
+    private long _maxLead = 70224 / 2, _peerLead;
+
+    /// <summary>The lead the partner asked for (0 until it said).</summary>
+    public long PeerMaxLead => Interlocked.Read(ref _peerLead);
+
+    /// <summary>The lead both sides run with: the larger of the two.</summary>
+    public long Lead => Math.Max(MaxLead, PeerMaxLead);
 
     /// <summary>
     /// How far ahead of the partner this side may run while its game listens for the partner's
@@ -130,6 +159,26 @@ public sealed class NetworkLink : ISerialLink, IDisposable
     /// sent "in time". A little lead is kept so two listening sides can still take turns.
     /// </summary>
     public long ListeningLead { get; set; } = SliceDots / 2;
+
+    /// <summary>
+    /// How long after the games last used the cable the two consoles stop being kept in step: one second.
+    /// </summary>
+    public const long IdleDots = 4194304;
+
+    /// <summary>True while this side's game uses the cable, or did within <see cref="IdleDots"/>.</summary>
+    public bool InUse { get; private set; }
+
+    /// <summary>True while the partner's game uses the cable, as it last said.</summary>
+    public bool PeerInUse => Volatile.Read(ref _peerInUse);
+
+    private bool _peerInUse;
+
+    /// <summary>
+    /// True while both games use the cable: the consoles then run in lockstep. Otherwise each runs freely at its own
+    /// pace, as two Game Boys with a cable nobody uses would (a game listening for a partner that does not send, like a
+    /// title screen waiting for a second player, has nothing to wait for).
+    /// </summary>
+    public bool Synced => InUse && PeerInUse;
 
     /// <summary>Dots emulated by this side since the connection was made.</summary>
     public long LocalTime
@@ -288,6 +337,7 @@ public sealed class NetworkLink : ISerialLink, IDisposable
                 Interlocked.Exchange(ref _lastHeard, Stopwatch.GetTimestamp());
                 _state = LinkState.Connected;
                 SendHello();
+                Send(Message.Lead, MaxLead);
                 ReadLoop(stream);
             }
             catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException or ObjectDisposedException
@@ -368,6 +418,16 @@ public sealed class NetworkLink : ISerialLink, IDisposable
                     ReadExactly(stream, buffer[..1]);
                     Enqueue(type, buffer[0]);
                     break;
+                case Message.InUse:
+                    ReadExactly(stream, buffer[..1]);
+                    Volatile.Write(ref _peerInUse, buffer[0] != 0);
+                    _arrived.Release();
+                    break;
+                case Message.Lead:
+                    ReadExactly(stream, buffer[..8]);
+                    Interlocked.Exchange(ref _peerLead, Math.Max(0, BinaryPrimitives.ReadInt64LittleEndian(buffer)));
+                    _arrived.Release(); // a longer lead may let a waiting side run
+                    break;
                 case Message.Ping:
                     _arrived.Release(); // nothing to apply; it only proves the partner is alive
                     break;
@@ -406,9 +466,10 @@ public sealed class NetworkLink : ISerialLink, IDisposable
     private void ApplyDue()
     {
         if (_state != LinkState.Connected) return;
-        while (_pendingTransfers.TryPeek(out var transfer) && (_serial is null || transfer.Time <= _localTime))
+        while (_pendingTransfers.TryPeek(out var transfer) && (_serial is null || transfer.Time - _offset <= _localTime))
         {
             _pendingTransfers.TryDequeue(out _);
+            _lastUse = _localTime;
             // Not attached (no game): an unplugged port reads 0xFF.
             byte reply = _serial?.ReceiveFromMaster(transfer.Data) ?? 0xFF;
             Send(Message.Reply, reply);
@@ -453,6 +514,7 @@ public sealed class NetworkLink : ISerialLink, IDisposable
     void ISerialLink.TransferStarted(byte data)
     {
         long time = _localTime + (_running is { } gb ? gb.Bus.ElapsedDots - _sliceStart : 0);
+        _lastUse = time;
         Span<byte> message = stackalloc byte[10];
         message[0] = (byte)Message.Transfer;
         BinaryPrimitives.WriteInt64LittleEndian(message[1..], time);
@@ -530,10 +592,19 @@ public sealed class NetworkLink : ISerialLink, IDisposable
             lock (_emulation)
             {
                 ApplyDue();
-                long lead = gb.Serial.WaitingForExternalClock ? Math.Min(MaxLead, ListeningLead) : MaxLead;
-                allowed = Interlocked.Read(ref _peerTime) + lead - _localTime;
+                long peer = Interlocked.Read(ref _peerTime);
+                bool inUse = UpdateInUse(gb);
+                if (inUse != InUse)
+                {
+                    InUse = inUse;
+                    Send(Message.InUse, inUse ? 1 : 0);
+                }
+                if (!Synced) _offset = peer - _localTime; // the cable is idle on a side: the partner counts as level with us
+                long full = Lead;
+                long lead = gb.Serial.WaitingForExternalClock ? Math.Min(full, ListeningLead) : full;
+                allowed = peer - _offset + lead - _localTime;
                 // Stop exactly where the partner's next byte is due, so it is applied on time.
-                untilTransfer = _pendingTransfers.TryPeek(out var next) ? next.Time - _localTime : long.MaxValue;
+                untilTransfer = _pendingTransfers.TryPeek(out var next) ? next.Time - _offset - _localTime : long.MaxValue;
             }
             if (gb.Serial.WaitingForLink || allowed <= 0)
             {
@@ -567,6 +638,18 @@ public sealed class NetworkLink : ISerialLink, IDisposable
         return done;
     }
 
+    /// <summary>Whether the game uses the cable now or did within <see cref="IdleDots"/>. Holds <see cref="_emulation"/>.</summary>
+    private bool UpdateInUse(GameBoy gb)
+    {
+        Serial serial = gb.Serial;
+        if (serial.TransferRequested || serial.WaitingForLink || !_pendingTransfers.IsEmpty || serial.TransferRequests != _seenRequests)
+        {
+            _seenRequests = serial.TransferRequests;
+            _lastUse = _localTime;
+        }
+        return _localTime - _lastUse < IdleDots;
+    }
+
     private void SendHello()
     {
         byte[] title = Encoding.UTF8.GetBytes(_title);
@@ -585,12 +668,12 @@ public sealed class NetworkLink : ISerialLink, IDisposable
         Span<byte> message = stackalloc byte[9];
         message[0] = (byte)type;
         int length = 1;
-        if (type == Message.Time)
+        if (type is Message.Time or Message.Lead)
         {
             BinaryPrimitives.WriteInt64LittleEndian(message[1..], value);
             length = 9;
         }
-        else if (type is Message.Reply or Message.Activity)
+        else if (type is Message.Reply or Message.Activity or Message.InUse)
         {
             message[1] = (byte)value;
             length = 2;
