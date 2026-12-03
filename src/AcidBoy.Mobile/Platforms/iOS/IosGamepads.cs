@@ -22,33 +22,41 @@ public static class IosGamepads
 
     private static void Refresh()
     {
-        var pads = GCController.Controllers.Select(c => c.ExtendedGamepad).OfType<GCExtendedGamepad>().ToList();
-        foreach (var pad in pads)
-            pad.ValueChangedHandler = (gamepad, _) => Read(gamepad);
-        Gamepads.SetConnectedCount(pads.Count);
+        int count = 0;
+        foreach (var controller in GCController.Controllers)
+        {
+            if (controller.ExtendedGamepad is not { } pad) continue;
+            long device = controller.Handle.ToInt64(); // tells the controllers apart for two linked players
+            pad.ValueChangedHandler = (gamepad, _) => Read(device, gamepad);
+            count++;
+        }
+        Gamepads.SetConnectedCount(count);
     }
 
-    private static bool s_menuWasDown;
+    private static readonly HashSet<long> s_menuDown = [];
 
-    private static void Read(GCExtendedGamepad pad)
+    private static void Read(long device, GCExtendedGamepad pad)
     {
         float threshold = Gamepads.StickThreshold;
         float x = pad.LeftThumbstick.XAxis.Value, y = pad.LeftThumbstick.YAxis.Value;
-        Gamepads.Set(Button.Left, pad.DPad.Left.IsPressed || x < -threshold);
-        Gamepads.Set(Button.Right, pad.DPad.Right.IsPressed || x > threshold);
-        Gamepads.Set(Button.Up, pad.DPad.Up.IsPressed || y > threshold);
-        Gamepads.Set(Button.Down, pad.DPad.Down.IsPressed || y < -threshold);
+        Gamepads.Set(device, Button.Left, pad.DPad.Left.IsPressed || x < -threshold);
+        Gamepads.Set(device, Button.Right, pad.DPad.Right.IsPressed || x > threshold);
+        Gamepads.Set(device, Button.Up, pad.DPad.Up.IsPressed || y > threshold);
+        Gamepads.Set(device, Button.Down, pad.DPad.Down.IsPressed || y < -threshold);
         // By position, like the desktop: east = A, south and west = B.
-        Gamepads.Set(Button.A, pad.ButtonB.IsPressed);
-        Gamepads.Set(Button.B, pad.ButtonA.IsPressed || pad.ButtonX.IsPressed);
-        Gamepads.Set(Button.Start, pad.ButtonMenu.IsPressed);
-        Gamepads.Set(Button.Select, pad.ButtonOptions?.IsPressed ?? false);
+        Gamepads.Set(device, Button.A, pad.ButtonB.IsPressed);
+        Gamepads.Set(device, Button.B, pad.ButtonA.IsPressed || pad.ButtonX.IsPressed);
+        Gamepads.Set(device, Button.Start, pad.ButtonMenu.IsPressed);
+        Gamepads.Set(device, Button.Select, pad.ButtonOptions?.IsPressed ?? false);
 
         // Fast-forward, as on the desktop: right shoulder or right trigger.
         Gamepads.SetFastForward(pad.RightShoulder.IsPressed || pad.RightTrigger.Value > threshold);
 
         bool menu = pad.ButtonHome?.IsPressed ?? false;
-        if (menu && !s_menuWasDown) Gamepads.Menu();
-        s_menuWasDown = menu;
+        lock (s_menuDown)
+        {
+            if (menu && s_menuDown.Add(device)) Gamepads.Menu();
+            else if (!menu) s_menuDown.Remove(device);
+        }
     }
 }

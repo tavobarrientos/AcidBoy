@@ -6,12 +6,30 @@ namespace AcidBoy.Mobile.Game;
 
 /// <summary>
 /// The on-screen Game Boy: where the picture goes and where the buttons are, for the current size and orientation.
-/// All coordinates are canvas pixels. Portrait puts the screen on top and the controls below it; landscape puts the
-/// screen in the middle with the D-pad on the left and A/B on the right.
+/// Portrait puts the screen on top and the controls below it; landscape puts the screen in the middle with the D-pad
+/// on the left and A/B on the right.
+/// <para>
+/// It lays out inside a <see cref="Region"/> of the canvas: the whole canvas for one player, or half of it for each
+/// player of two linked games. A region can be <see cref="Rotated"/> by 180 degrees, so a second player sitting
+/// opposite sees their Game Boy the right way up. The layout rectangles (<see cref="Screen"/>, ...) are in the
+/// region's own coordinates: draw them after <see cref="ApplyTransform"/>. Hit tests take canvas points.
+/// </para>
 /// </summary>
 public sealed class TouchControls
 {
     private float _unit = 1; // one density-independent point in pixels
+
+    /// <summary>The part of the canvas these controls occupy, in canvas pixels.</summary>
+    public SKRect Region { get; private set; }
+
+    /// <summary>Turned upside down, for the player on the far side of the phone.</summary>
+    public bool Rotated { get; private set; }
+
+    /// <summary>The pause button is shown (only one player's controls have it).</summary>
+    public bool ShowPause { get; private set; } = true;
+
+    /// <summary>The fast-forward button is shown (not while a link cable is plugged in).</summary>
+    public bool ShowFastForward { get; private set; } = true;
 
     public SKRect Screen { get; private set; }
     public SKPoint DPad { get; private set; }
@@ -26,17 +44,45 @@ public sealed class TouchControls
     public SKRect FastForward { get; private set; }
     public bool ButtonsVisible { get; private set; } = true;
 
-    public void Layout(float width, float height, int frameWidth, int frameHeight, float density, bool buttonsVisible)
+    /// <summary>Lays out one player's controls over the whole canvas.</summary>
+    public void Layout(float width, float height, int frameWidth, int frameHeight, float density, bool buttonsVisible) =>
+        Layout(SKRect.Create(width, height), rotated: false, frameWidth, frameHeight, density, buttonsVisible);
+
+    /// <summary>
+    /// Lays out inside <paramref name="region"/>. <paramref name="portrait"/> forces the portrait layout (each half of a
+    /// landscape screen is about square, and the portrait layout suits it best).
+    /// </summary>
+    public void Layout(SKRect region, bool rotated, int frameWidth, int frameHeight, float density, bool buttonsVisible,
+                       bool portrait = false, bool showPause = true, bool showFastForward = true)
     {
+        Region = region;
+        Rotated = rotated;
+        ShowPause = showPause;
+        ShowFastForward = showFastForward;
+        float width = region.Width, height = region.Height;
         float u = _unit = Math.Max(density, 1);
         ButtonsVisible = buttonsVisible;
         float pauseSize = 40 * u;
         Pause = SKRect.Create(width - pauseSize - 10 * u, 10 * u, pauseSize, pauseSize);
         FastForward = SKRect.Create(Pause.Left - pauseSize - 12 * u, Pause.Top, pauseSize, pauseSize);
 
-        if (width <= height) LayoutPortrait(width, height, frameWidth, frameHeight, u, pauseSize);
+        if (portrait || width <= height) LayoutPortrait(width, height, frameWidth, frameHeight, u, pauseSize);
         else LayoutLandscape(width, height, frameWidth, frameHeight, u, pauseSize);
     }
+
+    /// <summary>Moves (and turns) the canvas so the layout rectangles land in <see cref="Region"/>. Wrap in Save/Restore.</summary>
+    public void ApplyTransform(SKCanvas canvas)
+    {
+        canvas.Translate(Region.Left, Region.Top);
+        if (Rotated) canvas.RotateDegrees(180, Region.Width / 2, Region.Height / 2);
+    }
+
+    /// <summary>A canvas point in the region's own coordinates.</summary>
+    public SKPoint ToLocal(SKPoint p) =>
+        Rotated ? new SKPoint(Region.Right - p.X, Region.Bottom - p.Y) : new SKPoint(p.X - Region.Left, p.Y - Region.Top);
+
+    /// <summary>The canvas point lies in these controls' region.</summary>
+    public bool Contains(SKPoint p) => Region.Contains(p);
 
     private void LayoutPortrait(float width, float height, int frameWidth, int frameHeight, float u, float pauseSize)
     {
@@ -86,12 +132,12 @@ public sealed class TouchControls
         return (frameWidth * scale, frameHeight * scale);
     }
 
-    /// <summary>The buttons held by these touches, one bit per <see cref="Button"/>.</summary>
+    /// <summary>The buttons held by these touches (canvas points), one bit per <see cref="Button"/>.</summary>
     public int Hit(IEnumerable<SKPoint> touches)
     {
         if (!ButtonsVisible) return 0;
         int mask = 0;
-        foreach (var p in touches) mask |= Hit(p);
+        foreach (var p in touches) mask |= Hit(ToLocal(p));
         return mask;
     }
 
@@ -122,9 +168,12 @@ public sealed class TouchControls
         return 0;
     }
 
-    public bool HitPause(SKPoint p) => Inflate(Pause, 8 * _unit).Contains(p);
+    /// <summary>The canvas point lies on the game's picture (tapping the other player's picture switches the sound to it).</summary>
+    public bool HitScreen(SKPoint p) => Region.Contains(p) && Screen.Contains(ToLocal(p));
 
-    public bool HitFastForward(SKPoint p) => ButtonsVisible && Inflate(FastForward, 6 * _unit).Contains(p);
+    public bool HitPause(SKPoint p) => ShowPause && Inflate(Pause, 8 * _unit).Contains(ToLocal(p));
+
+    public bool HitFastForward(SKPoint p) => ButtonsVisible && ShowFastForward && Inflate(FastForward, 6 * _unit).Contains(ToLocal(p));
 
     private static int Bit(Button button) => 1 << (int)button;
     private static bool Has(int mask, Button button) => (mask & Bit(button)) != 0;
@@ -143,6 +192,8 @@ public sealed class TouchControls
         var ink = dark ? SKColor.Parse("#F5F5F2") : SKColor.Parse("#161515");
         float u = _unit;
 
+        canvas.Save();
+        ApplyTransform(canvas);
         using var layer = new SKPaint { Color = SKColors.White.WithAlpha((byte)(Math.Clamp(opacity, 0, 1) * 255)) };
         canvas.SaveLayer(layer);
         using var fillPaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
@@ -179,16 +230,19 @@ public sealed class TouchControls
             DrawPill(canvas, Start, "START", Has(pressed, Button.Start));
         }
 
-        // Pause: two bars in a circle.
-        fillPaint.Color = fill;
-        canvas.DrawOval(Pause, fillPaint);
-        canvas.DrawOval(Pause, edgePaint);
-        fillPaint.Color = ink;
-        float bar = Pause.Width * 0.12f, barHeight = Pause.Height * 0.4f;
-        canvas.DrawRoundRect(SKRect.Create(Pause.MidX - bar * 1.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
-        canvas.DrawRoundRect(SKRect.Create(Pause.MidX + bar * 0.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
+        if (ShowPause)
+        {
+            // Pause: two bars in a circle.
+            fillPaint.Color = fill;
+            canvas.DrawOval(Pause, fillPaint);
+            canvas.DrawOval(Pause, edgePaint);
+            fillPaint.Color = ink;
+            float bar = Pause.Width * 0.12f, barHeight = Pause.Height * 0.4f;
+            canvas.DrawRoundRect(SKRect.Create(Pause.MidX - bar * 1.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
+            canvas.DrawRoundRect(SKRect.Create(Pause.MidX + bar * 0.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
+        }
 
-        if (ButtonsVisible)
+        if (ButtonsVisible && ShowFastForward)
         {
             // Fast-forward: two triangles pointing right, lit while held.
             fillPaint.Color = fastForward ? Lime : fill;
@@ -209,7 +263,8 @@ public sealed class TouchControls
             canvas.DrawPath(arrows, fillPaint);
         }
 
-        canvas.Restore();
+        canvas.Restore(); // the layer
+        canvas.Restore(); // the transform
 
         void DrawRound(SKCanvas c, SKPoint center, string label, bool down)
         {
