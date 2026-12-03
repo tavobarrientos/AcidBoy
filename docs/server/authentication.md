@@ -72,6 +72,12 @@ A banned account:
 - **loses its sessions:** a ban revokes all of the account's refresh tokens, disconnects its lobby
   connections and ends its relayed links. See [Admin dashboard › Moderation](../admin/dashboard.md#moderation).
 
+The ban message is sent over the lobby connection, which closes one second later (`LobbyState.NoticeGrace`).
+A long-polling client fetches messages with a new request each time, so in that second its "receive"
+request on that connection (`GET /hubs/lobby?id=…`) is still allowed. Otherwise the request would be
+refused and the message lost. That request can only receive: hub calls, new connections and every
+other endpoint are refused as above.
+
 ## Admin dashboard sign-in
 
 The dashboard has its own GitHub-only sign-in and cookie, separate from the game's tokens. See

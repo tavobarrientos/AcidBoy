@@ -56,7 +56,8 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             OnTokenValidated = async context =>
             {
                 var moderation = context.HttpContext.RequestServices.GetRequiredService<ModerationCache>();
-                if (context.Principal is { } user && await moderation.IsBannedAsync(user.AccountId(), context.HttpContext.RequestAborted))
+                if (context.Principal is { } user && await moderation.IsBannedAsync(user.AccountId(), context.HttpContext.RequestAborted)
+                    && !IsLobbyPoll(context.HttpContext))
                     context.Fail("This account is banned.");
             },
         };
@@ -99,5 +100,16 @@ app.MapHub<LobbyHub>(LobbyServer.Path);
 app.Map("/relay/{matchId:guid}", (HttpContext context, Guid matchId, LinkRelay relay) => relay.HandleAsync(context, matchId));
 
 app.Run();
+
+// A long-polling client's "receive" request on the lobby connection it already has (GET /hubs/lobby?id=...).
+// A banned player may still make it, so the ban notice reaches them: LobbyState.DisconnectAccountAsync
+// queues the notice and closes the connection a moment later (LobbyState.NoticeGrace). A queued message
+// can complete the pending poll just before the ban, and refusing the next poll would lose the notice.
+// It only receives: new connections (negotiate), hub calls (POST) and every other endpoint stay refused.
+static bool IsLobbyPoll(HttpContext context) =>
+    HttpMethods.IsGet(context.Request.Method)
+    && context.Request.Path.Equals(LobbyServer.Path, StringComparison.OrdinalIgnoreCase)
+    && context.Request.Query.ContainsKey("id")
+    && !context.WebSockets.IsWebSocketRequest;
 
 public partial class Program;
