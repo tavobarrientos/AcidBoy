@@ -296,6 +296,42 @@ public class AdminTests(ServerFixture server)
     }
 
     [DockerFact]
+    public async Task A_Banned_Long_Polling_Player_Still_Receives_The_Ban_Notice()
+    {
+        // The losing timing, made certain: no poll is waiting when the ban lands (an earlier message completed it),
+        // so the notice can only arrive on a poll made after the ban. Speaks the long-polling protocol over plain
+        // HTTP to control exactly when polls happen.
+        var moderator = await CreateAccountAsync("judge", AccountRole.Moderator);
+        await using var player = await server.SignInAsync("polled");
+        const char End = '\u001e'; // SignalR's record separator
+        var negotiate = await player.Http.PostAsync($"{LobbyServer.Path}/negotiate?negotiateVersion=1", null);
+        negotiate.EnsureSuccessStatusCode();
+        var token = (await negotiate.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("connectionToken").GetString();
+        var connection = $"{LobbyServer.Path}?id={Uri.EscapeDataString(token!)}";
+        Assert.Equal("", await player.Http.GetStringAsync(connection)); // the first poll only starts the transport
+        (await player.Http.PostAsync(connection, new StringContent($$"""{"protocol":"json","version":1}""" + End))).EnsureSuccessStatusCode();
+        Assert.StartsWith("{}", await player.Http.GetStringAsync(connection)); // handshake answered; no poll pending now
+
+        var lobby = server.Factory.Services.GetRequiredService<AcidBoy.Server.Lobby.LobbyState>();
+        for (int i = 0; i < 100 && lobby.Find(player.Id) is null; i++) await Task.Delay(20);
+        Assert.NotNull(lobby.Find(player.Id));
+
+        await AsStaff(moderator, (a, u) => a.BanAsync(u, player.Id, TimeSpan.FromDays(1), "griefing"));
+
+        // The next poll still delivers the notice...
+        var poll = await player.Http.GetAsync(connection);
+        Assert.Equal(HttpStatusCode.OK, poll.StatusCode);
+        var messages = await poll.Content.ReadAsStringAsync();
+        Assert.Contains(LobbyClient.Notice, messages);
+        Assert.Contains("griefing", messages);
+        // ...but the player can't act on the connection or open a new one.
+        var invoke = $$"""{"type":1,"target":"{{LobbyServer.SendChat}}","arguments":["hi"]}""" + End;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await player.Http.PostAsync(connection, new StringContent(invoke))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await player.Http.PostAsync($"{LobbyServer.Path}/negotiate?negotiateVersion=1", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await player.Http.GetAsync("/me")).StatusCode);
+    }
+
+    [DockerFact]
     public async Task Mutes_And_Kicks_Take_Effect_Immediately()
     {
         var moderator = await CreateAccountAsync("warden", AccountRole.Moderator);
