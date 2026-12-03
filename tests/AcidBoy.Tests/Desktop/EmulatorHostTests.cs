@@ -1,4 +1,5 @@
 using AcidBoy.Core;
+using AcidBoy.Core.Hardware;
 
 namespace AcidBoy.Tests.Desktop;
 
@@ -15,6 +16,10 @@ public sealed class EmulatorHostTests : IDisposable
     private EmulatorSession Session(byte type = 0x00, byte ramSizeCode = 0) =>
         new(TestRoms.Create(type, romBanks: 2, ramSizeCode: ramSizeCode, program: [0x18, 0xFE]),
             Path.Combine(_folder, "game.sav"), new GameBoyOptions());
+
+    private EmulatorSession SgbSession(bool border) =>
+        new(TestRoms.Create(0x00, romBanks: 2, program: [0x18, 0xFE], sgb: true),
+            Path.Combine(_folder, "game.sav"), new GameBoyOptions { Model = HardwareModel.Sgb, SgbBorder = border });
 
     private static void WaitFor(Func<bool> condition, int timeoutMs = 5000)
     {
@@ -118,5 +123,51 @@ public sealed class EmulatorHostTests : IDisposable
         host.Reset();
         Assert.NotSame(before, host.Session.GameBoy);
         Assert.Same(Ppu.GrayPalette, host.Session.GameBoy.Ppu.DmgPalette);
+    }
+
+    [Fact]
+    public void The_Sgb_Border_Switches_At_Once_And_Survives_A_Reset()
+    {
+        using var host = new EmulatorHost(SgbSession(border: true)) { SoundEnabled = false };
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 1);
+        uint[] frame = [];
+        host.CopyFrame(ref frame, out int width, out _);
+        Assert.Equal(256, width);
+
+        host.SgbBorder = false;
+        long after = host.FrameVersion;
+        WaitFor(() => host.FrameVersion > after + 1);
+        host.CopyFrame(ref frame, out width, out int height);
+        Assert.Equal((GameBoy.ScreenWidth, GameBoy.ScreenHeight), (width, height));
+
+        host.Reset(); // the session's options still say "border on"; the switch wins
+        Assert.False(host.Session.GameBoy.Sgb!.BorderEnabled);
+    }
+
+    [Fact]
+    public void Reset_With_Options_Changes_The_Hardware_Model()
+    {
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false };
+        Assert.Same(HardwareModel.Dmg, host.Session.GameBoy.Model);
+        host.Reset(new GameBoyOptions { Model = HardwareModel.Cgb });
+        Assert.Same(HardwareModel.Cgb, host.Session.GameBoy.Model);
+        host.Reset(); // keeps the new options
+        Assert.Same(HardwareModel.Cgb, host.Session.GameBoy.Model);
+    }
+
+    [Fact]
+    public void Fast_Forward_Runs_Several_Frames_Per_Normal_Frame()
+    {
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false, FastForward = 4 };
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 10);
+        host.Pause();
+        // Frames shown keep the normal pace; each one stands for four the console ran.
+        long cycles = host.Session.GameBoy.Bus.ElapsedDots;
+        Assert.True(cycles >= host.FrameVersion * 4 * 70224 - 70224, $"{cycles} dots for {host.FrameVersion} frames");
+
+        host.FastForward = 0;
+        Assert.Equal(1, host.FastForward);
     }
 }

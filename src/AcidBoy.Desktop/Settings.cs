@@ -112,8 +112,7 @@ internal sealed class Settings
     public PadInput[] PadInputsFor(InputAction action) =>
         PadBindings.TryGetValue(action, out var inputs) ? inputs : [];
 
-    public HardwareModel? GetModel() =>
-        Model.Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : HardwareModel.FromName(Model);
+    public HardwareModel? GetModel() => HardwareModels.Parse(Model);
 
     public KeyboardKey[] KeysFor(InputAction action) =>
         KeyBindings.TryGetValue(action, out var keys) ? keys : [];
@@ -201,7 +200,7 @@ internal sealed class Settings
         FastForwardSpeed = Math.Clamp(FastForwardSpeed, 2, 10);
         EffectStrength = Math.Clamp(EffectStrength, 0, 100);
         if (!Enum.IsDefined(Filter)) Filter = VideoFilter.None;
-        if (GetModel() is null) Model = "auto";
+        if (!HardwareModels.IsValid(Model)) Model = HardwareModels.Auto;
         KeyBindings ??= [];
         foreach (var (action, keys) in DefaultKeyBindings())
             KeyBindings.TryAdd(action, keys);

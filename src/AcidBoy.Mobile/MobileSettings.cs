@@ -52,5 +52,76 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(HideControlsWithGamepad), value);
     }
 
+    /// <summary>"auto" or a model's short name (see <see cref="HardwareModels"/>); applies when a game starts or resets.</summary>
+    public static string Model
+    {
+        get
+        {
+            string model = Preferences.Default.Get(nameof(Model), HardwareModels.Auto);
+            return HardwareModels.IsValid(model) ? model : HardwareModels.Auto;
+        }
+        set => Preferences.Default.Set(nameof(Model), HardwareModels.IsValid(value) ? value.ToLowerInvariant() : HardwareModels.Auto);
+    }
+
+    /// <summary>The Super Game Boy frame around the screen, on SGB models.</summary>
+    public static bool SgbBorder
+    {
+        get => Preferences.Default.Get(nameof(SgbBorder), true);
+        set => Preferences.Default.Set(nameof(SgbBorder), value);
+    }
+
+    public static VideoFilter Filter
+    {
+        get => Enum.TryParse(Preferences.Default.Get(nameof(Filter), nameof(VideoFilter.None)), out VideoFilter filter)
+               && Enum.IsDefined(filter) ? filter : VideoFilter.None;
+        set => Preferences.Default.Set(nameof(Filter), value.ToString());
+    }
+
+    /// <summary>How strong scanlines, the LCD grid and the CRT look are, 0.1 to 1.</summary>
+    public static double EffectStrength
+    {
+        get => Math.Clamp(Preferences.Default.Get(nameof(EffectStrength), 0.6), 0.1, 1);
+        set => Preferences.Default.Set(nameof(EffectStrength), Math.Clamp(value, 0.1, 1));
+    }
+
+    /// <summary>Softer colors like the Game Boy Color screen, for color games.</summary>
+    public static bool ColorCorrection
+    {
+        get => Preferences.Default.Get(nameof(ColorCorrection), false);
+        set => Preferences.Default.Set(nameof(ColorCorrection), value);
+    }
+
+    /// <summary>Frames run per normal frame while fast-forward is held, 2 to 10.</summary>
+    public static int FastForwardSpeed
+    {
+        get => Math.Clamp(Preferences.Default.Get(nameof(FastForwardSpeed), 5), 2, 10);
+        set => Preferences.Default.Set(nameof(FastForwardSpeed), Math.Clamp(value, 2, 10));
+    }
+
+    /// <summary>Rumble cartridges vibrate the phone.</summary>
+    public static bool Rumble
+    {
+        get => Preferences.Default.Get(nameof(Rumble), true);
+        set => Preferences.Default.Set(nameof(Rumble), value);
+    }
+
+    /// <summary>How far a controller's stick must move to count as a press, 0.2 to 0.9.</summary>
+    public static double StickThreshold
+    {
+        get => Math.Clamp(Preferences.Default.Get(nameof(StickThreshold), 0.5), 0.2, 0.9);
+        set => Preferences.Default.Set(nameof(StickThreshold), Math.Clamp(value, 0.2, 0.9));
+    }
+
     public static uint[] PaletteColors => DmgPalettes.Get(Palette);
+
+    /// <summary>The options a game starts with: the hardware model and the SGB border.</summary>
+    public static AcidBoy.Core.GameBoyOptions GameBoyOptions(int sampleRate) => new()
+    {
+        Model = HardwareModels.Parse(Model),
+        SgbBorder = SgbBorder,
+        AudioSampleRate = sampleRate,
+    };
+
+    /// <summary>Every setting back to its default (the library is not a setting and stays).</summary>
+    public static void RestoreDefaults() => Preferences.Default.Clear();
 }

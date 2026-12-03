@@ -32,17 +32,20 @@ public static class IosGamepads
 
     private static void Read(GCExtendedGamepad pad)
     {
-        const float Threshold = 0.5f;
+        float threshold = Gamepads.StickThreshold;
         float x = pad.LeftThumbstick.XAxis.Value, y = pad.LeftThumbstick.YAxis.Value;
-        Gamepads.Set(Button.Left, pad.DPad.Left.IsPressed || x < -Threshold);
-        Gamepads.Set(Button.Right, pad.DPad.Right.IsPressed || x > Threshold);
-        Gamepads.Set(Button.Up, pad.DPad.Up.IsPressed || y > Threshold);
-        Gamepads.Set(Button.Down, pad.DPad.Down.IsPressed || y < -Threshold);
+        Gamepads.Set(Button.Left, pad.DPad.Left.IsPressed || x < -threshold);
+        Gamepads.Set(Button.Right, pad.DPad.Right.IsPressed || x > threshold);
+        Gamepads.Set(Button.Up, pad.DPad.Up.IsPressed || y > threshold);
+        Gamepads.Set(Button.Down, pad.DPad.Down.IsPressed || y < -threshold);
         // By position, like the desktop: east = A, south and west = B.
         Gamepads.Set(Button.A, pad.ButtonB.IsPressed);
         Gamepads.Set(Button.B, pad.ButtonA.IsPressed || pad.ButtonX.IsPressed);
         Gamepads.Set(Button.Start, pad.ButtonMenu.IsPressed);
         Gamepads.Set(Button.Select, pad.ButtonOptions?.IsPressed ?? false);
+
+        // Fast-forward, as on the desktop: right shoulder or right trigger.
+        Gamepads.SetFastForward(pad.RightShoulder.IsPressed || pad.RightTrigger.Value > threshold);
 
         bool menu = pad.ButtonHome?.IsPressed ?? false;
         if (menu && !s_menuWasDown) Gamepads.Menu();

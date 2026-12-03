@@ -18,6 +18,7 @@ public sealed class PlayPage : ContentPage
     private readonly IAudioSink? _audio;
     private readonly SKGLView _canvas; // GPU-backed: a full-screen CPU canvas uploads a bitmap every frame and drops below 60 fps
     private readonly TouchControls _controls = new();
+    private readonly ScreenEffects _effects = new();
     private readonly Dictionary<long, SKPoint> _touches = [];
     private readonly IDispatcherTimer _timer;
     private readonly Grid _pauseMenu;
@@ -26,6 +27,14 @@ public sealed class PlayPage : ContentPage
     private int _touchButtons;
     private bool _rumbling;
     private bool _closed;
+    private long? _fastForwardTouch; // the touch holding the fast-forward button
+    private bool _fastForwarding;
+    // Settings read once per ApplySettings, not every frame.
+    private int _fastForwardSpeed = 5;
+    private bool _rumbleEnabled = true;
+    private VideoFilter _filter;
+    private float _effectStrength = 0.6f;
+    private bool _colorCorrection;
 
     public PlayPage(GameEntry game, EmulatorSession session)
     {
@@ -103,6 +112,13 @@ public sealed class PlayPage : ContentPage
     {
         _host.DmgPalette = MobileSettings.PaletteColors;
         _host.Blending = MobileSettings.Blending;
+        _host.SgbBorder = MobileSettings.SgbBorder; // the hardware model waits for the next reset, as on the desktop
+        _fastForwardSpeed = MobileSettings.FastForwardSpeed;
+        _rumbleEnabled = MobileSettings.Rumble;
+        _filter = MobileSettings.Filter;
+        _effectStrength = (float)MobileSettings.EffectStrength;
+        _colorCorrection = MobileSettings.ColorCorrection;
+        Gamepads.StickThreshold = (float)MobileSettings.StickThreshold;
         _host.SoundEnabled = MobileSettings.Sound && _audio is not null;
         if (_audio is not null) _audio.Volume = (float)MobileSettings.Volume;
     }
@@ -115,6 +131,7 @@ public sealed class PlayPage : ContentPage
         _timer.Stop();
         _host.Dispose(); // writes the save
         _audio?.Dispose();
+        _effects.Dispose();
         await Navigation.PopAsync();
     }
 
@@ -122,9 +139,17 @@ public sealed class PlayPage : ContentPage
 
     private void OnTick()
     {
+        bool fastForward = !_pauseMenu.IsVisible && (_fastForwardTouch is not null || Gamepads.FastForwardHeld);
+        if (fastForward != _fastForwarding)
+        {
+            _fastForwarding = fastForward;
+            _host.FastForward = fastForward ? _fastForwardSpeed : 1;
+            Redraw(); // lights the button
+        }
+
         if (_host.FrameVersion != _drawnVersion) _canvas.InvalidateSurface();
 
-        bool rumble = _host.RumbleActive && !_host.IsPaused;
+        bool rumble = _rumbleEnabled && _host.RumbleActive && !_host.IsPaused;
         if (rumble != _rumbling)
         {
             _rumbling = rumble;
@@ -171,7 +196,7 @@ public sealed class PlayPage : ContentPage
             fixed (uint* pixels = _frame)
             {
                 using var image = SKImage.FromPixels(info, (IntPtr)pixels, width * sizeof(uint));
-                canvas.DrawImage(image, screen, new SKSamplingOptions(SKFilterMode.Nearest), null);
+                _effects.Draw(canvas, image, screen, _filter, _effectStrength, _colorCorrection && _host.Session.GameBoy.IsColor);
             }
         }
         else
@@ -180,7 +205,7 @@ public sealed class PlayPage : ContentPage
             canvas.DrawRect(screen, blank);
         }
 
-        _controls.Draw(canvas, _touchButtons, (float)MobileSettings.ControlsOpacity, dark);
+        _controls.Draw(canvas, _touchButtons, _fastForwarding, (float)MobileSettings.ControlsOpacity, dark);
     }
 
     // ------------------------------------------------------------------ touch
@@ -195,6 +220,12 @@ public sealed class PlayPage : ContentPage
                     ShowPauseMenu();
                     break;
                 }
+                if (_controls.HitFastForward(e.Location))
+                {
+                    _fastForwardTouch = e.Id;
+                    OnTick();
+                    break;
+                }
                 _touches[e.Id] = e.Location;
                 break;
             case SKTouchAction.Moved when e.InContact && _touches.ContainsKey(e.Id):
@@ -203,6 +234,11 @@ public sealed class PlayPage : ContentPage
             case SKTouchAction.Released:
             case SKTouchAction.Cancelled:
                 _touches.Remove(e.Id);
+                if (_fastForwardTouch == e.Id)
+                {
+                    _fastForwardTouch = null;
+                    OnTick();
+                }
                 break;
         }
         e.Handled = true;
@@ -239,6 +275,9 @@ public sealed class PlayPage : ContentPage
         if (_closed) return;
         PauseGame();
         _touches.Clear();
+        _fastForwardTouch = null;
+        _fastForwarding = false;
+        _host.FastForward = 1;
         _host.ReleaseAll(InputSource.Touch);
         _touchButtons = 0;
         _pauseMenu.IsVisible = true;
@@ -280,7 +319,8 @@ public sealed class PlayPage : ContentPage
                 {
                     if (await DisplayAlertAsync("Reset the game?", "Progress since the game last saved is lost.", "Reset", "Cancel"))
                     {
-                        _host.Reset();
+                        // Picks up a changed hardware model, as a reset does on the desktop.
+                        _host.Reset(MobileSettings.GameBoyOptions(AudioSinks.SampleRate));
                         _host.DmgPalette = MobileSettings.PaletteColors;
                         HidePauseMenu();
                     }
