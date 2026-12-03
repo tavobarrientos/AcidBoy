@@ -88,6 +88,12 @@ jobs:
 
       - run: dotnet workload install maui-ios
 
-      # The runner's default Xcode can be newer than the one the iOS workload was released against.
-      # AcidBoyIosOnly drops the Android target, whose workload this runner doesn't install.
-      - run: dotnet build "$PROJECT" -f net10.0-ios -c Debug -p:AcidBoyIosOnly=true -p:ValidateXcodeVersion=false
+      - run: ls -d /Applications/Xcode*.app
+
+      # A compile check for the simulator, not an app to ship:
+      # - AcidBoyIosOnly drops the Android target, whose workload this runner doesn't install.
+      # - The iOS workload can be newer than the runner's newest Xcode. ValidateXcodeVersion=false allows that,
+      #   and MtouchLink=None skips the trimmer, which needs the matching iOS SDK (error MT0180).
+      - run: >
+          dotnet build "$PROJECT" -f net10.0-ios -c Debug -p:AcidBoyIosOnly=true
+          -p:ValidateXcodeVersion=false -p:MtouchLink=None
