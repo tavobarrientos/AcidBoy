@@ -7,6 +7,8 @@
     <TargetFramework></TargetFramework>
     <TargetFrameworks>net10.0-android</TargetFrameworks>
     <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
+    <!-- Restore reads every target framework, so a Mac with only the iOS workload builds with -p:AcidBoyIosOnly=true. -->
+    <TargetFrameworks Condition="'$(AcidBoyIosOnly)' == 'true'">net10.0-ios</TargetFrameworks>
 
     <OutputType>Exe</OutputType>
     <RootNamespace>AcidBoy.Mobile</RootNamespace>

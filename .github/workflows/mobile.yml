@@ -84,4 +84,5 @@ jobs:
       - run: dotnet workload install maui-ios
 
       # The runner's default Xcode can be newer than the one the iOS workload was released against.
-      - run: dotnet build "$PROJECT" -f net10.0-ios -c Debug -p:ValidateXcodeVersion=false
+      # AcidBoyIosOnly drops the Android target, whose workload this runner doesn't install.
+      - run: dotnet build "$PROJECT" -f net10.0-ios -c Debug -p:AcidBoyIosOnly=true -p:ValidateXcodeVersion=false
