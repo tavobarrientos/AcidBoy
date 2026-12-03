@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using AcidBoy.Client.Link;
 
-namespace AcidBoy.Tests.Desktop;
+namespace AcidBoy.Tests.Client;
 
 // Everything stays on loopback (bound and addressed), so no firewall prompt appears.
 public class LinkDiscoveryTests

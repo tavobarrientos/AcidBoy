@@ -78,7 +78,7 @@ dotnet build AcidBoy.slnx                                  # needs the maui-andr
 dotnet build src/AcidBoy.Desktop                           # without it
 dotnet test tests/AcidBoy.Tests
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~NetworkLinkTests"
-dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."      # or .Desktop.
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."      # or .Client. or .Desktop.
 dotnet test tests/AcidBoy.Server.Tests
 ACIDBOY_SERVER_URL=http://localhost:5280 dotnet test tests/AcidBoy.Server.Tests --filter "FullyQualifiedName~LiveServer"
 ```
@@ -101,18 +101,18 @@ only the tests for the code the pull request changes:
 
 | Changed | Tests run |
 |---|---|
-| `src/AcidBoy.Core` | Core and desktop (the desktop app is built on the core) |
-| `src/AcidBoy.Client` | Desktop (its tests live with the desktop tests) |
-| `src/AcidBoy.Desktop` | Desktop; also server when `Online/` or `Link/` changes |
+| `src/AcidBoy.Core` | Core, client and desktop (the shared client code and the desktop app are built on the core) |
+| `src/AcidBoy.Client` | Client and desktop (the desktop app runs on it); also server when `Link/` changes (the server tests drive the relay link) |
+| `src/AcidBoy.Desktop` | Desktop; also server when `Online/` changes |
 | `src/server/AcidBoy.Online.Contracts` | Desktop and server |
 | Anything else in `src/server` | Server (in Docker, like locally) |
-| `tests/...` | The group the test belongs to; the shared helpers run core and desktop |
+| `tests/...` | The group the test belongs to; the shared helpers run core, client and desktop |
 | Build files or the workflow | Everything |
 
 Docs and website changes run no tests. The **Tests** check sums up the result. Make that one
 required in branch protection, because the individual test jobs are skipped when they don't apply.
-New test classes go in `tests/AcidBoy.Tests/Core/` or `Desktop/`, because the workflow picks the groups by
-namespace.
+New test classes go in `tests/AcidBoy.Tests/Core/`, `Client/` or `Desktop/`, because the workflow picks the groups
+by namespace. The mobile app has no tests of its own (its shared code is tested in `Client/`); `mobile.yml` builds it.
 
 ## Mobile app
 

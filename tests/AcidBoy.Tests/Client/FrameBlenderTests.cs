@@ -1,4 +1,4 @@
-namespace AcidBoy.Tests.Desktop;
+namespace AcidBoy.Tests.Client;
 
 public class FrameBlenderTests
 {

@@ -4,7 +4,7 @@ using AcidBoy.Core;
 using AcidBoy.Client.Link;
 using AcidBoy.Tests.Core;
 
-namespace AcidBoy.Tests.Desktop;
+namespace AcidBoy.Tests.Client;
 
 public class NetworkLinkTests
 {
@@ -260,7 +260,10 @@ public class NetworkLinkTests
         // The slow side runs first. Allowed to run far ahead, it would give up at ~6000 dots before
         // the fast side's byte (sent at ~2000) existed, and both would become masters.
         slowLink.Run(slow, 70224, 20);
-        for (int i = 0; i < 20; i++)
+        // Until both games have their byte: what is checked is which byte each got, not how fast (a busy CI runner
+        // makes less progress per round).
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while ((slow.Bus.Read(0xFF80) == 0 || fast.Bus.Read(0xFF80) == 0) && DateTime.UtcNow < deadline)
         {
             fastLink.Run(fast, 70224 / 8, 20);
             slowLink.Run(slow, 70224 / 8, 20);

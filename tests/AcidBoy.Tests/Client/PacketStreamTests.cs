@@ -4,7 +4,7 @@ using AcidBoy.Client.Link;
 using AcidBoy.Core;
 using AcidBoy.Tests.Core;
 
-namespace AcidBoy.Tests.Desktop;
+namespace AcidBoy.Tests.Client;
 
 public class PacketStreamTests
 {

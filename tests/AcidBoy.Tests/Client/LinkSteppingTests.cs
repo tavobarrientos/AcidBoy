@@ -3,7 +3,7 @@ using AcidBoy.Core;
 using AcidBoy.Core.Link;
 using AcidBoy.Tests.Core;
 
-namespace AcidBoy.Tests.Desktop;
+namespace AcidBoy.Tests.Client;
 
 public class LinkSteppingTests
 {
