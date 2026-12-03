@@ -81,19 +81,20 @@ jobs:
 
       - run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch
 
-      # The iOS workload needs the newest iOS SDK, which the runner's default Xcode can lack.
+      # The newest Xcode the runner has (its default can be older).
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
 
-      - run: dotnet workload install maui-ios
+      # Workload sets from 10.0.402 on ship the iOS 27 SDK bindings, which need Xcode 27; the runner's newest is 26.x.
+      # 10.0.401 has the iOS 26.5 bindings. Move this up when the runner gets Xcode 27.
+      - run: dotnet workload install maui-ios --version 10.0.401
 
       - run: ls -d /Applications/Xcode*.app
 
       # A compile check for the simulator, not an app to ship:
       # - AcidBoyIosOnly drops the Android target, whose workload this runner doesn't install.
-      # - The iOS workload can be newer than the runner's newest Xcode. ValidateXcodeVersion=false allows that,
-      #   and MtouchLink=None skips the trimmer, which needs the matching iOS SDK (error MT0180).
+      # - ValidateXcodeVersion=false accepts an Xcode newer than the one the workload was released with.
       - run: >
           dotnet build "$PROJECT" -f net10.0-ios -c Debug -p:AcidBoyIosOnly=true
-          -p:ValidateXcodeVersion=false -p:MtouchLink=None
+          -p:ValidateXcodeVersion=false
