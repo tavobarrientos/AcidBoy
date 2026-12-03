@@ -70,7 +70,7 @@ public class MainActivity : MauiAppCompatActivity
             }
             if (Map(e.KeyCode) is { } button)
             {
-                if (!down || e.RepeatCount == 0) Gamepads.Set(button, down);
+                if (!down || e.RepeatCount == 0) Gamepads.Set(e.DeviceId, button, down);
                 return true;
             }
         }
@@ -85,10 +85,11 @@ public class MainActivity : MauiAppCompatActivity
             float hatX = e.GetAxisValue(Axis.HatX), hatY = e.GetAxisValue(Axis.HatY);
             float x = e.GetAxisValue(Axis.X), y = e.GetAxisValue(Axis.Y);
             float t = Gamepads.StickThreshold;
-            Gamepads.Set(Button.Left, hatX < -0.5f || x < -t);
-            Gamepads.Set(Button.Right, hatX > 0.5f || x > t);
-            Gamepads.Set(Button.Up, hatY < -0.5f || y < -t);
-            Gamepads.Set(Button.Down, hatY > 0.5f || y > t);
+            int device = e.DeviceId;
+            Gamepads.Set(device, Button.Left, hatX < -0.5f || x < -t);
+            Gamepads.Set(device, Button.Right, hatX > 0.5f || x > t);
+            Gamepads.Set(device, Button.Up, hatY < -0.5f || y < -t);
+            Gamepads.Set(device, Button.Down, hatY > 0.5f || y > t);
             _triggerHeld = Math.Max(e.GetAxisValue(Axis.Rtrigger), e.GetAxisValue(Axis.Gas)) > t;
             Gamepads.SetFastForward(_shoulderHeld || _triggerHeld);
             return true;

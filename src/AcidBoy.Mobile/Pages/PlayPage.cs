@@ -2,6 +2,7 @@ using AcidBoy.Client;
 using AcidBoy.Core;
 using Button = AcidBoy.Core.Button;
 using AcidBoy.Mobile.Game;
+using AcidBoy.Mobile.Game.Link;
 using SkiaSharp;
 using SkiaSharp.Views.Maui;
 using SkiaSharp.Views.Maui.Controls;
@@ -10,21 +11,32 @@ using StatusBarHiddenMode = Microsoft.Maui.Controls.PlatformConfiguration.iOSSpe
 
 namespace AcidBoy.Mobile.Pages;
 
-/// <summary>The game screen, the touch controls and the pause menu.</summary>
+/// <summary>
+/// The game screen, the touch controls and the pause menu. With two games linked on the phone the screen splits: side
+/// by side in landscape, stacked in portrait with the top half turned round for the player opposite. Each half has its
+/// own picture and touch controls; tapping a picture plays that game's sound.
+/// </summary>
 public sealed class PlayPage : ContentPage
 {
     private readonly GameEntry _game;
     private readonly EmulatorHost _host;
     private readonly IAudioSink? _audio;
     private readonly SKGLView _canvas; // GPU-backed: a full-screen CPU canvas uploads a bitmap every frame and drops below 60 fps
-    private readonly TouchControls _controls = new();
+    private readonly LinkManager _link;
+    private readonly TouchControls[] _controls = [new(), new()]; // one per player; the second only with two linked games
     private readonly ScreenEffects _effects = new();
     private readonly Dictionary<long, SKPoint> _touches = [];
+    private readonly Dictionary<long, int> _touchPlayer = []; // the player whose half a touch started in
     private readonly IDispatcherTimer _timer;
     private readonly Grid _pauseMenu;
+    private readonly Label _linkStatus = Theme.Text("", 13, soft: true);
     private uint[] _frame = [];
+    private uint[] _partnerFrame = [];
     private long _drawnVersion = -1;
-    private int _touchButtons;
+    private readonly int[] _touchButtons = new int[EmulatorHost.MaxPlayers];
+    private string? _waitText;
+    private long _stalledSince = -1; // Stopwatch timestamp, -1 while the network partner keeps up
+    private int _ticks;
     private bool _rumbling;
     private bool _closed;
     private long? _fastForwardTouch; // the touch holding the fast-forward button
@@ -48,6 +60,8 @@ public sealed class PlayPage : ContentPage
         Theme.Background(this);
 
         _host = new EmulatorHost(session, AudioSinks.SampleRate);
+        _host.LinkClosed += OnLinkClosed;
+        _link = new LinkManager(_host);
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 
@@ -81,6 +95,7 @@ public sealed class PlayPage : ContentPage
         App.Backgrounded += OnBackgrounded;
         _timer.Start();
         if (!_pauseMenu.IsVisible) ResumeGame();
+        UpdateLinkStatus(); // back from the link page
         Redraw();
     }
 
@@ -133,7 +148,8 @@ public sealed class PlayPage : ContentPage
         PauseGame();
         SaveScreenshot();
         _timer.Stop();
-        _host.Dispose(); // writes the save
+        _link.Dispose();
+        _host.Dispose(); // says goodbye to a link partner and writes the saves
         _audio?.Dispose();
         _effects.Dispose();
         await Navigation.PopAsync();
@@ -152,6 +168,7 @@ public sealed class PlayPage : ContentPage
         }
 
         if (_host.FrameVersion != _drawnVersion) _canvas.InvalidateSurface();
+        UpdateLinkWait();
 
         bool rumble = _rumbleEnabled && _host.RumbleActive && !_host.IsPaused;
         if (rumble != _rumbling)
@@ -175,33 +192,124 @@ public sealed class PlayPage : ContentPage
 
     private void Redraw() => _canvas.InvalidateSurface();
 
-    private bool ButtonsVisible => !(MobileSettings.HideControlsWithGamepad && Gamepads.AnyConnected);
+    /// <summary>Touch controls step aside for controllers: alone, for one; with two linked games, once both players have one.</summary>
+    private bool ButtonsVisible =>
+        !(MobileSettings.HideControlsWithGamepad && Gamepads.ConnectedCount >= (_host.Partner is null ? 1 : 2));
 
-    private unsafe void OnPaint(object? sender, SKPaintGLSurfaceEventArgs e)
+    private bool Split => _host.Partner is not null;
+
+    // ------------------------------------------------------------------ link cable
+
+    /// <summary>On the emulation thread: the network partner left. The game goes on alone.</summary>
+    private void OnLinkClosed(string? error) => MainThread.BeginInvokeOnMainThread(async () =>
+    {
+        if (_closed) return;
+        Gamepads.ResetPlayers();
+        UpdateLinkStatus();
+        Redraw();
+        await DisplayAlertAsync("Link cable", error ?? "The other player unplugged the link cable.", "OK");
+    });
+
+    /// <summary>Shows why the game waits on the network partner, after a second of waiting.</summary>
+    private void UpdateLinkWait()
+    {
+        if (++_ticks % 60 == 0 && _pauseMenu.IsVisible) UpdateLinkStatus(); // a partner joining while paused
+        var net = _host.Network;
+        if (net is { Stalled: true } && !_host.IsPaused)
+        {
+            if (_stalledSince < 0) _stalledSince = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+        else _stalledSince = -1;
+        var stalledFor = _stalledSince < 0 ? TimeSpan.Zero : System.Diagnostics.Stopwatch.GetElapsedTime(_stalledSince);
+        string? text = _pauseMenu.IsVisible ? null : _link.WaitText(stalledFor);
+        if (text != _waitText)
+        {
+            _waitText = text;
+            Redraw();
+        }
+    }
+
+    private void UpdateLinkStatus() => _linkStatus.Text = $"Link cable: {_link.Status}";
+
+    private void OnPaint(object? sender, SKPaintGLSurfaceEventArgs e)
     {
         var canvas = e.Surface.Canvas;
         bool dark = Theme.IsDark;
         canvas.Clear(dark ? SKColor.Parse("#0E0F11") : SKColor.Parse("#F6F1E2"));
 
-        _drawnVersion = _host.CopyFrame(ref _frame, out int width, out int height);
+        _drawnVersion = _host.CopyFrame(0, ref _frame, out int width, out int height);
         if (_drawnVersion == 0) (width, height) = (GameBoy.ScreenWidth, GameBoy.ScreenHeight);
         else (_frameWidth, _frameHeight) = (width, height);
 
         float density = _canvas.Width > 0 ? (float)(e.Info.Width / _canvas.Width) : 1;
-        _controls.Layout(e.Info.Width, e.Info.Height, width, height, density, ButtonsVisible);
+        bool buttons = ButtonsVisible;
+        float opacity = (float)MobileSettings.ControlsOpacity;
+        var whole = SKRect.Create(e.Info.Width, e.Info.Height);
 
-        // A frame around the picture, like the handheld's screen bezel.
-        var screen = _controls.Screen;
+        if (!Split)
+        {
+            _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked);
+            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session.GameBoy.IsColor, highlight: false, density, dark);
+            _controls[0].Draw(canvas, _touchButtons[0], _fastForwarding, opacity, dark);
+        }
+        else
+        {
+            long partnerVersion = _host.CopyFrame(1, ref _partnerFrame, out int partnerWidth, out int partnerHeight);
+            if (partnerVersion == 0) (partnerWidth, partnerHeight) = (GameBoy.ScreenWidth, GameBoy.ScreenHeight);
+
+            // Landscape: side by side. Portrait: player 2 on top, turned round to face the other way.
+            bool landscape = whole.Width > whole.Height;
+            SKRect first, second;
+            if (landscape)
+            {
+                first = SKRect.Create(0, 0, whole.Width / 2, whole.Height);
+                second = SKRect.Create(whole.Width / 2, 0, whole.Width / 2, whole.Height);
+            }
+            else
+            {
+                second = SKRect.Create(0, 0, whole.Width, whole.Height / 2);
+                first = SKRect.Create(0, whole.Height / 2, whole.Width, whole.Height / 2);
+            }
+            _controls[0].Layout(first, rotated: false, width, height, density, buttons, portrait: true, showFastForward: false);
+            _controls[1].Layout(second, rotated: !landscape, partnerWidth, partnerHeight, density, buttons, portrait: true,
+                showPause: false, showFastForward: false);
+
+            int heard = _host.AudioConsole;
+            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session.GameBoy.IsColor, heard == 0, density, dark);
+            DrawScreen(canvas, _controls[1], _partnerFrame, partnerWidth, partnerHeight, partnerVersion > 0,
+                _host.Partner?.GameBoy.IsColor == true, heard == 1, density, dark);
+            _controls[0].Draw(canvas, _touchButtons[0], fastForward: false, opacity, dark);
+            _controls[1].Draw(canvas, _touchButtons[1], fastForward: false, opacity, dark);
+
+            using var divider = new SKPaint { Color = dark ? SKColor.Parse("#2C2D32") : SKColor.Parse("#D8D0B6"), StrokeWidth = 2 * density };
+            if (landscape) canvas.DrawLine(whole.MidX, 0, whole.MidX, whole.Height, divider);
+            else canvas.DrawLine(0, whole.MidY, whole.Width, whole.MidY, divider);
+        }
+
+        if (_waitText is { } wait) DrawBanner(canvas, wait, whole, density);
+    }
+
+    /// <summary>One game's picture in its bezel, in its controls' region (turned round with it). <paramref name="highlight"/>: the one heard.</summary>
+    private unsafe void DrawScreen(SKCanvas canvas, TouchControls controls, uint[] frame, int width, int height, bool hasFrame,
+                                   bool isColor, bool highlight, float density, bool dark)
+    {
+        canvas.Save();
+        controls.ApplyTransform(canvas);
+        var screen = controls.Screen;
+        // A frame around the picture, like the handheld's screen bezel; lime around the game whose sound plays.
         using (var bezel = new SKPaint { IsAntialias = true, Color = dark ? SKColor.Parse("#17181B") : SKColor.Parse("#2C2D32") })
+        {
+            if (highlight) bezel.Color = SKColor.Parse("#C5F802");
             canvas.DrawRoundRect(SKRect.Inflate(screen, 6 * density, 6 * density), 10 * density, 10 * density, bezel);
+        }
 
-        if (_drawnVersion > 0)
+        if (hasFrame && frame.Length >= width * height)
         {
             var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
-            fixed (uint* pixels = _frame)
+            fixed (uint* pixels = frame)
             {
                 using var image = SKImage.FromPixels(info, (IntPtr)pixels, width * sizeof(uint));
-                _effects.Draw(canvas, image, screen, _filter, _effectStrength, _colorCorrection && _host.Session.GameBoy.IsColor);
+                _effects.Draw(canvas, image, screen, _filter, _effectStrength, _colorCorrection && isColor);
             }
         }
         else
@@ -209,8 +317,19 @@ public sealed class PlayPage : ContentPage
             using var blank = new SKPaint { Color = SKColor.Parse("#9BBC0F") };
             canvas.DrawRect(screen, blank);
         }
+        canvas.Restore();
+    }
 
-        _controls.Draw(canvas, _touchButtons, _fastForwarding, (float)MobileSettings.ControlsOpacity, dark);
+    /// <summary>A message across the top of the screen ("Waiting for ...").</summary>
+    private static void DrawBanner(SKCanvas canvas, string text, SKRect whole, float density)
+    {
+        using var font = new SKFont(SKTypeface.FromFamilyName("sans-serif", SKFontStyle.Bold), 14 * density);
+        using var paint = new SKPaint { IsAntialias = true, Color = SKColors.White };
+        float textWidth = font.MeasureText(text);
+        var box = SKRect.Create(whole.MidX - textWidth / 2 - 14 * density, 14 * density, textWidth + 28 * density, 30 * density);
+        using var background = new SKPaint { IsAntialias = true, Color = new SKColor(0, 0, 0, 190) };
+        canvas.DrawRoundRect(box, box.Height / 2, box.Height / 2, background);
+        canvas.DrawText(text, box.MidX, box.MidY + font.Size * 0.36f, SKTextAlign.Center, font, paint);
     }
 
     // ------------------------------------------------------------------ touch
@@ -220,18 +339,25 @@ public sealed class PlayPage : ContentPage
         switch (e.ActionType)
         {
             case SKTouchAction.Pressed:
-                if (_controls.HitPause(e.Location))
+                if (_controls[0].HitPause(e.Location))
                 {
                     ShowPauseMenu();
                     break;
                 }
-                if (_controls.HitFastForward(e.Location))
+                if (!_host.Linked && _controls[0].HitFastForward(e.Location))
                 {
                     _fastForwardTouch = e.Id;
                     OnTick();
                     break;
                 }
+                int player = Split && _controls[1].Contains(e.Location) ? 1 : 0;
+                if (Split && _controls[player].HitScreen(e.Location) && _host.AudioConsole != player)
+                {
+                    _host.AudioConsole = player; // tap a picture to hear that game
+                    Redraw();
+                }
                 _touches[e.Id] = e.Location;
+                _touchPlayer[e.Id] = player;
                 break;
             case SKTouchAction.Moved when e.InContact && _touches.ContainsKey(e.Id):
                 _touches[e.Id] = e.Location;
@@ -239,6 +365,7 @@ public sealed class PlayPage : ContentPage
             case SKTouchAction.Released:
             case SKTouchAction.Cancelled:
                 _touches.Remove(e.Id);
+                _touchPlayer.Remove(e.Id);
                 if (_fastForwardTouch == e.Id)
                 {
                     _fastForwardTouch = null;
@@ -252,18 +379,27 @@ public sealed class PlayPage : ContentPage
 
     private void UpdateTouchButtons()
     {
-        int buttons = _pauseMenu.IsVisible ? 0 : _controls.Hit(_touches.Values);
-        int changed = buttons ^ _touchButtons;
-        if (changed == 0) return;
-
-        if ((buttons & changed) != 0 && MobileSettings.Haptics)
+        bool anyChange = false, anyPress = false;
+        int players = Split ? EmulatorHost.MaxPlayers : 1;
+        for (int player = 0; player < EmulatorHost.MaxPlayers; player++)
+        {
+            int buttons = 0;
+            if (!_pauseMenu.IsVisible && player < players)
+                buttons = _controls[player].Hit(_touches.Where(t => _touchPlayer.GetValueOrDefault(t.Key) == player).Select(t => t.Value));
+            int changed = buttons ^ _touchButtons[player];
+            if (changed == 0) continue;
+            anyChange = true;
+            anyPress |= (buttons & changed) != 0;
+            for (int b = 0; b <= (int)Button.Start; b++)
+                if ((changed & (1 << b)) != 0)
+                    _host.SetButton(player, InputSource.Touch, (Button)b, (buttons & (1 << b)) != 0);
+            _touchButtons[player] = buttons;
+        }
+        if (!anyChange) return;
+        if (anyPress && MobileSettings.Haptics)
         {
             try { HapticFeedback.Default.Perform(HapticFeedbackType.Click); } catch (FeatureNotSupportedException) { }
         }
-        for (int b = 0; b <= (int)Button.Start; b++)
-            if ((changed & (1 << b)) != 0)
-                _host.SetButton(InputSource.Touch, (Button)b, (buttons & (1 << b)) != 0);
-        _touchButtons = buttons;
         Redraw();
     }
 
@@ -280,11 +416,13 @@ public sealed class PlayPage : ContentPage
         if (_closed) return;
         PauseGame();
         _touches.Clear();
+        _touchPlayer.Clear();
         _fastForwardTouch = null;
         _fastForwarding = false;
         _host.FastForward = 1;
-        _host.ReleaseAll(InputSource.Touch);
-        _touchButtons = 0;
+        _host.ReleaseAll(InputSource.Touch); // every player
+        Array.Clear(_touchButtons);
+        UpdateLinkStatus();
         _pauseMenu.IsVisible = true;
         StopRumble();
         Redraw();
@@ -336,6 +474,7 @@ public sealed class PlayPage : ContentPage
             {
                 Theme.Text(_game.DisplayName, 20, bold: true),
                 Theme.Text("Paused", 14, soft: true),
+                _linkStatus,
                 Theme.PrimaryButton("Resume", HidePauseMenu),
                 Theme.SecondaryButton("Reset", async () =>
                 {
@@ -346,6 +485,11 @@ public sealed class PlayPage : ContentPage
                         _host.DmgPalette = MobileSettings.PaletteColors;
                         HidePauseMenu();
                     }
+                }),
+                Theme.SecondaryButton("Link cable", async () =>
+                {
+                    if (Navigation.NavigationStack.LastOrDefault() is LinkPage) return; // a double tap
+                    await Navigation.PushAsync(new LinkPage(_link, _game));
                 }),
                 Theme.SecondaryButton("Settings", async () => await Navigation.PushAsync(new SettingsPage())),
                 Theme.SecondaryButton("Quit to library", async () => await QuitAsync()),
