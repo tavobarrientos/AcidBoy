@@ -46,6 +46,7 @@ flowchart LR
 | Start here | [Getting started](getting-started.md) | Build, run, test; set up a local server with sign-in and two linked emulators |
 | Emulator | [Emulator core](emulator/core.md) | CPU, bus timing, PPU, APU, hardware models, Super Game Boy, cartridges and saves |
 | | [Desktop app](emulator/desktop-app.md) | Window, main loop, menus, settings, controls, controllers, video effects, command line |
+| | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, saves, how it's built |
 | | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 4) |
 | | [Online client](emulator/online-client.md) | Sign-in, lobby, chat, challenges, friends, match history, records and leaderboards in the emulator |
 | | [Win detection](emulator/win-detection.md) | Result trackers for Tetris, Dr. Mario and Pokémon, and how to add a game |
@@ -64,8 +65,10 @@ flowchart LR
 | Project | Path | Role |
 |---|---|---|
 | `AcidBoy.Core` | `src/AcidBoy.Core` | The emulator itself; no dependencies, platform independent |
+| `AcidBoy.Client` | `src/AcidBoy.Client` | Shared by the desktop and mobile apps: sessions and saves, game library, emulation thread, audio buffer, frame blending, palettes |
 | `AcidBoy.Desktop` | `src/AcidBoy.Desktop` | The `acidboy` app: window, audio, input, menus, link cable, AcidBoy Online client |
+| `AcidBoy.Mobile` | `src/AcidBoy.Mobile` | The Android and iOS app (.NET MAUI + SkiaSharp); not in `AcidBoy.slnx` |
 | `AcidBoy.Online.Contracts` | `src/server/AcidBoy.Online.Contracts` | Data types and hub method names shared by the server and the emulator |
 | `AcidBoy.Server` | `src/server/AcidBoy.Server` | The game server: auth, lobby, relay, results, admin dashboard |
-| `AcidBoy.Tests` | `tests/AcidBoy.Tests` | Emulator and desktop tests |
+| `AcidBoy.Tests` | `tests/AcidBoy.Tests` | Emulator, desktop and shared client tests |
 | `AcidBoy.Server.Tests` | `tests/AcidBoy.Server.Tests` | Server integration tests (PostgreSQL in Docker) |

@@ -4,6 +4,7 @@ name: Tests
 #
 #   Changed                                  Tests run
 #   src/AcidBoy.Core                         core, desktop (the desktop app is built on the core)
+#   src/AcidBoy.Client                       desktop (the shared code the desktop app runs on)
 #   src/AcidBoy.Desktop                      desktop; also server when Online/ or Link/ changes
 #                                            (the server tests drive the online client and the relay link)
 #   src/server/AcidBoy.Online.Contracts      desktop, server (both use the contracts)
@@ -56,7 +57,7 @@ jobs:
                 core=true desktop=true ;;
               src/AcidBoy.Desktop/Online/*|src/AcidBoy.Desktop/Link/*)
                 desktop=true server=true ;;
-              src/AcidBoy.Desktop/*)
+              src/AcidBoy.Desktop/*|src/AcidBoy.Client/*)
                 desktop=true ;;
               src/server/AcidBoy.Online.Contracts/*)
                 desktop=true server=true ;;

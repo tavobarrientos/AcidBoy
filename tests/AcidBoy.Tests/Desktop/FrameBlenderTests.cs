@@ -1,5 +1,3 @@
-using AcidBoy.Desktop.Video;
-
 namespace AcidBoy.Tests.Desktop;
 
 public class FrameBlenderTests

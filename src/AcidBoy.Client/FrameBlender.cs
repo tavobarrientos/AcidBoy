@@ -1,11 +1,11 @@
-namespace AcidBoy.Desktop.Video;
+namespace AcidBoy.Client;
 
 /// <summary>
 /// Interframe blending: shows the average of the last two emulated frames. The original LCDs
 /// respond slowly, and some games rely on that, flickering sprites every other frame to fake
 /// transparency or to show more sprites than the hardware allows.
 /// </summary>
-internal sealed class FrameBlender
+public sealed class FrameBlender
 {
     private uint[] _previous = [];
     private uint[] _output = [];

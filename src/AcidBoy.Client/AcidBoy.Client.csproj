@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Platform-free pieces shared by the desktop app and the mobile app: sessions and saves,
+       audio buffering, frame blending, palettes. No packages, like the core. -->
+  <PropertyGroup>
+    <RootNamespace>AcidBoy.Client</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AcidBoy.Tests" />
+  </ItemGroup>
+</Project>

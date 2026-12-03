@@ -19,9 +19,14 @@ AcidBoy/
 │   │   ├── Link/                     ISerialLink and the in-process LocalLink
 │   │   └── Sgb/                      Super Game Boy packets, commands, colorization, border
 │   │
+│   ├── AcidBoy.Client/               Shared by the desktop and mobile apps (no packages)
+│   │   ├── EmulatorSession.cs        One loaded ROM and its .sav file
+│   │   ├── GameLibrary.cs            The mobile app's games: ROM copies, saves, library.json
+│   │   ├── EmulatorHost.cs           Runs a session on its own thread, paced by audio
+│   │   └── AudioRingBuffer.cs  FrameBlender.cs  DmgPalettes.cs
+│   │
 │   ├── AcidBoy.Desktop/              The `acidboy` app (Raylib + SDL3)
 │   │   ├── DesktopApp.cs             Main loop, pacing, menus, hotkeys, link modes
-│   │   ├── EmulatorSession.cs        One loaded ROM and its .sav file
 │   │   ├── Program.cs  Options.cs    Command line and headless runner
 │   │   ├── Settings.cs               settings.json
 │   │   ├── AudioOutput.cs            Audio stream; paces the emulation
@@ -31,7 +36,12 @@ AcidBoy/
 │   │   ├── Online/                   OnlineClient, OAuthLoopback, OnlineMenus, ChatOverlay
 │   │   │   └── Games/                Win-detection trackers, Pokémon names, RAM dumps
 │   │   ├── Ui/                       Menu toolkit, file browser, controls and controller screens
-│   │   └── Video/                    Shader filters, frame blending, GameView
+│   │   └── Video/                    Shader filters, GameView
+│   │
+│   ├── AcidBoy.Mobile/               The Android and iOS app (.NET MAUI + SkiaSharp), not in AcidBoy.slnx
+│   │   ├── Pages/                    Library, play and settings pages
+│   │   ├── Game/                     Touch controls, controller hub, audio sink interface, fullscreen
+│   │   └── Platforms/                Android (activity, AudioTrack) and iOS (AVAudioEngine, GameController)
 │   │
 │   └── server/
 │       ├── docker-compose.yml        PostgreSQL for development
@@ -48,7 +58,7 @@ AcidBoy/
 │           └── wwwroot/              Dashboard CSS (generated), logo, favicon
 │
 ├── tests/
-│   ├── AcidBoy.Tests/                Core and desktop tests (xUnit), in Core/ and Desktop/
+│   ├── AcidBoy.Tests/                Core, desktop and shared client tests (xUnit), in Core/ and Desktop/
 │   └── AcidBoy.Server.Tests/         Server integration tests (Testcontainers PostgreSQL)
 │
 ├── docs/                             This documentation
@@ -86,6 +96,7 @@ only the tests for the code the pull request changes:
 | Changed | Tests run |
 |---|---|
 | `src/AcidBoy.Core` | Core and desktop (the desktop app is built on the core) |
+| `src/AcidBoy.Client` | Desktop (its tests live with the desktop tests) |
 | `src/AcidBoy.Desktop` | Desktop; also server when `Online/` or `Link/` changes |
 | `src/server/AcidBoy.Online.Contracts` | Desktop and server |
 | Anything else in `src/server` | Server (in Docker, like locally) |
@@ -96,6 +107,33 @@ Docs and website changes run no tests. The **Tests** check sums up the result. M
 required in branch protection, because the individual test jobs are skipped when they don't apply.
 New test classes go in `tests/AcidBoy.Tests/Core/` or `Desktop/`, because the workflow picks the groups by
 namespace.
+
+## Mobile app
+
+`src/AcidBoy.Mobile` is a .NET MAUI app for Android and iOS (see [Mobile app](emulator/mobile-app.md) for what
+it does). It is **not in `AcidBoy.slnx`**, so `dotnet build AcidBoy.slnx` and the test jobs work without the MAUI
+workloads. Build it by path:
+
+```sh
+dotnet workload install maui-android                           # once (plus maui-ios on a Mac)
+dotnet build src/AcidBoy.Mobile -f net10.0-android
+dotnet build src/AcidBoy.Mobile -f net10.0-android -t:Run       # install and start on a phone or emulator
+dotnet publish src/AcidBoy.Mobile -f net10.0-android -c Release -o out   # out/io.barrientos.acidboy-Signed.apk
+dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, with Xcode
+```
+
+- **Android** needs a JDK 17 or newer and the Android SDK (Visual Studio or Android Studio installs both). Run it
+  on a phone with USB debugging, or on an emulator created with the SDK's `avdmanager`. `adb devices` lists both.
+- **iOS** targets are added only on macOS. Running on an iPhone needs your Apple signing identity.
+- **Shared code** goes in `AcidBoy.Client` when it has no platform dependencies, so it is tested with the
+  desktop tests (`EmulatorSessionTests`, `GameLibraryTests`, `EmulatorHostTests`). The app's own code (pages,
+  touch layout, platform audio and controllers) has no automated tests; try it on a device.
+- **Platform code** lives in `Platforms/Android` and `Platforms/iOS`, which only build for their platform. Their
+  namespaces are `AcidBoy.Mobile.Droid` and `AcidBoy.Mobile.Apple`, because `...Platforms.Android` would hide
+  the `Android.*` namespaces.
+- **CI:** `.github/workflows/mobile.yml` runs when the app, `AcidBoy.Client` or `AcidBoy.Core` changes. It builds
+  the Android APK on Linux and uploads it as the `acidboy-android` artifact, and builds the iOS app for the
+  simulator on macOS. Neither is signed for a store.
 
 ## Website
 

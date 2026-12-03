@@ -1,0 +1,207 @@
+using AcidBoy.Core;
+using Button = AcidBoy.Core.Button;
+using SkiaSharp;
+
+namespace AcidBoy.Mobile.Game;
+
+/// <summary>
+/// The on-screen Game Boy: where the picture goes and where the buttons are, for the current size and orientation.
+/// All coordinates are canvas pixels. Portrait puts the screen on top and the controls below it; landscape puts the
+/// screen in the middle with the D-pad on the left and A/B on the right.
+/// </summary>
+public sealed class TouchControls
+{
+    private float _unit = 1; // one density-independent point in pixels
+
+    public SKRect Screen { get; private set; }
+    public SKPoint DPad { get; private set; }
+    public float DPadRadius { get; private set; }
+    public SKPoint A { get; private set; }
+    public SKPoint B { get; private set; }
+    public float ButtonRadius { get; private set; }
+    public SKRect Select { get; private set; }
+    public SKRect Start { get; private set; }
+    public SKRect Pause { get; private set; }
+    public bool ButtonsVisible { get; private set; } = true;
+
+    public void Layout(float width, float height, int frameWidth, int frameHeight, float density, bool buttonsVisible)
+    {
+        float u = _unit = Math.Max(density, 1);
+        ButtonsVisible = buttonsVisible;
+        float pauseSize = 40 * u;
+        Pause = SKRect.Create(width - pauseSize - 10 * u, 10 * u, pauseSize, pauseSize);
+
+        if (width <= height) LayoutPortrait(width, height, frameWidth, frameHeight, u, pauseSize);
+        else LayoutLandscape(width, height, frameWidth, frameHeight, u, pauseSize);
+    }
+
+    private void LayoutPortrait(float width, float height, int frameWidth, int frameHeight, float u, float pauseSize)
+    {
+        float top = Pause.Bottom + 14 * u;
+        float maxHeight = ButtonsVisible ? height * 0.52f - top : height - top - 16 * u;
+        var (w, h) = Fit(frameWidth, frameHeight, width - 16 * u, maxHeight);
+        Screen = SKRect.Create((width - w) / 2, ButtonsVisible ? top : top + (maxHeight - h) / 2, w, h);
+
+        float areaTop = Screen.Bottom + 20 * u, areaBottom = height - 16 * u;
+        float area = Math.Max(areaBottom - areaTop, 1);
+        float r = DPadRadius = Math.Min(width * 0.17f, area * 0.28f);
+        DPad = new SKPoint(width * 0.25f, areaTop + area * 0.42f);
+        ButtonRadius = r * 0.55f;
+        A = new SKPoint(width * 0.84f, DPad.Y - r * 0.35f);
+        B = new SKPoint(A.X - ButtonRadius * 2.3f, DPad.Y + r * 0.3f);
+
+        float pillWidth = 72 * u, pillHeight = 26 * u, pillY = Math.Min(areaBottom - pillHeight, DPad.Y + r * 1.25f);
+        Select = SKRect.Create(width / 2 - pillWidth - 10 * u, pillY, pillWidth, pillHeight);
+        Start = SKRect.Create(width / 2 + 10 * u, pillY, pillWidth, pillHeight);
+    }
+
+    private void LayoutLandscape(float width, float height, int frameWidth, int frameHeight, float u, float pauseSize)
+    {
+        float side = ButtonsVisible ? Math.Min(width * 0.24f, height * 0.62f) : pauseSize + 20 * u;
+        var (w, h) = Fit(frameWidth, frameHeight, width - 2 * side, height - 16 * u);
+        Screen = SKRect.Create((width - w) / 2, (height - h) / 2, w, h);
+
+        float r = DPadRadius = Math.Min(side * 0.4f, height * 0.22f);
+        float centerY = height * 0.52f;
+        DPad = new SKPoint(side / 2, centerY);
+        ButtonRadius = r * 0.5f;
+        float right = width - side / 2;
+        A = new SKPoint(right + ButtonRadius * 1.2f, centerY - r * 0.3f);
+        B = new SKPoint(right - ButtonRadius * 1.2f, centerY + r * 0.3f);
+
+        float pillWidth = 72 * u, pillHeight = 26 * u, pillY = height - pillHeight - 14 * u;
+        Select = SKRect.Create(side / 2 - pillWidth / 2, pillY, pillWidth, pillHeight);
+        Start = SKRect.Create(right - pillWidth / 2, pillY, pillWidth, pillHeight);
+    }
+
+    /// <summary>Whole-number scaling keeps every pixel the same size; it is used when it fills at least 2x.</summary>
+    private static (float Width, float Height) Fit(int frameWidth, int frameHeight, float maxWidth, float maxHeight)
+    {
+        float scale = Math.Min(maxWidth / frameWidth, maxHeight / frameHeight);
+        if (MathF.Floor(scale) >= 2) scale = MathF.Floor(scale);
+        scale = Math.Max(scale, 0.1f);
+        return (frameWidth * scale, frameHeight * scale);
+    }
+
+    /// <summary>The buttons held by these touches, one bit per <see cref="Button"/>.</summary>
+    public int Hit(IEnumerable<SKPoint> touches)
+    {
+        if (!ButtonsVisible) return 0;
+        int mask = 0;
+        foreach (var p in touches) mask |= Hit(p);
+        return mask;
+    }
+
+    private int Hit(SKPoint p)
+    {
+        int mask = 0;
+        float dx = p.X - DPad.X, dy = p.Y - DPad.Y;
+        float distance = MathF.Sqrt(dx * dx + dy * dy);
+        if (distance <= DPadRadius * 1.45f && distance >= DPadRadius * 0.15f)
+        {
+            // 45-degree zones on the diagonals: both directions when the angle is between the axes.
+            const float Sin22 = 0.383f;
+            if (dx > distance * Sin22) mask |= Bit(Button.Right);
+            if (dx < -distance * Sin22) mask |= Bit(Button.Left);
+            if (dy > distance * Sin22) mask |= Bit(Button.Down);
+            if (dy < -distance * Sin22) mask |= Bit(Button.Up);
+            return mask;
+        }
+
+        var between = new SKPoint((A.X + B.X) / 2, (A.Y + B.Y) / 2);
+        if (Distance(p, between) <= ButtonRadius * 0.5f) return Bit(Button.A) | Bit(Button.B); // a thumb across both
+        if (Distance(p, A) <= ButtonRadius * 1.35f && Distance(p, A) <= Distance(p, B)) return Bit(Button.A);
+        if (Distance(p, B) <= ButtonRadius * 1.35f) return Bit(Button.B);
+
+        float slack = 12 * _unit;
+        if (Inflate(Select, slack).Contains(p)) return Bit(Button.Select);
+        if (Inflate(Start, slack).Contains(p)) return Bit(Button.Start);
+        return 0;
+    }
+
+    public bool HitPause(SKPoint p) => Inflate(Pause, 8 * _unit).Contains(p);
+
+    private static int Bit(Button button) => 1 << (int)button;
+    private static bool Has(int mask, Button button) => (mask & Bit(button)) != 0;
+    private static float Distance(SKPoint a, SKPoint b) => SKPoint.Distance(a, b);
+    private static SKRect Inflate(SKRect rect, float by) => SKRect.Inflate(rect, by, by);
+
+    // ------------------------------------------------------------------ drawing
+
+    private static readonly SKColor Lime = SKColor.Parse("#C5F802");
+    private static readonly SKColor OnLime = SKColor.Parse("#121212");
+
+    public void Draw(SKCanvas canvas, int pressed, float opacity, bool dark)
+    {
+        var fill = dark ? SKColor.Parse("#25262B") : SKColor.Parse("#E9E1C9");
+        var edge = dark ? SKColor.Parse("#4A4B50") : SKColor.Parse("#BFB699");
+        var ink = dark ? SKColor.Parse("#F5F5F2") : SKColor.Parse("#161515");
+        float u = _unit;
+
+        using var layer = new SKPaint { Color = SKColors.White.WithAlpha((byte)(Math.Clamp(opacity, 0, 1) * 255)) };
+        canvas.SaveLayer(layer);
+        using var fillPaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+        using var edgePaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f * u, Color = edge };
+        using var font = new SKFont(SKTypeface.FromFamilyName("sans-serif", SKFontStyle.Bold), 18 * u);
+        using var textPaint = new SKPaint { IsAntialias = true };
+
+        if (ButtonsVisible)
+        {
+            // D-pad: a rounded cross; each pressed arm lights up.
+            float r = DPadRadius, arm = r * 0.62f;
+            var horizontal = SKRect.Create(DPad.X - r, DPad.Y - arm / 2, 2 * r, arm);
+            var vertical = SKRect.Create(DPad.X - arm / 2, DPad.Y - r, arm, 2 * r);
+            // The outline: both arms a little larger in the edge color, then the fill on top (no seam where they cross).
+            float outline = edgePaint.StrokeWidth;
+            fillPaint.Color = edge;
+            canvas.DrawRoundRect(SKRect.Inflate(horizontal, outline, outline), 9 * u, 9 * u, fillPaint);
+            canvas.DrawRoundRect(SKRect.Inflate(vertical, outline, outline), 9 * u, 9 * u, fillPaint);
+            fillPaint.Color = fill;
+            canvas.DrawRoundRect(horizontal, 8 * u, 8 * u, fillPaint);
+            canvas.DrawRoundRect(vertical, 8 * u, 8 * u, fillPaint);
+            fillPaint.Color = Lime;
+            float armLength = r - arm / 2;
+            if (Has(pressed, Button.Left)) canvas.DrawRoundRect(SKRect.Create(DPad.X - r, DPad.Y - arm / 2, armLength, arm), 8 * u, 8 * u, fillPaint);
+            if (Has(pressed, Button.Right)) canvas.DrawRoundRect(SKRect.Create(DPad.X + arm / 2, DPad.Y - arm / 2, armLength, arm), 8 * u, 8 * u, fillPaint);
+            if (Has(pressed, Button.Up)) canvas.DrawRoundRect(SKRect.Create(DPad.X - arm / 2, DPad.Y - r, arm, armLength), 8 * u, 8 * u, fillPaint);
+            if (Has(pressed, Button.Down)) canvas.DrawRoundRect(SKRect.Create(DPad.X - arm / 2, DPad.Y + arm / 2, arm, armLength), 8 * u, 8 * u, fillPaint);
+
+            DrawRound(canvas, A, "A", Has(pressed, Button.A));
+            DrawRound(canvas, B, "B", Has(pressed, Button.B));
+
+            font.Size = 11 * u;
+            DrawPill(canvas, Select, "SELECT", Has(pressed, Button.Select));
+            DrawPill(canvas, Start, "START", Has(pressed, Button.Start));
+        }
+
+        // Pause: two bars in a circle.
+        fillPaint.Color = fill;
+        canvas.DrawOval(Pause, fillPaint);
+        canvas.DrawOval(Pause, edgePaint);
+        fillPaint.Color = ink;
+        float bar = Pause.Width * 0.12f, barHeight = Pause.Height * 0.4f;
+        canvas.DrawRoundRect(SKRect.Create(Pause.MidX - bar * 1.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
+        canvas.DrawRoundRect(SKRect.Create(Pause.MidX + bar * 0.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
+
+        canvas.Restore();
+
+        void DrawRound(SKCanvas c, SKPoint center, string label, bool down)
+        {
+            fillPaint.Color = down ? Lime : fill;
+            c.DrawCircle(center, ButtonRadius, fillPaint);
+            c.DrawCircle(center, ButtonRadius, edgePaint);
+            font.Size = ButtonRadius * 0.8f;
+            textPaint.Color = down ? OnLime : ink;
+            c.DrawText(label, center.X, center.Y + font.Size * 0.36f, SKTextAlign.Center, font, textPaint);
+        }
+
+        void DrawPill(SKCanvas c, SKRect rect, string label, bool down)
+        {
+            fillPaint.Color = down ? Lime : fill;
+            c.DrawRoundRect(rect, rect.Height / 2, rect.Height / 2, fillPaint);
+            c.DrawRoundRect(rect, rect.Height / 2, rect.Height / 2, edgePaint);
+            textPaint.Color = down ? OnLime : ink;
+            c.DrawText(label, rect.MidX, rect.MidY + font.Size * 0.36f, SKTextAlign.Center, font, textPaint);
+        }
+    }
+}

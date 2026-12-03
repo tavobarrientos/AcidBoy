@@ -1,10 +1,10 @@
-namespace AcidBoy.Desktop;
+namespace AcidBoy.Client;
 
 /// <summary>
 /// Thread-safe ring buffer of interleaved stereo float samples, filled by the emulation thread
 /// and drained by the audio device callback.
 /// </summary>
-internal sealed class AudioRingBuffer
+public sealed class AudioRingBuffer
 {
     private readonly float[] _data;
     private readonly object _lock = new();

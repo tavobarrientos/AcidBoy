@@ -1,0 +1,113 @@
+# Mobile app
+
+AcidBoy for Android and iOS is a .NET MAUI app (`src/AcidBoy.Mobile`) built on the same emulator core as the
+desktop app. This first version is for playing alone: add your games, play with touch controls or a controller,
+and keep battery saves on the phone. Link cable and AcidBoy Online are not in the mobile app yet.
+
+## Installing
+
+| Platform | How |
+|---|---|
+| Android 8.0 or newer | Download `acidboy-android` from the latest successful **Mobile app** run in the repository's Actions tab, unzip it and open `io.barrientos.acidboy-Signed.apk` on the phone. Android asks you to allow installing apps from that source once. Or build it yourself (below) |
+| iOS 15 or newer | There is no download yet. Build it on a Mac with Xcode and your own signing identity (below) |
+
+The APK is signed with the .NET SDK's debug key. That's fine for installing it yourself, but it can't be
+published to a store, and a future APK signed with another key has to replace it with an uninstall first
+(which deletes the app's games and saves, so back them up first).
+
+## Adding games
+
+Tap **Add game** and pick a `.gb` or `.gbc` file. AcidBoy checks the cartridge header, then keeps its own copy
+of the ROM, so the game stays in your library after the original file is moved or deleted. Adding the same
+ROM twice keeps one entry. The library lists the most recently played games first.
+
+Tap **•••** next to a game to remove it. **Remove game** keeps its battery save, so adding the game again
+picks up where you left off. **Remove game and its save** deletes the save for good, after asking.
+
+Files the emulator can't run are refused with the reason, such as an unsupported mapper (see the
+[core's cartridge list](core.md)).
+
+## Playing
+
+| | Portrait | Landscape |
+|---|---|---|
+| Screen | Top half | Middle |
+| D-pad | Bottom left | Left side |
+| A and B | Bottom right | Right side |
+| Select and Start | Under the D-pad and buttons | Bottom corners |
+
+- **Touch:** several buttons can be held at once. Slide your thumb around the D-pad to change direction;
+  between two arms you press both (diagonals). Touch between A and B to press both.
+- **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
+  home/menu button. The pause menu has **Resume**, **Reset**, **Settings** and **Quit to library**.
+- **The picture** is scaled by whole numbers when that fills at least twice the Game Boy's size, so every
+  pixel is the same size. The Super Game Boy border makes the picture 256x224.
+- The game pauses when you leave the app, lock the phone or take a call, and waits on the pause menu when you return.
+
+### Controllers
+
+Bluetooth and USB controllers work on both platforms (on iOS: the controllers Apple's GameController
+framework supports, such as Xbox, PlayStation, Switch Pro and MFi). Buttons map **by position**, as in the
+desktop app:
+
+| Game Boy | Controller |
+|---|---|
+| D-pad | D-pad or left stick |
+| A | Right face button (Xbox B, Circle, Switch A) |
+| B | Bottom or left face button (Xbox A/X, Cross/Square, Switch B/Y) |
+| Start | Start / Menu / Options / + |
+| Select | Back / View / Share / - |
+| Pause | Home / Guide, where the system lets the app have it |
+
+While a controller is connected the touch buttons are hidden and the picture gets bigger. Turn that off with
+**Settings > Hide with a controller**. Remapping buttons is not possible yet.
+
+Rumble cartridges (MBC5 with rumble) vibrate the phone.
+
+## Settings
+
+| Setting | What it does | Default |
+|---|---|---|
+| Game Boy colors | Green, Gray, Pocket or Light, for original Game Boy games | Green |
+| Frame blending | Blends each frame with the last, like the slow original LCD. Fixes games that flicker sprites | Off |
+| Sound / Volume | Sound on or off, and its volume. On iOS the silent switch also mutes the game | On, 100% |
+| Vibrate on press | A short tick when a touch button goes down | On |
+| Button visibility | How visible the touch buttons are | 85% |
+| Hide with a controller | See [Controllers](#controllers) | On |
+
+The hardware model is chosen from the cartridge, as the desktop's **auto** setting does: Game Boy Color for color
+games, Super Game Boy for SGB-enhanced games, and the original Game Boy otherwise.
+
+## Saves and storage
+
+Everything stays in the app's private storage: `roms/<sha1>.gb`, `saves/<sha1>.sav` and the list in
+`library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
+(compatible with VBA-M and BGB, including the MBC3 clock). There is no import or export of saves in the app yet.
+
+A save is written at most every two seconds while the game changes it, when you pause, when the app goes to
+the background and when you quit the game.
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI["PlayPage<br/>(UI thread)"] -- "touch / controller<br/>buttons" --> Host
+    Host["EmulatorHost<br/>(emulation thread)"] -- "RunFrame()" --> GB["GameBoy<br/>(AcidBoy.Core)"]
+    Host -- "samples" --> Ring["AudioRingBuffer"]
+    Ring --> Sink["Audio sink<br/>AudioTrack / AVAudioEngine"]
+    Host -- "newest frame" --> UI
+    UI -- "SkiaSharp canvas" --> Screen["Screen + touch controls"]
+```
+
+- **`AcidBoy.Client`** (`src/AcidBoy.Client`) holds what the desktop and mobile apps share: `EmulatorSession`
+  (a ROM and its save), `GameLibrary`, `EmulatorHost`, `AudioRingBuffer`, `FrameBlender` and `DmgPalettes`.
+- **`EmulatorHost`** runs the console on its own thread. With sound on, the audio device sets the pace, as on
+  the desktop: the host keeps about 50 ms of sound queued and runs frames only when the queue drops below that.
+  With sound off it runs at the console's 59.73 frames per second. Buttons from touch and from controllers are
+  kept apart and combined, so releasing one doesn't cancel the other.
+- **Audio:** Android streams 48 kHz float samples to an `AudioTrack`; iOS pulls them from an `AVAudioEngine`
+  source node in the Ambient category.
+- **Drawing:** `PlayPage` redraws a SkiaSharp canvas when a new frame is ready, scaling the picture with
+  nearest-neighbor sampling. `TouchControls` lays out and draws the buttons and turns touch points into buttons.
+
+To build and run the app, see [Development › Mobile app](../development.md#mobile-app).
