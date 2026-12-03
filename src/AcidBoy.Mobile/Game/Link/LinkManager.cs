@@ -1,35 +1,142 @@
+using System.Net.Sockets;
 using AcidBoy.Client;
 using AcidBoy.Client.Link;
 
 namespace AcidBoy.Mobile.Game.Link;
 
 /// <summary>
-/// Plugs the link cable into a game's <see cref="EmulatorHost"/>: a second game on this phone. One per play page,
-/// used from the main thread.
+/// Plugs the link cable into a game's <see cref="EmulatorHost"/>: a second game on this phone or Wi-Fi (host or
+/// join, with LAN discovery). One per play page, used from the main thread. Every network kind ends up as a
+/// <see cref="NetworkLink"/> the host runs in lockstep, exactly as on the desktop, so a phone can link with a PC.
 /// </summary>
 public sealed class LinkManager(EmulatorHost host) : IDisposable
 {
+    private LinkDiscoveryResponder? _responder;
+    private IDisposable? _multicast;
+
     public EmulatorHost Host => host;
+
+    private string Title => host.Session.DisplayName;
+    private byte[] RomHash => host.Session.RomSha1;
 
     /// <summary>Links a second game on this phone (split screen, one player each).</summary>
     public void StartLocal(EmulatorSession partner)
     {
+        StopDiscovery();
         host.AttachPartner(partner);
         Gamepads.ResetPlayers();
     }
 
-    /// <summary>Unplugs the cable: saves and closes the second game.</summary>
-    public void Disconnect()
+    /// <summary>Waits for a player over Wi-Fi on <see cref="MobileSettings.LinkPort"/>. Returns an error, or null.</summary>
+    public string? HostWifi()
     {
-        if (!host.Linked) return;
-        host.DetachLink();
+        int port = MobileSettings.LinkPort;
+        Disconnect();
+        NetworkLink link;
+        try
+        {
+            link = NetworkLink.Host(port, Title, romHash: RomHash);
+        }
+        catch (SocketException ex)
+        {
+            return $"Could not host on port {port}: {ex.Message}";
+        }
+        Attach(link, internet: MobileSettings.LinkInternetSync);
+        _multicast = LinkPlatform.AcquireMulticast();
+        try
+        {
+            _responder = LinkDiscovery.Respond(link.Port, Title, RomHash);
+        }
+        catch (SocketException ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"AcidBoy: LAN discovery unavailable: {ex.Message}"); // joining by address works
+        }
+        return null;
+    }
+
+    /// <summary>Joins a player hosting over Wi-Fi (or a forwarded port). Returns an error, or null.</summary>
+    public string? JoinWifi(string address)
+    {
+        try
+        {
+            NetworkLink.ParseAddress(address);
+        }
+        catch (FormatException ex)
+        {
+            return ex.Message;
+        }
+        Disconnect();
+        MobileSettings.LinkAddress = address.Trim();
+        Attach(NetworkLink.Join(address, Title, RomHash), internet: MobileSettings.LinkInternetSync);
+        return null;
+    }
+
+    /// <summary>Players hosting on this Wi-Fi network (empty if broadcasts are blocked, e.g. iOS without the entitlement).</summary>
+    public async Task<IReadOnlyList<DiscoveredHost>> SearchWifiAsync(CancellationToken ct)
+    {
+        using var multicast = LinkPlatform.AcquireMulticast();
+        try
+        {
+            return await LinkDiscovery.SearchAsync(TimeSpan.FromSeconds(1.5), RomHash, ct: ct);
+        }
+        catch (SocketException)
+        {
+            return [];
+        }
+    }
+
+    private void Attach(NetworkLink link, bool internet)
+    {
+        link.MaxLead = LinkStepping.MaxLead(internet);
+        host.AttachNetwork(link);
         Gamepads.ResetPlayers();
     }
 
-    /// <summary>One line for the link page and the pause menu.</summary>
-    public string Status => host.Partner is { } partner ? $"Linked with {partner.DisplayName} on this phone" : "Not connected";
+    /// <summary>Unplugs the cable: tells a network partner goodbye, or saves and closes the second game.</summary>
+    public void Disconnect()
+    {
+        StopDiscovery();
+        if (host.Linked)
+        {
+            host.DetachLink();
+            Gamepads.ResetPlayers();
+        }
+    }
 
-    /// <summary>Why the game is waiting on a network partner, for the play screen (null when it is not).</summary>
+    /// <summary>Called every tick: stops answering LAN searches once somebody joined (or the link closed).</summary>
+    public void Poll()
+    {
+        if (_responder is not null && host.Network is not { State: LinkState.Connecting }) StopDiscovery();
+    }
+
+    private void StopDiscovery()
+    {
+        _responder?.Dispose();
+        _responder = null;
+        _multicast?.Dispose();
+        _multicast = null;
+    }
+
+    /// <summary>One line for the link page and the pause menu.</summary>
+    public string Status
+    {
+        get
+        {
+            if (host.Partner is { } partner) return $"Linked with {partner.DisplayName} on this phone";
+            if (host.Network is not { } net) return "Not connected";
+            return net.State switch
+            {
+                LinkState.Connected when net.PeerTitle is null => "Connected; saying hello...",
+                LinkState.Connected => $"Linked with {net.PeerTitle} ({net.Description.ToLowerInvariant()})",
+                LinkState.Connecting when net.IsHost =>
+                    $"Waiting for a player on port {net.Port}" + (NetworkLink.LocalAddresses() is { Count: > 0 } ips ? $" (this phone: {string.Join(", ", ips)})" : ""),
+                LinkState.Connecting => net.Description + "...",
+                _ => "Not connected",
+            };
+        }
+    }
+
+    /// <summary>Why the game is waiting on the network partner, for the play screen (null when it is not).</summary>
     public string? WaitText(TimeSpan stalledFor)
     {
         if (host.Network is not { State: LinkState.Connected } net) return null;
@@ -47,6 +154,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
 
     public void Dispose()
     {
-        // The host owns the link and closes it when it is disposed.
+        StopDiscovery();
+        // The host owns the link and says goodbye when it is disposed.
     }
 }
