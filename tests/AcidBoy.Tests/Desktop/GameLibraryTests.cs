@@ -110,4 +110,56 @@ public sealed class GameLibraryTests : IDisposable
         File.Delete(library.RomPath(game));
         Assert.Empty(new GameLibrary(_root, _time).Games);
     }
+
+    [Fact]
+    public void Play_Time_Adds_Up_And_Is_Kept()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        library.AddPlayTime(game, TimeSpan.FromMinutes(20));
+        library.AddPlayTime(game, TimeSpan.FromMinutes(25));
+        library.AddPlayTime(game, TimeSpan.FromSeconds(-5)); // ignored
+
+        Assert.Equal(TimeSpan.FromMinutes(45), new GameLibrary(_root, _time).Find(game.Sha1)!.PlayTime);
+    }
+
+    [Fact]
+    public void Display_Names_Prefer_The_Database_Then_The_File_Then_The_Header()
+    {
+        var library = new GameLibrary(_root, _time);
+        var plain = library.Add(Rom(1), "testrom.gb");
+        Assert.Equal("Testrom", plain.DisplayName);
+        Assert.Equal(GamePlatform.GameBoy, plain.Platform);
+
+        var named = library.Add(Rom(2), "Some Game (USA).gb");
+        Assert.Equal("Some Game", named.DisplayName);
+
+        var found = library.SetInfo(plain, new CatalogEntry("Legend of Zelda, The (USA)", GamePlatform.GameBoyColor));
+        Assert.Equal("The Legend of Zelda", found.DisplayName);
+        Assert.Equal(GamePlatform.GameBoyColor, found.Platform);
+        Assert.True(found.InfoChecked);
+
+        var notFound = library.SetInfo(named, null);
+        Assert.True(notFound.InfoChecked);
+        Assert.Equal("Some Game", notFound.DisplayName);
+
+        var cleared = library.ClearInfo(found);
+        Assert.False(cleared.InfoChecked);
+        Assert.Null(cleared.Name);
+    }
+
+    [Fact]
+    public void Removing_A_Game_Removes_Its_Pictures()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        foreach (string path in new[] { library.CoverPath(game), library.ScreenshotPath(game) })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, [1]);
+        }
+        library.Remove(game, deleteSave: false);
+        Assert.False(File.Exists(library.CoverPath(game)));
+        Assert.False(File.Exists(library.ScreenshotPath(game)));
+    }
 }

@@ -29,6 +29,8 @@ public sealed class PlayPage : ContentPage
     private bool _closed;
     private long? _fastForwardTouch; // the touch holding the fast-forward button
     private bool _fastForwarding;
+    private readonly System.Diagnostics.Stopwatch _played = new(); // runs while the game does, for the library's play time
+    private int _frameWidth, _frameHeight;
     // Settings read once per ApplySettings, not every frame.
     private int _fastForwardSpeed = 5;
     private bool _rumbleEnabled = true;
@@ -39,7 +41,7 @@ public sealed class PlayPage : ContentPage
     public PlayPage(GameEntry game, EmulatorSession session)
     {
         _game = game;
-        Title = game.Title;
+        Title = game.DisplayName;
         NavigationPage.SetHasNavigationBar(this, false);
         IosPage.SetPrefersHomeIndicatorAutoHidden(this, true);
         IosPage.SetPrefersStatusBarHidden(this, StatusBarHiddenMode.True);
@@ -85,7 +87,7 @@ public sealed class PlayPage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
-        PauseGame();
+        if (!_closed) PauseGame(); // after Quit, the host is already disposed
         _timer.Stop();
         Fullscreen.Set(false);
         DeviceDisplay.Current.KeepScreenOn = false;
@@ -100,6 +102,7 @@ public sealed class PlayPage : ContentPage
     {
         // Pause (which writes the save) and show the menu, so the game doesn't jump back in when the app returns.
         ShowPauseMenu();
+        SaveScreenshot();
     }
 
     protected override bool OnBackButtonPressed()
@@ -128,6 +131,7 @@ public sealed class PlayPage : ContentPage
         if (_closed) return;
         _closed = true;
         PauseGame();
+        SaveScreenshot();
         _timer.Stop();
         _host.Dispose(); // writes the save
         _audio?.Dispose();
@@ -181,6 +185,7 @@ public sealed class PlayPage : ContentPage
 
         _drawnVersion = _host.CopyFrame(ref _frame, out int width, out int height);
         if (_drawnVersion == 0) (width, height) = (GameBoy.ScreenWidth, GameBoy.ScreenHeight);
+        else (_frameWidth, _frameHeight) = (width, height);
 
         float density = _canvas.Width > 0 ? (float)(e.Info.Width / _canvas.Width) : 1;
         _controls.Layout(e.Info.Width, e.Info.Height, width, height, density, ButtonsVisible);
@@ -296,12 +301,29 @@ public sealed class PlayPage : ContentPage
     {
         _host.Pause();
         if (_audio is not null) _audio.Paused = true;
+        _played.Stop();
+        App.Library.AddPlayTime(_game, _played.Elapsed);
+        _played.Reset();
     }
 
     private void ResumeGame()
     {
         if (_audio is not null) _audio.Paused = false;
         _host.Resume();
+        _played.Start();
+    }
+
+    /// <summary>The library shows this picture when the game has no box art.</summary>
+    private void SaveScreenshot()
+    {
+        try
+        {
+            GameInfoUpdater.SaveScreenshot(_frame, _frameWidth, _frameHeight, App.Library.ScreenshotPath(_game));
+        }
+        catch (IOException ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"AcidBoy: screenshot not saved: {ex.Message}");
+        }
     }
 
     private Grid BuildPauseMenu()
@@ -312,7 +334,7 @@ public sealed class PlayPage : ContentPage
             HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center,
             Children =
             {
-                Theme.Text(_game.Title, 20, bold: true),
+                Theme.Text(_game.DisplayName, 20, bold: true),
                 Theme.Text("Paused", 14, soft: true),
                 Theme.PrimaryButton("Resume", HidePauseMenu),
                 Theme.SecondaryButton("Reset", async () =>

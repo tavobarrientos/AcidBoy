@@ -7,8 +7,21 @@ namespace AcidBoy.Client;
 
 /// <summary>A game in the <see cref="GameLibrary"/>.</summary>
 /// <param name="Sha1">Lowercase hex SHA-1 of the ROM; names the ROM copy and the save.</param>
-/// <param name="FileName">The file name the ROM was added from, shown under the title.</param>
-public sealed record GameEntry(string Sha1, string Title, string FileName, DateTimeOffset Added, DateTimeOffset? LastPlayed = null);
+/// <param name="Title">The title in the ROM header, such as "POKEMON RED".</param>
+/// <param name="FileName">The file name the ROM was added from.</param>
+/// <param name="Name">The No-Intro name, once <see cref="GameDatabase"/> found the game (see <see cref="InfoChecked"/>).</param>
+/// <param name="Platform">Game Boy Color for color and dual-mode cartridges; null in libraries made before it was kept.</param>
+/// <param name="PlayTime">Time spent playing, not counting pauses.</param>
+/// <param name="InfoChecked">The name and cover were looked up (found or not), so the lookup isn't repeated.</param>
+public sealed record GameEntry(
+    string Sha1, string Title, string FileName, DateTimeOffset Added, DateTimeOffset? LastPlayed = null,
+    string? Name = null, GamePlatform? Platform = null, TimeSpan PlayTime = default, bool InfoChecked = false)
+{
+    /// <summary>The name to show: the database's, else a No-Intro style file name's, else the header title's, without region tags.</summary>
+    [JsonIgnore]
+    public string DisplayName =>
+        (Name ?? GameDatabase.NameFromFileName(FileName)) is { } name ? GameDatabase.FriendlyName(name) : GameDatabase.FromHeaderTitle(Title);
+}
 
 /// <summary>
 /// The games an app keeps in its own storage (the mobile app, where a picked file can't be reopened later):
@@ -37,6 +50,18 @@ public sealed class GameLibrary
     public string RomPath(GameEntry game) => Path.Combine(_root, "roms", game.Sha1 + ".gb");
     public string SavePath(GameEntry game) => Path.Combine(_root, "saves", game.Sha1 + ".sav");
 
+    /// <summary>The box art, if one was downloaded (a PNG the app writes; see <see cref="GameDatabase"/>).</summary>
+    public string CoverPath(GameEntry game) => Path.Combine(_root, "covers", game.Sha1 + ".png");
+
+    /// <summary>The last picture of the game when you left it, shown when there is no box art.</summary>
+    public string ScreenshotPath(GameEntry game) => Path.Combine(_root, "screenshots", game.Sha1 + ".png");
+
+    /// <summary>Where the app keeps downloaded databases.</summary>
+    public string CacheDirectory => Path.Combine(_root, "cache");
+
+    /// <summary>The library's current entry for a ROM hash, with the latest play time and info.</summary>
+    public GameEntry? Find(string sha1) => _games.FirstOrDefault(g => g.Sha1 == sha1);
+
     /// <summary>
     /// Copies a ROM into the library and returns its entry; adding the same ROM again returns the existing one.
     /// Throws <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/> for files the emulator can't run.
@@ -50,7 +75,8 @@ public sealed class GameLibrary
         string title = string.IsNullOrWhiteSpace(cartridge.Header.Title)
             ? Path.GetFileNameWithoutExtension(fileName)
             : cartridge.Header.Title.Trim();
-        var game = new GameEntry(sha1, title, Path.GetFileName(fileName), Time.GetUtcNow());
+        var platform = cartridge.Header.SupportsCgb ? GamePlatform.GameBoyColor : GamePlatform.GameBoy;
+        var game = new GameEntry(sha1, title, Path.GetFileName(fileName), Time.GetUtcNow(), Platform: platform);
         Directory.CreateDirectory(Path.Combine(_root, "roms"));
         File.WriteAllBytes(RomPath(game), rom);
         _games.Add(game);
@@ -62,11 +88,48 @@ public sealed class GameLibrary
     public EmulatorSession Open(GameEntry game, AcidBoy.Core.GameBoyOptions options) =>
         new(File.ReadAllBytes(RomPath(game)), SavePath(game), options);
 
-    public GameEntry MarkPlayed(GameEntry game)
+    public GameEntry MarkPlayed(GameEntry game) => Update(game, g => g with { LastPlayed = Time.GetUtcNow() });
+
+    public GameEntry AddPlayTime(GameEntry game, TimeSpan time) =>
+        time <= TimeSpan.Zero ? game : Update(game, g => g with { PlayTime = g.PlayTime + time });
+
+    /// <summary>Records a lookup: the database's name and console, or none (the game stays named by its file or header).</summary>
+    public GameEntry SetInfo(GameEntry game, CatalogEntry? info) =>
+        Update(game, g => g with { Name = info?.Name ?? g.Name, Platform = info?.Platform ?? g.Platform ?? ReadPlatform(g), InfoChecked = true });
+
+    /// <summary>Forgets a lookup and the box art, so the next one starts over.</summary>
+    public GameEntry ClearInfo(GameEntry game)
+    {
+        DeleteIfPresent(CoverPath(game));
+        return Update(game, g => g with { Name = null, InfoChecked = false });
+    }
+
+    /// <summary><see cref="File.Delete"/> throws when the folder doesn't exist yet.</summary>
+    private static void DeleteIfPresent(string path)
+    {
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    private GamePlatform ReadPlatform(GameEntry game)
+    {
+        try
+        {
+            using var file = File.OpenRead(RomPath(game));
+            var header = new byte[0x150];
+            file.ReadExactly(header);
+            return (header[0x143] & 0x80) != 0 ? GamePlatform.GameBoyColor : GamePlatform.GameBoy;
+        }
+        catch (Exception ex) when (ex is IOException or EndOfStreamException)
+        {
+            return GamePlatform.GameBoy;
+        }
+    }
+
+    private GameEntry Update(GameEntry game, Func<GameEntry, GameEntry> change)
     {
         int index = _games.FindIndex(g => g.Sha1 == game.Sha1);
         if (index < 0) return game;
-        _games[index] = _games[index] with { LastPlayed = Time.GetUtcNow() };
+        _games[index] = change(_games[index]);
         SaveList();
         return _games[index];
     }
@@ -79,6 +142,8 @@ public sealed class GameLibrary
         _games.RemoveAll(g => g.Sha1 == game.Sha1);
         SaveList();
         File.Delete(RomPath(game));
+        DeleteIfPresent(CoverPath(game));
+        DeleteIfPresent(ScreenshotPath(game));
         if (deleteSave) File.Delete(SavePath(game));
     }
 

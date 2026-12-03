@@ -21,7 +21,23 @@ Tap **Add game** and pick a `.gb` or `.gbc` file. AcidBoy checks the cartridge h
 of the ROM, so the game stays in your library after the original file is moved or deleted. Adding the same
 ROM twice keeps one entry. The library lists the most recently played games first.
 
-Tap **•••** next to a game to remove it. **Remove game** keeps its battery save, so adding the game again
+Each game shows its box art, its name, the console it's for, the time you've played it and when you last played
+it. Pauses don't count toward play time.
+
+- **Names:** AcidBoy recognizes a game by its ROM's SHA-1 in the [No-Intro](https://no-intro.org) lists that
+  [libretro-database](https://github.com/libretro/libretro-database) publishes, so a renamed file still gets its
+  name. Region and revision tags are left out: "Legend of Zelda, The - Link's Awakening (USA, Europe) (Rev 2)"
+  shows as "The Legend of Zelda - Link's Awakening". If a game isn't in the lists, a No-Intro style file name is
+  used, and failing that the title in the cartridge header.
+- **Box art:** comes from [libretro-thumbnails](https://github.com/libretro-thumbnails). A game without box art
+  shows the screen as it was when you last left it, or a GB/GBC tile until you've played it.
+- **Downloads:** the two lists (about 1.2 MB) are downloaded once and refreshed monthly. Each box art (a few
+  hundred KB) is downloaded once. Offline, the library tries again the next time it opens. Turn this
+  off in **Settings > Library > Find names and covers**: only box art requests name a game, but with it off the
+  app makes no internet requests at all.
+
+Tap **•••** next to a game for **Look up name and cover again** (after the lists gain a game, or to retry box
+art) and to remove it. **Remove game** keeps its battery save, so adding the game again
 picks up where you left off. **Remove game and its save** deletes the save for good, after asking.
 
 Files the emulator can't run are refused with the reason, such as an unsupported mapper (see the
@@ -70,10 +86,10 @@ far the stick or trigger must move to count as pressed.
 
 ## Settings
 
-Settings opens on four categories: **Emulation**, **Picture**, **Sound** and **Controls**. Each shows its
-current values and opens a page with its settings. They match the desktop app's settings, apart from those a
+Settings opens on five categories: **Emulation**, **Picture**, **Sound**, **Controls** and **Library**. Each shows
+its current values and opens a page with its settings. They match the desktop app's settings, apart from those a
 phone doesn't need (window size, fullscreen, remapping keys and buttons, link and online settings), and have the
-same defaults.
+same defaults. Library has the one setting the desktop lacks, since the desktop has no game library.
 
 | Page | Setting | What it does | Default |
 |---|---|---|---|
@@ -91,13 +107,15 @@ same defaults.
 | Controls | Hide with a controller | See [Controllers](#controllers) | On |
 | Controls | Rumble | Rumble cartridges vibrate the phone | On |
 | Controls | Stick sensitivity | How far a controller's stick or trigger must move to count as pressed | 50% |
+| Library | Find names and covers | Look up game names and download box art (see [Adding games](#adding-games)) | On |
 
 **Restore defaults**, under the categories, puts every setting back. Your games and saves stay.
 
 ## Saves and storage
 
-Everything stays in the app's private storage: `roms/<sha1>.gb`, `saves/<sha1>.sav` and the list in
-`library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
+Everything stays in the app's private storage: `roms/<sha1>.gb`, `saves/<sha1>.sav`, the pictures in
+`covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, and the list of games with
+their play time in `library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
 (compatible with VBA-M and BGB, including the MBC3 clock). There is no import or export of saves in the app yet.
 
 A save is written at most every two seconds while the game changes it, when you pause, when the app goes to
@@ -116,7 +134,7 @@ flowchart LR
 ```
 
 - **`AcidBoy.Client`** (`src/AcidBoy.Client`) holds what the desktop and mobile apps share: `EmulatorSession`
-  (a ROM and its save), `GameLibrary`, `EmulatorHost`, `AudioRingBuffer`, `FrameBlender` and `DmgPalettes`.
+  (a ROM and its save), `GameLibrary`, `GameDatabase` (names and box art), `EmulatorHost`, `AudioRingBuffer`, `FrameBlender` and `DmgPalettes`.
 - **`EmulatorHost`** runs the console on its own thread. With sound on, the audio device sets the pace, as on
   the desktop: the host keeps about 50 ms of sound queued and runs frames only when the queue drops below that.
   With sound off it runs at the console's 59.73 frames per second. Buttons from touch and from controllers are
