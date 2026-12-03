@@ -103,6 +103,26 @@ public sealed class GameLibraryTests : IDisposable
     }
 
     [Fact]
+    public void The_Second_Copy_Of_A_Linked_Game_Keeps_Its_Own_Save()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "link.gb");
+        var partner = library.Open(game, new GameBoyOptions(), partner: true);
+        Assert.Equal(library.PartnerSavePath(game), partner.SavePath);
+        Assert.EndsWith(".2.sav", partner.SavePath);
+        Assert.NotEqual(library.SavePath(game), partner.SavePath);
+
+        partner.Cartridge.Write(0x0000, 0x0A);
+        partner.Cartridge.Write(0xA000, 0x55);
+        partner.SaveIfDirty();
+        Assert.True(File.Exists(library.PartnerSavePath(game)));
+        Assert.False(library.HasSave(game));
+
+        library.Remove(game, deleteSave: true);
+        Assert.False(File.Exists(library.PartnerSavePath(game)));
+    }
+
+    [Fact]
     public void Entries_Whose_Rom_Went_Missing_Are_Dropped()
     {
         var library = new GameLibrary(_root, _time);

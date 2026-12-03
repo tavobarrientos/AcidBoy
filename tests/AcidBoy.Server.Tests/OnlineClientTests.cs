@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using AcidBoy.Desktop.Link;
+using AcidBoy.Client.Link;
 using AcidBoy.Desktop.Online;
 using AcidBoy.Online;
 using Microsoft.AspNetCore.Http.Connections;

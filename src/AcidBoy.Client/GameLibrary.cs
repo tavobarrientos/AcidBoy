@@ -50,6 +50,9 @@ public sealed class GameLibrary
     public string RomPath(GameEntry game) => Path.Combine(_root, "roms", game.Sha1 + ".gb");
     public string SavePath(GameEntry game) => Path.Combine(_root, "saves", game.Sha1 + ".sav");
 
+    /// <summary>The save of a game's second copy, when it is linked with itself on one device (the desktop's ".2.sav").</summary>
+    public string PartnerSavePath(GameEntry game) => Path.Combine(_root, "saves", game.Sha1 + ".2.sav");
+
     /// <summary>The box art, if one was downloaded (a PNG the app writes; see <see cref="GameDatabase"/>).</summary>
     public string CoverPath(GameEntry game) => Path.Combine(_root, "covers", game.Sha1 + ".png");
 
@@ -84,9 +87,12 @@ public sealed class GameLibrary
         return game;
     }
 
-    /// <summary>Opens a game: a session whose battery save lives in the library.</summary>
-    public EmulatorSession Open(GameEntry game, AcidBoy.Core.GameBoyOptions options) =>
-        new(File.ReadAllBytes(RomPath(game)), SavePath(game), options);
+    /// <summary>
+    /// Opens a game: a session whose battery save lives in the library. <paramref name="partner"/> opens the second
+    /// copy of a game linked with itself, which keeps its own save (<see cref="PartnerSavePath"/>).
+    /// </summary>
+    public EmulatorSession Open(GameEntry game, AcidBoy.Core.GameBoyOptions options, bool partner = false) =>
+        new(File.ReadAllBytes(RomPath(game)), partner ? PartnerSavePath(game) : SavePath(game), options);
 
     public GameEntry MarkPlayed(GameEntry game) => Update(game, g => g with { LastPlayed = Time.GetUtcNow() });
 
@@ -144,7 +150,11 @@ public sealed class GameLibrary
         File.Delete(RomPath(game));
         DeleteIfPresent(CoverPath(game));
         DeleteIfPresent(ScreenshotPath(game));
-        if (deleteSave) File.Delete(SavePath(game));
+        if (deleteSave)
+        {
+            File.Delete(SavePath(game));
+            File.Delete(PartnerSavePath(game));
+        }
     }
 
     private List<GameEntry> LoadList()

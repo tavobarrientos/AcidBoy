@@ -4,7 +4,7 @@ using System.Net.WebSockets;
 using AcidBoy.Core;
 using AcidBoy.Core.Cartridges;
 using AcidBoy.Core.Hardware;
-using AcidBoy.Desktop.Link;
+using AcidBoy.Client.Link;
 using AcidBoy.Online;
 using Microsoft.AspNetCore.SignalR.Client;
 

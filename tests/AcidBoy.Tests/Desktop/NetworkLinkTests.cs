@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using AcidBoy.Core;
-using AcidBoy.Desktop.Link;
+using AcidBoy.Client.Link;
 using AcidBoy.Tests.Core;
 
 namespace AcidBoy.Tests.Desktop;
