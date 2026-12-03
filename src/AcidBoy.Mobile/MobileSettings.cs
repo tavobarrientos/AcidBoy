@@ -137,16 +137,6 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(LinkAddress), value ?? "");
     }
 
-    /// <summary>
-    /// Loose network sync, for links across the internet (a forwarded port): consoles may drift up to four frames
-    /// apart instead of half a frame. Bluetooth always uses it.
-    /// </summary>
-    public static bool LinkInternetSync
-    {
-        get => Preferences.Default.Get(nameof(LinkInternetSync), false);
-        set => Preferences.Default.Set(nameof(LinkInternetSync), value);
-    }
-
     public static uint[] PaletteColors => DmgPalettes.Get(Palette);
 
     /// <summary>The options a game starts with: the hardware model and the SGB border.</summary>

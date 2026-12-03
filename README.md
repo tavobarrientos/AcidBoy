@@ -236,7 +236,8 @@ or a computer, or Bluetooth with another phone, Android and iPhone alike. See [M
 Network play runs in **lockstep**. Each side reports how far it has emulated and never runs more than
 half a frame ahead of the other (**Network sync: LAN**), so games see the same timing as with a real
 cable. Latency therefore slows both games down. **Network sync: Internet** allows four frames of drift,
-which keeps high-latency links playable.
+which keeps high-latency links playable. Use it over Wi-Fi too: a Wi-Fi round trip is longer than half a frame.
+Phones always use it.
 
 Link transfers are timestamped, and a listening game never runs ahead of its partner, so link protocols
 stay correct at any drift. See [Link cable](docs/emulator/link-cable.md) for details.

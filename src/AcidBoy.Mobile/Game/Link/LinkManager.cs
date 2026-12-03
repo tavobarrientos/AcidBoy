@@ -46,7 +46,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         {
             return $"Could not host on port {port}: {ex.Message}";
         }
-        Attach(link, internet: MobileSettings.LinkInternetSync);
+        Attach(link);
         _multicast = LinkPlatform.AcquireMulticast();
         try
         {
@@ -72,7 +72,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         }
         Disconnect();
         MobileSettings.LinkAddress = address.Trim();
-        Attach(NetworkLink.Join(address, Title, RomHash), internet: MobileSettings.LinkInternetSync);
+        Attach(NetworkLink.Join(address, Title, RomHash));
         return null;
     }
 
@@ -95,20 +95,24 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     {
         Disconnect();
         string name = BleUuids.AdvertisedName(Title);
-        Attach(NetworkLink.Connect(ct => Ble.HostAsync(name, ct), Title, RomHash, isHost: true, HostingBluetooth), internet: true);
+        Attach(NetworkLink.Connect(ct => Ble.HostAsync(name, ct), Title, RomHash, isHost: true, HostingBluetooth));
     }
 
     /// <summary>Connects to a phone hosting over Bluetooth.</summary>
     public void JoinBluetooth(BleHost peer)
     {
         Disconnect();
-        Attach(NetworkLink.Connect(ct => Ble.ConnectAsync(peer, ct), Title, RomHash, isHost: false, $"Bluetooth with {peer.Name}"), internet: true);
+        Attach(NetworkLink.Connect(ct => Ble.ConnectAsync(peer, ct), Title, RomHash, isHost: false, $"Bluetooth with {peer.Name}"));
     }
 
-    /// <summary>Bluetooth LE round trips are as slow as the internet's, so it always gets the loose sync.</summary>
-    private void Attach(NetworkLink link, bool internet)
+    /// <summary>
+    /// A phone always uses the loose (4-frame) sync. A Wi-Fi round trip takes 5-30 ms and Bluetooth LE's a connection
+    /// interval or two, while the LAN sync lets a console run only half a frame (8 ms) ahead: both games would crawl.
+    /// One loose side is enough, so this also keeps a phone linked with a desktop on the LAN setting at full speed.
+    /// </summary>
+    private void Attach(NetworkLink link)
     {
-        link.MaxLead = LinkStepping.MaxLead(internet);
+        link.MaxLead = LinkStepping.MaxLead(internet: true);
         host.AttachNetwork(link);
         Gamepads.ResetPlayers();
     }

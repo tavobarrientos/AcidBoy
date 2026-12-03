@@ -44,7 +44,7 @@ public sealed class SettingsPage : ContentPage
                     Category("Sound", "Sound and volume", SoundSummary, BuildSound),
                     Category("Controls", "Touch buttons and controllers", ControlsSummary, BuildControls),
                     Category("Library", "Game names and covers", LibrarySummary, BuildLibrary),
-                    Category("Link cable", "Wi-Fi port and network sync", LinkSummary, BuildLink),
+                    Category("Link cable", "Wi-Fi port", LinkSummary, BuildLink),
                     version,
                     help,
                     restore,
@@ -89,7 +89,7 @@ public sealed class SettingsPage : ContentPage
         MobileSettings.FindGameInfo ? "Names and covers from the internet" : "Offline";
 
     private static string LinkSummary() =>
-        $"Port {MobileSettings.LinkPort} · {(MobileSettings.LinkInternetSync ? "Internet sync (loose)" : "LAN sync (tight)")}";
+        $"Port {MobileSettings.LinkPort}";
 
     private static string ModelName(string model) =>
         HardwareModels.Parse(model) is { } parsed ? parsed.ShortName : "Auto";
@@ -185,9 +185,6 @@ public sealed class SettingsPage : ContentPage
                     MobileSettings.LinkPort = value;
                     return true;
                 })),
-            Row("Network sync", "Off (LAN): both consoles stay closest. On (Internet): tolerates the latency of a link across "
-                + "the internet, but some games may desync. Bluetooth always uses the loose setting.",
-                MakeSwitch(MobileSettings.LinkInternetSync, on => MobileSettings.LinkInternetSync = on)),
         ];
     }
 
