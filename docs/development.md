@@ -38,7 +38,7 @@ AcidBoy/
 │   │   ├── Ui/                       Menu toolkit, file browser, controls and controller screens
 │   │   └── Video/                    Shader filters, GameView
 │   │
-│   ├── AcidBoy.Mobile/               The Android and iOS app (.NET MAUI + SkiaSharp), not in AcidBoy.slnx
+│   ├── AcidBoy.Mobile/               The Android and iOS app (.NET MAUI + SkiaSharp)
 │   │   ├── Pages/                    Library, play and settings pages
 │   │   ├── Game/                     Touch controls, controller hub, audio sink interface, fullscreen
 │   │   └── Platforms/                Android (activity, AudioTrack) and iOS (AVAudioEngine, GameController)
@@ -68,8 +68,13 @@ AcidBoy/
 
 ## Building and testing
 
+The solution groups the projects in folders: `src/infra` (Core, Client), `src/ui` (Desktop, Mobile), `src/server`
+and `tests`. It includes the mobile app, so building all of it needs the `maui-android` workload (see
+[Mobile app](#mobile-app)); without it, build or test the projects you need by path.
+
 ```sh
-dotnet build AcidBoy.slnx
+dotnet build AcidBoy.slnx                                  # needs the maui-android workload
+dotnet build src/AcidBoy.Desktop                           # without it
 dotnet test tests/AcidBoy.Tests
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~NetworkLinkTests"
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."      # or .Desktop.
@@ -111,8 +116,8 @@ namespace.
 ## Mobile app
 
 `src/AcidBoy.Mobile` is a .NET MAUI app for Android and iOS (see [Mobile app](emulator/mobile-app.md) for what
-it does). It is **not in `AcidBoy.slnx`**, so `dotnet build AcidBoy.slnx` and the test jobs work without the MAUI
-workloads. Build it by path:
+it does). It is in `AcidBoy.slnx` (in the `src/ui` folder), so opening the solution in Visual Studio shows it. The CI
+jobs build each project by path, so the test jobs don't need the MAUI workloads. To build the app alone:
 
 ```sh
 dotnet workload install maui-android                           # once (plus maui-ios on a Mac)

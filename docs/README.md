@@ -67,7 +67,7 @@ flowchart LR
 | `AcidBoy.Core` | `src/AcidBoy.Core` | The emulator itself; no dependencies, platform independent |
 | `AcidBoy.Client` | `src/AcidBoy.Client` | Shared by the desktop and mobile apps: sessions and saves, game library, emulation thread, audio buffer, frame blending, palettes |
 | `AcidBoy.Desktop` | `src/AcidBoy.Desktop` | The `acidboy` app: window, audio, input, menus, link cable, AcidBoy Online client |
-| `AcidBoy.Mobile` | `src/AcidBoy.Mobile` | The Android and iOS app (.NET MAUI + SkiaSharp); not in `AcidBoy.slnx` |
+| `AcidBoy.Mobile` | `src/AcidBoy.Mobile` | The Android and iOS app (.NET MAUI + SkiaSharp) |
 | `AcidBoy.Online.Contracts` | `src/server/AcidBoy.Online.Contracts` | Data types and hub method names shared by the server and the emulator |
 | `AcidBoy.Server` | `src/server/AcidBoy.Server` | The game server: auth, lobby, relay, results, admin dashboard |
 | `AcidBoy.Tests` | `tests/AcidBoy.Tests` | Emulator, desktop and shared client tests |

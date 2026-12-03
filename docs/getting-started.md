@@ -31,7 +31,7 @@ With no ROM the menu opens; press **Ctrl+O** to browse, or drop a `.gb`/`.gbc` f
 ## Build and test
 
 ```sh
-dotnet build AcidBoy.slnx
+dotnet build src/AcidBoy.Desktop           # the desktop app (AcidBoy.slnx also builds the mobile app: needs the maui-android workload)
 dotnet test tests/AcidBoy.Tests            # emulator and desktop tests
 dotnet test tests/AcidBoy.Server.Tests     # server tests; need Docker (skipped without it)
 ```
