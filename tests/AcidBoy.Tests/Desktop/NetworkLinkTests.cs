@@ -182,7 +182,8 @@ public class NetworkLinkTests
         Assert.Equal(0x99, master.Serial.Read(0xFF01));
     }
 
-    [Fact]
+    // Counts bytes exchanged by two threads in real time; GitHub's runners got 14-50 where this needs 60.
+    [NotOnCiFact]
     public void Answers_Do_Not_Wait_For_The_Next_Frame()
     {
         var (a, b) = DuplexStream.CreatePair();
