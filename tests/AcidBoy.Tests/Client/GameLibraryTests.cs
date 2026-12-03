@@ -1,6 +1,6 @@
 using AcidBoy.Core;
 
-namespace AcidBoy.Tests.Desktop;
+namespace AcidBoy.Tests.Client;
 
 public sealed class GameLibraryTests : IDisposable
 {

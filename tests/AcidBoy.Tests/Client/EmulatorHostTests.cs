@@ -3,7 +3,7 @@ using AcidBoy.Client.Link;
 using AcidBoy.Core;
 using AcidBoy.Core.Hardware;
 
-namespace AcidBoy.Tests.Desktop;
+namespace AcidBoy.Tests.Client;
 
 public sealed class EmulatorHostTests : IDisposable
 {

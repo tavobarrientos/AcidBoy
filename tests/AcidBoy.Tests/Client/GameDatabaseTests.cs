@@ -1,7 +1,7 @@
 using System.Net;
 using AcidBoy.Client;
 
-namespace AcidBoy.Tests.Desktop;
+namespace AcidBoy.Tests.Client;
 
 public sealed class GameDatabaseTests : IDisposable
 {

@@ -3,15 +3,18 @@ name: Tests
 # Runs on every pull request when it is opened or updated, and runs only the tests for the code it changes:
 #
 #   Changed                                  Tests run
-#   src/AcidBoy.Core                         core, desktop (the desktop app is built on the core)
-#   src/AcidBoy.Client                       desktop (the shared code the desktop app runs on)
-#   src/AcidBoy.Desktop                      desktop; also server when Online/ or Link/ changes
-#                                            (the server tests drive the online client and the relay link)
+#   src/AcidBoy.Core                         core, client, desktop (the client code and the desktop app are built on the core)
+#   src/AcidBoy.Client                       client, desktop (the shared code the desktop and mobile apps run on);
+#                                            also server when Link/ changes (the server tests drive the relay link)
+#   src/AcidBoy.Desktop                      desktop; also server when Online/ changes
+#                                            (the server tests drive the online client)
 #   src/server/AcidBoy.Online.Contracts      desktop, server (both use the contracts)
 #   src/server (anything else)               server
-#   tests/AcidBoy.Tests/Core, .../Desktop    that group; the shared helpers and the .csproj run both
+#   tests/AcidBoy.Tests/Core, Client, Desktop  that group; the shared helpers and the .csproj run all three
 #   tests/AcidBoy.Server.Tests               server
 #   build files or this workflow             everything
+#
+# The mobile app has no tests of its own; mobile.yml builds it. Its shared code is in src/AcidBoy.Client.
 #
 # The "Tests" job at the end always runs and fails if any test job failed, so it can be made a
 # required check without blocking pull requests that skip some (or all) test jobs.
@@ -36,6 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       core: ${{ steps.areas.outputs.core }}
+      client: ${{ steps.areas.outputs.client }}
       desktop: ${{ steps.areas.outputs.desktop }}
       server: ${{ steps.areas.outputs.server }}
     steps:
@@ -48,16 +52,20 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          core=false desktop=false server=false
+          core=false client=false desktop=false server=false
           while IFS= read -r file; do
             case "$file" in
               Directory.Build.props|AcidBoy.slnx|global.json|nuget.config|NuGet.config|dotnet-tools.json|.github/workflows/tests.yml)
-                core=true desktop=true server=true ;;
+                core=true client=true desktop=true server=true ;;
               src/AcidBoy.Core/*)
-                core=true desktop=true ;;
-              src/AcidBoy.Desktop/Online/*|src/AcidBoy.Desktop/Link/*)
+                core=true client=true desktop=true ;;
+              src/AcidBoy.Client/Link/*)
+                client=true desktop=true server=true ;;
+              src/AcidBoy.Client/*)
+                client=true desktop=true ;;
+              src/AcidBoy.Desktop/Online/*)
                 desktop=true server=true ;;
-              src/AcidBoy.Desktop/*|src/AcidBoy.Client/*)
+              src/AcidBoy.Desktop/*)
                 desktop=true ;;
               src/server/AcidBoy.Online.Contracts/*)
                 desktop=true server=true ;;
@@ -65,20 +73,23 @@ jobs:
                 server=true ;;
               tests/AcidBoy.Tests/Core/*)
                 core=true ;;
+              tests/AcidBoy.Tests/Client/*)
+                client=true ;;
               tests/AcidBoy.Tests/Desktop/*)
                 desktop=true ;;
               tests/AcidBoy.Tests/*)
-                core=true desktop=true ;;
+                core=true client=true desktop=true ;;
             esac
           done < <(git diff --name-only "$BASE...$HEAD")
           echo "core=$core" >> "$GITHUB_OUTPUT"
+          echo "client=$client" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
           echo "server=$server" >> "$GITHUB_OUTPUT"
           {
             echo "### Tests to run"
-            echo "| Core | Desktop | Server |"
-            echo "|---|---|---|"
-            echo "| $core | $desktop | $server |"
+            echo "| Core | Client | Desktop | Server |"
+            echo "|---|---|---|---|"
+            echo "| $core | $client | $desktop | $server |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   core:
@@ -92,6 +103,18 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core." --logger "console;verbosity=normal"
+
+  client:
+    name: Client tests
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Client." --logger "console;verbosity=normal"
 
   desktop:
     name: Desktop tests
@@ -122,7 +145,7 @@ jobs:
 
   result:
     name: Tests
-    needs: [changes, core, desktop, server]
+    needs: [changes, core, client, desktop, server]
     if: always()
     runs-on: ubuntu-latest
     steps:

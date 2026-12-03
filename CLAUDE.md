@@ -12,7 +12,7 @@ Building the whole solution needs the `maui-android` workload, because it includ
 ```sh
 dotnet build AcidBoy.slnx                                                # needs the maui-android workload
 dotnet test tests/AcidBoy.Tests                                          # all xUnit tests
-dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."     # core tests only (or .Desktop.)
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."     # core tests only (or .Client. or .Desktop.)
 dotnet test tests/AcidBoy.Server.Tests                                   # server integration tests (need Docker; skipped otherwise)
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one class
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
@@ -73,7 +73,7 @@ search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `Emu
 (`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
 its lock, and keeps polling it every 16 ms while paused. The mobile app offers the
 desktop's settings, except window, remapping and online ones; a setting added to one app belongs in the other too. Its tests live in
-`tests/AcidBoy.Tests/Desktop/`. The desktop project has a global `using AcidBoy.Client`.
+`tests/AcidBoy.Tests/Client/`. The desktop project has a global `using AcidBoy.Client`.
 
 ### Mobile (`src/AcidBoy.Mobile`)
 
@@ -175,7 +175,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 
 ### Tests (`tests/AcidBoy.Tests`)
 
-- Core tests live in `Core/` (namespace `AcidBoy.Tests.Core`) and desktop tests in `Desktop/` (`AcidBoy.Tests.Desktop`); shared helpers (`TestRoms`, `DuplexStream`) stay at the root. Put new test classes in the matching folder: `.github/workflows/tests.yml` runs only the groups a pull request touches, using those namespaces.
+- Core tests live in `Core/` (namespace `AcidBoy.Tests.Core`), tests of the shared client code in `Client/` (`AcidBoy.Tests.Client`) and desktop tests in `Desktop/` (`AcidBoy.Tests.Desktop`); shared helpers (`TestRoms`, `DuplexStream`) stay at the root. Put new test classes in the matching folder: `.github/workflows/tests.yml` runs only the groups a pull request touches, using those namespaces.
 
 - `TestRoms.Create(cartridgeType, romBanks, ..., program:)` builds synthetic ROMs with a valid header. Each bank's first byte is its number, and `program` is placed at 0x100. Most core tests run tiny hand-assembled programs this way.
 - Desktop logic is tested through fakes: `FakeBackend`/`FakePad` for input, and loopback `NetworkLink`s bound to `IPAddress.Loopback`. Keep network tests on loopback so they don't trigger firewall prompts.
