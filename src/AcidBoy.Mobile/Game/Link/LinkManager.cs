@@ -5,16 +5,21 @@ using AcidBoy.Client.Link;
 namespace AcidBoy.Mobile.Game.Link;
 
 /// <summary>
-/// Plugs the link cable into a game's <see cref="EmulatorHost"/>: a second game on this phone or Wi-Fi (host or
-/// join, with LAN discovery). One per play page, used from the main thread. Every network kind ends up as a
+/// Plugs the link cable into a game's <see cref="EmulatorHost"/>: a second game on this phone, Wi-Fi (host or join,
+/// with LAN discovery) or Bluetooth LE. One per play page, used from the main thread. Every network kind ends up as a
 /// <see cref="NetworkLink"/> the host runs in lockstep, exactly as on the desktop, so a phone can link with a PC.
 /// </summary>
 public sealed class LinkManager(EmulatorHost host) : IDisposable
 {
+    private const string HostingBluetooth = "Hosting over Bluetooth";
     private LinkDiscoveryResponder? _responder;
     private IDisposable? _multicast;
+    private IBleLink? _ble;
 
     public EmulatorHost Host => host;
+
+    /// <summary>The Bluetooth LE transport for this platform (created on first use).</summary>
+    public IBleLink Ble => _ble ??= BleLinks.Create();
 
     private string Title => host.Session.DisplayName;
     private byte[] RomHash => host.Session.RomSha1;
@@ -85,6 +90,22 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         }
     }
 
+    /// <summary>Advertises over Bluetooth and waits for a player. Call <see cref="IBleLink.PrepareAsync"/> first.</summary>
+    public void HostBluetooth()
+    {
+        Disconnect();
+        string name = BleUuids.AdvertisedName(Title);
+        Attach(NetworkLink.Connect(ct => Ble.HostAsync(name, ct), Title, RomHash, isHost: true, HostingBluetooth), internet: true);
+    }
+
+    /// <summary>Connects to a phone hosting over Bluetooth.</summary>
+    public void JoinBluetooth(BleHost peer)
+    {
+        Disconnect();
+        Attach(NetworkLink.Connect(ct => Ble.ConnectAsync(peer, ct), Title, RomHash, isHost: false, $"Bluetooth with {peer.Name}"), internet: true);
+    }
+
+    /// <summary>Bluetooth LE round trips are as slow as the internet's, so it always gets the loose sync.</summary>
     private void Attach(NetworkLink link, bool internet)
     {
         link.MaxLead = LinkStepping.MaxLead(internet);
@@ -128,6 +149,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
             {
                 LinkState.Connected when net.PeerTitle is null => "Connected; saying hello...",
                 LinkState.Connected => $"Linked with {net.PeerTitle} ({net.Description.ToLowerInvariant()})",
+                LinkState.Connecting when net.Description == HostingBluetooth => "Waiting for a player over Bluetooth...",
                 LinkState.Connecting when net.IsHost =>
                     $"Waiting for a player on port {net.Port}" + (NetworkLink.LocalAddresses() is { Count: > 0 } ips ? $" (this phone: {string.Join(", ", ips)})" : ""),
                 LinkState.Connecting => net.Description + "...",

@@ -186,7 +186,7 @@ public sealed class SettingsPage : ContentPage
                     return true;
                 })),
             Row("Network sync", "Off (LAN): both consoles stay closest. On (Internet): tolerates the latency of a link across "
-                + "the internet, but some games may desync.",
+                + "the internet, but some games may desync. Bluetooth always uses the loose setting.",
                 MakeSwitch(MobileSettings.LinkInternetSync, on => MobileSettings.LinkInternetSync = on)),
         ];
     }

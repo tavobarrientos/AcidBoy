@@ -43,6 +43,8 @@
 			</array>
 		</dict>
 	</dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>AcidBoy uses Bluetooth to link games with a nearby phone, like a link cable.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AcidBoy uses your local network to link games with another phone or a computer, like a link cable.</string>
 	<key>XSAppIconAssets</key>
