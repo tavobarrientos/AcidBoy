@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The AcidBoy mobile app (.NET MAUI) for Android and iOS. Not in AcidBoy.slnx, so the rest of the repo
-       builds without the MAUI workloads: build it by path, e.g. `dotnet build src/AcidBoy.Mobile -f net10.0-android`.
-       iOS builds need macOS. -->
+  <!-- The AcidBoy mobile app (.NET MAUI) for Android and iOS. Needs the MAUI workloads; CI builds it by path,
+       e.g. `dotnet build src/AcidBoy.Mobile -f net10.0-android`. iOS builds need macOS. -->
   <PropertyGroup>
     <!-- Directory.Build.props sets TargetFramework (net10.0); a multi-targeted project must clear it. -->
     <TargetFramework></TargetFramework>

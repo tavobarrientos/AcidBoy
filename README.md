@@ -510,7 +510,7 @@ src/AcidBoy.Core       Platform-independent emulator (no dependencies)
 src/AcidBoy.Client     Shared by the desktop and mobile apps: EmulatorSession (ROM + .sav), GameLibrary,
                        EmulatorHost (emulation thread paced by audio), AudioRingBuffer, FrameBlender, DmgPalettes
 src/AcidBoy.Mobile     Android and iOS app (.NET MAUI + SkiaSharp): library, play and settings pages, touch controls,
-                       Platforms/ (audio output and controllers per platform). Not in AcidBoy.slnx
+                       Platforms/ (audio output and controllers per platform)
 src/AcidBoy.Desktop    Raylib frontend: DesktopApp (window, input, pacing), AudioOutput, Settings,
                        headless runner (Program)
   Assets/              App icon (window icon and Windows .exe icon)

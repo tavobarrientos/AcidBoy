@@ -1,8 +1,12 @@
 <Solution>
-  <Folder Name="/src/">
+  <Folder Name="/src/" />
+  <Folder Name="/src/infra/">
     <Project Path="src/AcidBoy.Client/AcidBoy.Client.csproj" />
     <Project Path="src/AcidBoy.Core/AcidBoy.Core.csproj" />
+  </Folder>
+  <Folder Name="/src/ui/">
     <Project Path="src/AcidBoy.Desktop/AcidBoy.Desktop.csproj" />
+    <Project Path="src/AcidBoy.Mobile/AcidBoy.Mobile.csproj" />
   </Folder>
   <Folder Name="/src/server/">
     <Project Path="src/server/AcidBoy.Online.Contracts/AcidBoy.Online.Contracts.csproj" />

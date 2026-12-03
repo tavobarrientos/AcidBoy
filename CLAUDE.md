@@ -6,10 +6,11 @@ User and developer documentation lives in `docs/` (start at `docs/README.md`); k
 
 ## Commands
 
-.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx`.
+.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx` (folders `src/infra` for Core and Client, `src/ui` for Desktop and Mobile, `src/server`, `tests`).
+Building the whole solution needs the `maui-android` workload, because it includes the mobile app; CI builds every project by path instead.
 
 ```sh
-dotnet build AcidBoy.slnx
+dotnet build AcidBoy.slnx                                                # needs the maui-android workload
 dotnet test tests/AcidBoy.Tests                                          # all xUnit tests
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."     # core tests only (or .Desktop.)
 dotnet test tests/AcidBoy.Server.Tests                                   # server integration tests (need Docker; skipped otherwise)
@@ -17,7 +18,7 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one c
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windowed (no ROM: opens the menu)
 dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
-dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app (not in the .slnx); -t:Run to deploy, net10.0-ios on macOS
+dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app alone; -t:Run to deploy, net10.0-ios on macOS
 docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # server on :5280
 cd site && npm install && npm run dev                                     # website (landing + docs) on :4321
 dotnet ef migrations add <Name> --project src/server/AcidBoy.Server --output-dir Data/Migrations          # local tool (dotnet tool restore)
@@ -69,7 +70,7 @@ masks and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender` 
 
 ### Mobile (`src/AcidBoy.Mobile`)
 
-.NET MAUI (Android + iOS) with SkiaSharp; built by path, not part of `AcidBoy.slnx`. It clears `TargetFramework` from
+.NET MAUI (Android + iOS) with SkiaSharp; in `AcidBoy.slnx` (`src/ui`); CI builds it by path. It clears `TargetFramework` from
 `Directory.Build.props` and adds `net10.0-ios` only on macOS.
 
 - `Pages/`: `LibraryPage` (file picker into `GameLibrary`), `PlayPage` (an `SKGLView` drawing the frame and the
