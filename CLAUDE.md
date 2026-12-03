@@ -72,7 +72,7 @@ masks and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender` 
 .NET MAUI (Android + iOS) with SkiaSharp; built by path, not part of `AcidBoy.slnx`. It clears `TargetFramework` from
 `Directory.Build.props` and adds `net10.0-ios` only on macOS.
 
-- `Pages/`: `LibraryPage` (file picker into `GameLibrary`), `PlayPage` (an `SKCanvasView` drawing the frame and the
+- `Pages/`: `LibraryPage` (file picker into `GameLibrary`), `PlayPage` (an `SKGLView` drawing the frame and the
   controls, a dispatcher timer, the pause menu, lifecycle: pauses and saves when the window stops), `SettingsPage`
   (`MobileSettings` over `Preferences`).
 - `Game/`: `TouchControls` (layout per orientation, multi-touch hit testing, Skia drawing), `Gamepads` (static hub the

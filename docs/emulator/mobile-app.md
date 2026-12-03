@@ -107,7 +107,7 @@ flowchart LR
   kept apart and combined, so releasing one doesn't cancel the other.
 - **Audio:** Android streams 48 kHz float samples to an `AudioTrack`; iOS pulls them from an `AVAudioEngine`
   source node in the Ambient category.
-- **Drawing:** `PlayPage` redraws a SkiaSharp canvas when a new frame is ready, scaling the picture with
+- **Drawing:** `PlayPage` redraws a GPU-backed SkiaSharp view (`SKGLView`) when a new frame is ready, scaling the picture with
   nearest-neighbor sampling. `TouchControls` lays out and draws the buttons and turns touch points into buttons.
 
 To build and run the app, see [Development › Mobile app](../development.md#mobile-app).
