@@ -6,7 +6,8 @@ using AcidBoy.Mobile.Game.Link;
 namespace AcidBoy.Mobile.Pages;
 
 /// <summary>
-/// The link cable, from the pause menu: a second game on this phone, or Wi-Fi (host, find, or join by address). The status line follows the connection; going back returns to the paused game.
+/// The link cable, from the pause menu: a second game on this phone, Wi-Fi (host, find, or join by address) or
+/// Bluetooth (host or find). The status line follows the connection; going back returns to the paused game.
 /// </summary>
 public sealed class LinkPage : ContentPage
 {
@@ -14,12 +15,14 @@ public sealed class LinkPage : ContentPage
     private readonly GameEntry _game;
     private readonly Label _status = Theme.Text("", 15);
     private readonly VerticalStackLayout _wifiFound = new() { Spacing = 8 };
+    private readonly VerticalStackLayout _bleFound = new() { Spacing = 8 };
     private readonly Label _wifiHint = Theme.Text("", 13, soft: true);
+    private readonly Label _bleHint = Theme.Text("", 13, soft: true);
     private readonly Entry _address;
     private readonly Button _disconnect;
     private readonly List<Button> _connectButtons = [];
     private readonly IDispatcherTimer _timer;
-    private CancellationTokenSource? _wifiSearch;
+    private CancellationTokenSource? _wifiSearch, _bleSearch;
 
     public LinkPage(LinkManager link, GameEntry game)
     {
@@ -63,6 +66,16 @@ public sealed class LinkPage : ContentPage
             },
         };
 
+        if (_link.Ble.IsSupported)
+        {
+            stack.Children.Add(Section("Bluetooth"));
+            stack.Children.Add(Hint("Two phones close together, Android or iPhone, with no network needed."));
+            stack.Children.Add(Connect(Theme.SecondaryButton("Host over Bluetooth", async () => await HostBluetoothAsync())));
+            stack.Children.Add(Connect(Theme.SecondaryButton("Find a phone over Bluetooth", async () => await SearchBluetoothAsync())));
+            stack.Children.Add(_bleFound);
+            stack.Children.Add(_bleHint);
+        }
+
         Content = new ScrollView { Content = stack };
 
         _timer = Dispatcher.CreateTimer();
@@ -83,6 +96,7 @@ public sealed class LinkPage : ContentPage
         base.OnDisappearing();
         _timer.Stop();
         _wifiSearch?.Cancel();
+        _bleSearch?.Cancel();
     }
 
     private void Refresh()
@@ -92,7 +106,7 @@ public sealed class LinkPage : ContentPage
         bool linked = _link.Host.Linked;
         _disconnect.IsVisible = linked;
         foreach (var button in _connectButtons) button.IsEnabled = !linked;
-        foreach (var view in _wifiFound.Children)
+        foreach (var view in _wifiFound.Children.Concat(_bleFound.Children))
             if (view is Button button) button.IsEnabled = !linked;
     }
 
@@ -168,6 +182,60 @@ public sealed class LinkPage : ContentPage
         }
         _wifiHint.Text = found.Count > 0 ? "" : "Nobody is hosting on this network yet. "
             + (DeviceInfo.Platform == DevicePlatform.iOS ? "On iPhone, searching may not work; join by address instead." : "Ask the other player to host, then search again.");
+    }
+
+    // ------------------------------------------------------------------ Bluetooth
+
+    private async Task HostBluetoothAsync()
+    {
+        if (await _link.Ble.PrepareAsync(host: true) is { } error)
+        {
+            await DisplayAlertAsync("Bluetooth", error, "OK");
+            return;
+        }
+        _link.HostBluetooth();
+        Refresh();
+    }
+
+    private async Task SearchBluetoothAsync()
+    {
+        if (await _link.Ble.PrepareAsync(host: false) is { } error)
+        {
+            await DisplayAlertAsync("Bluetooth", error, "OK");
+            return;
+        }
+        _bleSearch?.Cancel();
+        var search = _bleSearch = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        _bleFound.Children.Clear();
+        _bleHint.Text = "Looking for phones hosting over Bluetooth...";
+        var seen = new HashSet<string>();
+        try
+        {
+            await foreach (var host in _link.Ble.ScanAsync(search.Token))
+            {
+                if (!seen.Add(host.Id)) continue;
+                var button = Theme.SecondaryButton($"Join {host.Name}", () => JoinBluetooth(host));
+                button.IsEnabled = !_link.Host.Linked;
+                _bleFound.Children.Add(button);
+                _bleHint.Text = "";
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (IOException ex)
+        {
+            _bleHint.Text = ex.Message;
+            return;
+        }
+        if (seen.Count == 0 && !_link.Host.Linked)
+            _bleHint.Text = search.IsCancellationRequested && _bleSearch == search
+                ? "No phone found. Ask the other player to host over Bluetooth, then search again." : "";
+    }
+
+    private void JoinBluetooth(BleHost host)
+    {
+        _bleSearch?.Cancel(); // the radio connects faster without a scan running
+        _link.JoinBluetooth(host);
+        Refresh();
     }
 
     private void Disconnect()

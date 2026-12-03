@@ -139,7 +139,7 @@ public static class MobileSettings
 
     /// <summary>
     /// Loose network sync, for links across the internet (a forwarded port): consoles may drift up to four frames
-    /// apart instead of half a frame.
+    /// apart instead of half a frame. Bluetooth always uses it.
     /// </summary>
     public static bool LinkInternetSync
     {
