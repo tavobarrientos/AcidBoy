@@ -584,7 +584,7 @@ internal sealed class DesktopApp
 
     private FileBrowserScreen CreateFileBrowser()
     {
-        string? start = _session is not null ? Path.GetDirectoryName(Path.GetFullPath(_session.RomPath)) : _settings.LastRomDirectory;
+        string? start = _session?.RomPath is { } rom ? Path.GetDirectoryName(Path.GetFullPath(rom)) : _settings.LastRomDirectory;
         return new FileBrowserScreen(start, path =>
         {
             if (LoadRom(path)) _menu.CloseAll();
@@ -768,7 +768,7 @@ internal sealed class DesktopApp
             Enabled = () => Idle() && _session is not null,
             Activate = () =>
             {
-                string? start = _session is not null ? Path.GetDirectoryName(Path.GetFullPath(_session.RomPath)) : _settings.LastRomDirectory;
+                string? start = _session?.RomPath is { } rom ? Path.GetDirectoryName(Path.GetFullPath(rom)) : _settings.LastRomDirectory;
                 _menu.Push(new FileBrowserScreen(start, path =>
                 {
                     if (StartLocalLink(path)) _menu.CloseAll();
@@ -852,7 +852,7 @@ internal sealed class DesktopApp
         try
         {
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            bool sameRom = string.Equals(Path.GetFullPath(path), Path.GetFullPath(_session.RomPath), comparison);
+            bool sameRom = _session.RomPath is { } current && string.Equals(Path.GetFullPath(path), Path.GetFullPath(current), comparison);
             _partner = new EmulatorSession(path, CreateGameBoyOptions(), sameRom ? ".2.sav" : ".sav");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)

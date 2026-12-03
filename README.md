@@ -12,7 +12,7 @@ Load your games, link up with a friend across the room or across the world, and 
 
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
 ![C#](https://img.shields.io/badge/C%23-latest-239120?logo=csharp&logoColor=white)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-informational)
 
 [**Website**](https://barrientos.io/AcidBoy/) ·
 [**Getting started**](docs/getting-started.md) ·
@@ -34,6 +34,7 @@ Load your games, link up with a friend across the room or across the world, and 
 - **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
 - **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
 - **Retro video effects.** Scanlines, LCD grid, CRT curvature, frame blending and GBC color correction.
+- **On your phone too.** An Android and iOS app with touch controls, controller support and its own game library ([Mobile app](docs/emulator/mobile-app.md)).
 - **Battery saves that work elsewhere.** `.sav` files, including the MBC3 real-time clock, are compatible with VBA-M and BGB.
 
 ## Screenshots
@@ -74,6 +75,8 @@ Or start it with no arguments and pick a ROM from the menu. You can also drag a 
 
 > [!TIP]
 > Press **Esc** (or **Guide**, or **Select + Start** on a controller) at any time to open the menu.
+
+On Android or iOS? See the [Mobile app](docs/emulator/mobile-app.md) for the APK and how to build it.
 
 <details>
 <summary><b>Building a standalone app</b></summary>
@@ -504,10 +507,14 @@ src/AcidBoy.Core       Platform-independent emulator (no dependencies)
   Sgb/                 Super Game Boy packets, commands, colorization and border
   Link/                Link cable interface and the in-process LocalLink
   Cartridges/          Header parsing, ROM-only / MBC1 / MBC3 (+ RealTimeClock) / MBC5 mappers
+src/AcidBoy.Client     Shared by the desktop and mobile apps: EmulatorSession (ROM + .sav), GameLibrary,
+                       EmulatorHost (emulation thread paced by audio), AudioRingBuffer, FrameBlender, DmgPalettes
+src/AcidBoy.Mobile     Android and iOS app (.NET MAUI + SkiaSharp): library, play and settings pages, touch controls,
+                       Platforms/ (audio output and controllers per platform). Not in AcidBoy.slnx
 src/AcidBoy.Desktop    Raylib frontend: DesktopApp (window, input, pacing), AudioOutput, Settings,
                        headless runner (Program)
   Assets/              App icon (window icon and Windows .exe icon)
-  Video/               Shader filters (VideoEffects), frame blending (FrameBlender), GameView
+  Video/               Shader filters (VideoEffects), GameView
   Link/                NetworkLink: link cable over TCP or the online relay, with lockstep sync
   Online/              AcidBoy Online client: sign-in (OAuth loopback + PKCE), lobby hub, menus
     Games/             Result trackers (Tetris, Dr. Mario, Pokémon), Pokémon names, RAM dumps
@@ -526,7 +533,9 @@ public/                Logo, README banners, screenshots and the GitHub social p
 site/                  Website: landing page and these docs (Astro + Starlight; docs/ is copied in at build time)
 .github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
                        tests.yml: on pull requests, runs the core, desktop and/or server tests for the code changed
-tests/AcidBoy.Tests    xUnit tests, in Core/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client)
+                       mobile.yml: builds the mobile app (Android APK artifact, iOS for the simulator)
+tests/AcidBoy.Tests    xUnit tests, in Core/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
+                       sessions, game library and the emulation thread shared with the mobile app)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
                        skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.
 ```
@@ -549,6 +558,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
+- The mobile app has no link cable, AcidBoy Online, button remapping or save import/export yet, and iOS builds need your own Mac and signing.
 
 ## Documentation
 
@@ -557,6 +567,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 | [Getting started](docs/getting-started.md) | Install, run your first game, play online |
 | [Core](docs/emulator/core.md) | How the emulator works inside |
 | [Desktop app](docs/emulator/desktop-app.md) | Menus, input, video and audio |
+| [Mobile app](docs/emulator/mobile-app.md) | Android and iOS: installing, touch controls, controllers, saves |
 | [Link cable](docs/emulator/link-cable.md) / [Online client](docs/emulator/online-client.md) | Playing together |
 | [Win detection](docs/emulator/win-detection.md) | Trackers and adding new games |
 | [Game server](docs/server/overview.md) | Running and configuring the server |

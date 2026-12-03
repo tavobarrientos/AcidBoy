@@ -17,6 +17,7 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one c
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windowed (no ROM: opens the menu)
 dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
+dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app (not in the .slnx); -t:Run to deploy, net10.0-ios on macOS
 docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # server on :5280
 cd site && npm install && npm run dev                                     # website (landing + docs) on :4321
 dotnet ef migrations add <Name> --project src/server/AcidBoy.Server --output-dir Data/Migrations          # local tool (dotnet tool restore)
@@ -57,6 +58,29 @@ The core has no dependencies and is platform independent. `InternalsVisibleTo` e
   - The master gets the answer through `SetReply(byte)`. If no reply has arrived by completion, `WaitingForLink` stalls the console.
   - `LocalLink` wires two in-process `Serial`s together.
   - Transfers move whole bytes; individual bits are not clocked.
+
+### Shared client code (`src/AcidBoy.Client`)
+
+Platform-free code used by both apps, with no packages: `EmulatorSession` (a ROM plus its save; a file path puts the
+`.sav` next to the ROM, a byte array takes an explicit save path), `GameLibrary` (the mobile app's ROM copies, saves and
+`library.json`, keyed by SHA-1), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
+masks and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender` and `DmgPalettes`. Its tests live in
+`tests/AcidBoy.Tests/Desktop/`. The desktop project has a global `using AcidBoy.Client`.
+
+### Mobile (`src/AcidBoy.Mobile`)
+
+.NET MAUI (Android + iOS) with SkiaSharp; built by path, not part of `AcidBoy.slnx`. It clears `TargetFramework` from
+`Directory.Build.props` and adds `net10.0-ios` only on macOS.
+
+- `Pages/`: `LibraryPage` (file picker into `GameLibrary`), `PlayPage` (an `SKCanvasView` drawing the frame and the
+  controls, a dispatcher timer, the pause menu, lifecycle: pauses and saves when the window stops), `SettingsPage`
+  (`MobileSettings` over `Preferences`).
+- `Game/`: `TouchControls` (layout per orientation, multi-touch hit testing, Skia drawing), `Gamepads` (static hub the
+  platform code feeds; buttons by position like the desktop), `IAudioSink`/`AudioSinks`, `Fullscreen`.
+- `Platforms/Android` (namespace `AcidBoy.Mobile.Droid`; `MainActivity` stays in `AcidBoy.Mobile`): key and motion
+  events from controllers, an `AudioTrack` writer thread. `Platforms/iOS` (`AcidBoy.Mobile.Apple`): `AVAudioEngine`
+  source node, GameController.
+- `.github/workflows/mobile.yml` builds the APK (artifact) on Linux and the iOS simulator app on macOS.
 
 ### Desktop (`src/AcidBoy.Desktop`)
 

@@ -1,0 +1,87 @@
+name: Mobile app
+
+# Builds the .NET MAUI app (src/AcidBoy.Mobile): an Android APK on Linux, uploaded as an artifact to install
+# by hand, and the iOS app for the simulator on macOS (iOS builds need a Mac; nothing is signed).
+on:
+  pull_request:
+    paths:
+      - "src/AcidBoy.Mobile/**"
+      - "src/AcidBoy.Client/**"
+      - "src/AcidBoy.Core/**"
+      - "Directory.Build.props"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/AcidBoy.Mobile/**"
+      - "src/AcidBoy.Client/**"
+      - "src/AcidBoy.Core/**"
+      - "Directory.Build.props"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  PROJECT: src/AcidBoy.Mobile/AcidBoy.Mobile.csproj
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - id: dotnet
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The runner has newer SDKs too; the workloads must match the one the app is built with.
+      - run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch
+
+      - run: dotnet workload install maui-android
+
+      - name: Install the Android SDK parts the build needs
+        run: >
+          dotnet build "$PROJECT" -t:InstallAndroidDependencies -f net10.0-android
+          -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -p:AcceptAndroidSDKLicenses=True
+
+      # Release builds are signed with the SDK's debug key: fine for installing by hand, not for a store.
+      - run: dotnet publish "$PROJECT" -f net10.0-android -c Release -o out -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: acidboy-android
+          path: out/*-Signed.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS (simulator)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: dotnet
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch
+
+      - run: dotnet workload install maui-ios
+
+      # The runner's default Xcode can be newer than the one the iOS workload was released against.
+      - run: dotnet build "$PROJECT" -f net10.0-ios -c Debug -p:ValidateXcodeVersion=false

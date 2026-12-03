@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/AcidBoy.Client/AcidBoy.Client.csproj" />
     <Project Path="src/AcidBoy.Core/AcidBoy.Core.csproj" />
     <Project Path="src/AcidBoy.Desktop/AcidBoy.Desktop.csproj" />
   </Folder>
