@@ -1,6 +1,6 @@
 using AcidBoy.Core.Cartridges;
 
-namespace AcidBoy.Tests;
+namespace AcidBoy.Tests.Core;
 
 public class Mbc5Tests
 {

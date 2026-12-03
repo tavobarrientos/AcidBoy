@@ -2,7 +2,7 @@ using AcidBoy.Core;
 using AcidBoy.Core.Cartridges;
 using AcidBoy.Core.Hardware;
 
-namespace AcidBoy.Tests;
+namespace AcidBoy.Tests.Core;
 
 public class HardwareModelTests
 {

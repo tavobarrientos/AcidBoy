@@ -11,6 +11,7 @@ User and developer documentation lives in `docs/` (start at `docs/README.md`); k
 ```sh
 dotnet build AcidBoy.slnx
 dotnet test tests/AcidBoy.Tests                                          # all xUnit tests
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."     # core tests only (or .Desktop.)
 dotnet test tests/AcidBoy.Server.Tests                                   # server integration tests (need Docker; skipped otherwise)
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one class
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
@@ -138,6 +139,8 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 - `.github/workflows/pages.yml` deploys `site/` to GitHub Pages on pushes to `main` that touch `site/`, `docs/` or `public/`. It passes `SITE_URL`/`SITE_BASE` from `configure-pages`, so links must use the base (`import.meta.env.BASE_URL`, or `base` in `sync-docs.mjs`), never a bare `/`.
 
 ### Tests (`tests/AcidBoy.Tests`)
+
+- Core tests live in `Core/` (namespace `AcidBoy.Tests.Core`) and desktop tests in `Desktop/` (`AcidBoy.Tests.Desktop`); shared helpers (`TestRoms`, `DuplexStream`) stay at the root. Put new test classes in the matching folder: `.github/workflows/tests.yml` runs only the groups a pull request touches, using those namespaces.
 
 - `TestRoms.Create(cartridgeType, romBanks, ..., program:)` builds synthetic ROMs with a valid header. Each bank's first byte is its number, and `program` is placed at 0x100. Most core tests run tiny hand-assembled programs this way.
 - Desktop logic is tested through fakes: `FakeBackend`/`FakePad` for input, and loopback `NetworkLink`s bound to `IPAddress.Loopback`. Keep network tests on loopback so they don't trigger firewall prompts.

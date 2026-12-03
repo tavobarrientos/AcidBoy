@@ -3,7 +3,7 @@ using AcidBoy.Desktop;
 using AcidBoy.Desktop.Input;
 using Raylib_cs;
 
-namespace AcidBoy.Tests;
+namespace AcidBoy.Tests.Desktop;
 
 public sealed class SettingsTests : IDisposable
 {

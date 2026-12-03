@@ -2,8 +2,9 @@ using System.Diagnostics;
 using System.Net;
 using AcidBoy.Core;
 using AcidBoy.Desktop.Link;
+using AcidBoy.Tests.Core;
 
-namespace AcidBoy.Tests;
+namespace AcidBoy.Tests.Desktop;
 
 public class NetworkLinkTests
 {

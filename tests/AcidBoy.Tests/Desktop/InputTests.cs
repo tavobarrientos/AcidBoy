@@ -1,7 +1,7 @@
 using AcidBoy.Desktop;
 using AcidBoy.Desktop.Input;
 
-namespace AcidBoy.Tests;
+namespace AcidBoy.Tests.Desktop;
 
 internal sealed class FakePad(string name, GamepadKind kind = GamepadKind.Xbox, string? identity = null) : IGamepad
 {

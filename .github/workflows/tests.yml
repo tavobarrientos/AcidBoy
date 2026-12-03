@@ -1,0 +1,134 @@
+name: Tests
+
+# Runs on every pull request when it is opened or updated, and runs only the tests for the code it changes:
+#
+#   Changed                                  Tests run
+#   src/AcidBoy.Core                         core, desktop (the desktop app is built on the core)
+#   src/AcidBoy.Desktop                      desktop; also server when Online/ or Link/ changes
+#                                            (the server tests drive the online client and the relay link)
+#   src/server/AcidBoy.Online.Contracts      desktop, server (both use the contracts)
+#   src/server (anything else)               server
+#   tests/AcidBoy.Tests/Core, .../Desktop    that group; the shared helpers and the .csproj run both
+#   tests/AcidBoy.Server.Tests               server
+#   build files or this workflow             everything
+#
+# The "Tests" job at the end always runs and fails if any test job failed, so it can be made a
+# required check without blocking pull requests that skip some (or all) test jobs.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to the pull request cancels the run for the previous one.
+concurrency:
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  changes:
+    name: Find changed code
+    runs-on: ubuntu-latest
+    outputs:
+      core: ${{ steps.areas.outputs.core }}
+      desktop: ${{ steps.areas.outputs.desktop }}
+      server: ${{ steps.areas.outputs.server }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: areas
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          core=false desktop=false server=false
+          while IFS= read -r file; do
+            case "$file" in
+              Directory.Build.props|AcidBoy.slnx|global.json|nuget.config|NuGet.config|dotnet-tools.json|.github/workflows/tests.yml)
+                core=true desktop=true server=true ;;
+              src/AcidBoy.Core/*)
+                core=true desktop=true ;;
+              src/AcidBoy.Desktop/Online/*|src/AcidBoy.Desktop/Link/*)
+                desktop=true server=true ;;
+              src/AcidBoy.Desktop/*)
+                desktop=true ;;
+              src/server/AcidBoy.Online.Contracts/*)
+                desktop=true server=true ;;
+              src/server/*|tests/AcidBoy.Server.Tests/*)
+                server=true ;;
+              tests/AcidBoy.Tests/Core/*)
+                core=true ;;
+              tests/AcidBoy.Tests/Desktop/*)
+                desktop=true ;;
+              tests/AcidBoy.Tests/*)
+                core=true desktop=true ;;
+            esac
+          done < <(git diff --name-only "$BASE...$HEAD")
+          echo "core=$core" >> "$GITHUB_OUTPUT"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Tests to run"
+            echo "| Core | Desktop | Server |"
+            echo "|---|---|---|"
+            echo "| $core | $desktop | $server |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  core:
+    name: Core tests
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core." --logger "console;verbosity=normal"
+
+  desktop:
+    name: Desktop tests
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Desktop." --logger "console;verbosity=normal"
+
+  server:
+    name: Server tests
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      # The server tests skip themselves without Docker ([DockerFact]); here that would hide them, so fail instead.
+      - name: Check Docker
+        run: docker info --format 'Docker {{.ServerVersion}}'
+      - run: dotnet test tests/AcidBoy.Server.Tests --logger "console;verbosity=normal"
+
+  result:
+    name: Tests
+    needs: [changes, core, desktop, server]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" = failure ] || [ "$r" = cancelled ]; then exit 1; fi
+          done
