@@ -70,27 +70,29 @@ far the stick or trigger must move to count as pressed.
 
 ## Settings
 
-The settings match the desktop app's, apart from those a phone doesn't need (window size, fullscreen, remapping
-keys and buttons, link and online settings). The defaults are the same too.
+Settings opens on four categories: **Emulation**, **Picture**, **Sound** and **Controls**. Each shows its
+current values and opens a page with its settings. They match the desktop app's settings, apart from those a
+phone doesn't need (window size, fullscreen, remapping keys and buttons, link and online settings), and have the
+same defaults.
 
-| Setting | What it does | Default |
-|---|---|---|
-| Hardware model | Auto, or a console: DMG, MGB, CGB, AGB, SGB or SGB2. Auto picks the Game Boy Color for color games, the Super Game Boy for SGB-enhanced games, and the original Game Boy otherwise. Applies when a game starts or is reset | Auto |
-| Game Boy colors | Green, Gray, Pocket or Light, for original Game Boy games | Green |
-| SGB border | The Super Game Boy frame around the screen. Switches at once | On |
-| Filter | None, Scanlines, LCD grid, CRT or Smooth (bilinear), the same effects as the desktop | None |
-| Effect strength | How strong scanlines, the LCD grid and the CRT look are | 60% |
-| Frame blending | Blends each frame with the last, like the slow original LCD. Fixes games that flicker sprites | Off |
-| GBC color correction | Softer colors like the Game Boy Color screen, for color games | Off |
-| Sound / Volume | Sound on or off, and its volume. On iOS the silent switch also mutes the game | On, 100% |
-| Fast-forward speed | 2x to 10x | 5x |
-| Vibrate on press | A short tick when a touch button goes down | On |
-| Button visibility | How visible the touch buttons are | 85% |
-| Hide with a controller | See [Controllers](#controllers) | On |
-| Rumble | Rumble cartridges vibrate the phone | On |
-| Stick sensitivity | How far a controller's stick or trigger must move to count as pressed | 50% |
+| Page | Setting | What it does | Default |
+|---|---|---|---|
+| Emulation | Hardware model | Auto, or a console: DMG, MGB, CGB, AGB, SGB or SGB2. Auto picks the Game Boy Color for color games, the Super Game Boy for SGB-enhanced games, and the original Game Boy otherwise. Applies when a game starts or is reset | Auto |
+| Emulation | Game Boy colors | Green, Gray, Pocket or Light, for original Game Boy games | Green |
+| Emulation | SGB border | The Super Game Boy frame around the screen. Switches at once | On |
+| Emulation | Fast-forward speed | 2x to 10x | 5x |
+| Picture | Filter | None, Scanlines, LCD grid, CRT or Smooth (bilinear), the same effects as the desktop | None |
+| Picture | Effect strength | How strong scanlines, the LCD grid and the CRT look are | 60% |
+| Picture | Frame blending | Blends each frame with the last, like the slow original LCD. Fixes games that flicker sprites | Off |
+| Picture | GBC color correction | Softer colors like the Game Boy Color screen, for color games | Off |
+| Sound | Sound / Volume | Sound on or off, and its volume. On iOS the silent switch also mutes the game | On, 100% |
+| Controls | Vibrate on press | A short tick when a touch button goes down | On |
+| Controls | Button visibility | How visible the touch buttons are | 85% |
+| Controls | Hide with a controller | See [Controllers](#controllers) | On |
+| Controls | Rumble | Rumble cartridges vibrate the phone | On |
+| Controls | Stick sensitivity | How far a controller's stick or trigger must move to count as pressed | 50% |
 
-**Restore defaults**, at the bottom of the page, puts every setting back. Your games and saves stay.
+**Restore defaults**, under the categories, puts every setting back. Your games and saves stay.
 
 ## Saves and storage
 
