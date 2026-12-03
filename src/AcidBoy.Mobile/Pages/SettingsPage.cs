@@ -44,6 +44,7 @@ public sealed class SettingsPage : ContentPage
                     Category("Sound", "Sound and volume", SoundSummary, BuildSound),
                     Category("Controls", "Touch buttons and controllers", ControlsSummary, BuildControls),
                     Category("Library", "Game names and covers", LibrarySummary, BuildLibrary),
+                    Category("Link cable", "Wi-Fi port and network sync", LinkSummary, BuildLink),
                     version,
                     help,
                     restore,
@@ -86,6 +87,9 @@ public sealed class SettingsPage : ContentPage
 
     private static string LibrarySummary() =>
         MobileSettings.FindGameInfo ? "Names and covers from the internet" : "Offline";
+
+    private static string LinkSummary() =>
+        $"Port {MobileSettings.LinkPort} · {(MobileSettings.LinkInternetSync ? "Internet sync (loose)" : "LAN sync (tight)")}";
 
     private static string ModelName(string model) =>
         HardwareModels.Parse(model) is { } parsed ? parsed.ShortName : "Auto";
@@ -169,6 +173,24 @@ public sealed class SettingsPage : ContentPage
             MakeSwitch(MobileSettings.FindGameInfo, on => MobileSettings.FindGameInfo = on)),
     ];
 
+    private static View[] BuildLink()
+    {
+        string port = MobileSettings.LinkPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return
+        [
+            Row("Host port", $"The TCP port to wait on when you host over Wi-Fi (default {AcidBoy.Client.Link.NetworkLink.DefaultPort}).",
+                MakeEntry(port, Keyboard.Numeric, 5, text =>
+                {
+                    if (!int.TryParse(text, out int value) || value is < 1 or > 65535) return false;
+                    MobileSettings.LinkPort = value;
+                    return true;
+                })),
+            Row("Network sync", "Off (LAN): both consoles stay closest. On (Internet): tolerates the latency of a link across "
+                + "the internet, but some games may desync.",
+                MakeSwitch(MobileSettings.LinkInternetSync, on => MobileSettings.LinkInternetSync = on)),
+        ];
+    }
+
     /// <summary>One category's settings on their own page.</summary>
     private sealed class CategoryPage : ContentPage
     {
@@ -240,7 +262,7 @@ public sealed class SettingsPage : ContentPage
     {
         var text = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { Theme.Text(title, 16) } };
         if (hint is not null) text.Children.Add(Theme.Text(hint, 13, soft: true));
-        bool wide = control is Slider or Picker;
+        bool wide = control is Slider or Picker or Entry;
         control.VerticalOptions = LayoutOptions.Center;
         if (wide) control.WidthRequest = 150;
 
@@ -267,6 +289,22 @@ public sealed class SettingsPage : ContentPage
         var toggle = new Switch { IsToggled = value, OnColor = Theme.Lime, ThumbColor = Colors.White };
         toggle.Toggled += (_, e) => changed(e.Value);
         return toggle;
+    }
+
+    /// <summary>A text box that saves when editing ends, if <paramref name="save"/> accepts the text; otherwise it turns red.</summary>
+    private static Entry MakeEntry(string value, Keyboard keyboard, int maxLength, Func<string, bool> save)
+    {
+        var entry = new Entry { Text = value, Keyboard = keyboard, MaxLength = maxLength, HorizontalTextAlignment = TextAlignment.End };
+        entry.SetAppThemeColor(Entry.TextColorProperty, Theme.Light.Ink, Theme.Dark.Ink);
+        void Commit()
+        {
+            bool ok = save(entry.Text?.Trim() ?? "");
+            if (ok) entry.SetAppThemeColor(Entry.TextColorProperty, Theme.Light.Ink, Theme.Dark.Ink);
+            else entry.TextColor = Colors.IndianRed;
+        }
+        entry.Completed += (_, _) => Commit();
+        entry.Unfocused += (_, _) => Commit();
+        return entry;
     }
 
     private static Slider MakeSlider(double value, double min, double max, Action<double> changed)

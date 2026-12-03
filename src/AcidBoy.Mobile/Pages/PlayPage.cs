@@ -204,6 +204,7 @@ public sealed class PlayPage : ContentPage
     private void OnLinkClosed(string? error) => MainThread.BeginInvokeOnMainThread(async () =>
     {
         if (_closed) return;
+        _link.Poll();
         Gamepads.ResetPlayers();
         UpdateLinkStatus();
         Redraw();
@@ -213,6 +214,7 @@ public sealed class PlayPage : ContentPage
     /// <summary>Shows why the game waits on the network partner, after a second of waiting.</summary>
     private void UpdateLinkWait()
     {
+        _link.Poll();
         if (++_ticks % 60 == 0 && _pauseMenu.IsVisible) UpdateLinkStatus(); // a partner joining while paused
         var net = _host.Network;
         if (net is { Stalled: true } && !_host.IsPaused)

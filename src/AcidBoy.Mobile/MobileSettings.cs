@@ -119,6 +119,34 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(StickThreshold), Math.Clamp(value, 0.2, 0.9));
     }
 
+    /// <summary>The TCP port to host a Wi-Fi link on, 1 to 65535 (the desktop's default).</summary>
+    public static int LinkPort
+    {
+        get
+        {
+            int port = Preferences.Default.Get(nameof(LinkPort), AcidBoy.Client.Link.NetworkLink.DefaultPort);
+            return port is >= 1 and <= 65535 ? port : AcidBoy.Client.Link.NetworkLink.DefaultPort;
+        }
+        set => Preferences.Default.Set(nameof(LinkPort), value is >= 1 and <= 65535 ? value : AcidBoy.Client.Link.NetworkLink.DefaultPort);
+    }
+
+    /// <summary>The last address joined over Wi-Fi.</summary>
+    public static string LinkAddress
+    {
+        get => Preferences.Default.Get(nameof(LinkAddress), "");
+        set => Preferences.Default.Set(nameof(LinkAddress), value ?? "");
+    }
+
+    /// <summary>
+    /// Loose network sync, for links across the internet (a forwarded port): consoles may drift up to four frames
+    /// apart instead of half a frame.
+    /// </summary>
+    public static bool LinkInternetSync
+    {
+        get => Preferences.Default.Get(nameof(LinkInternetSync), false);
+        set => Preferences.Default.Set(nameof(LinkInternetSync), value);
+    }
+
     public static uint[] PaletteColors => DmgPalettes.Get(Palette);
 
     /// <summary>The options a game starts with: the hardware model and the SGB border.</summary>
