@@ -43,6 +43,7 @@ public sealed class SettingsPage : ContentPage
                     Category("Picture", "Filters and color", PictureSummary, BuildPicture),
                     Category("Sound", "Sound and volume", SoundSummary, BuildSound),
                     Category("Controls", "Touch buttons and controllers", ControlsSummary, BuildControls),
+                    Category("Library", "Game names and covers", LibrarySummary, BuildLibrary),
                     version,
                     help,
                     restore,
@@ -82,6 +83,9 @@ public sealed class SettingsPage : ContentPage
     private static string ControlsSummary() =>
         $"Buttons {Math.Round(MobileSettings.ControlsOpacity * 100)}% · Vibrate {(MobileSettings.Haptics ? "on" : "off")} · "
         + $"Rumble {(MobileSettings.Rumble ? "on" : "off")}";
+
+    private static string LibrarySummary() =>
+        MobileSettings.FindGameInfo ? "Names and covers from the internet" : "Offline";
 
     private static string ModelName(string model) =>
         HardwareModels.Parse(model) is { } parsed ? parsed.ShortName : "Auto";
@@ -156,6 +160,13 @@ public sealed class SettingsPage : ContentPage
             MakeSwitch(MobileSettings.Rumble, on => MobileSettings.Rumble = on)),
         Row("Stick sensitivity", "How far a controller's stick or trigger must move to count as pressed.",
             MakeSlider(MobileSettings.StickThreshold, 0.2, 0.9, v => MobileSettings.StickThreshold = v)),
+    ];
+
+    private static View[] BuildLibrary() =>
+    [
+        Row("Find names and covers", "Recognizes each game by its ROM and shows its full name and box art, from the No-Intro "
+            + "list and libretro's thumbnails on GitHub. Only box art requests name a game; turn this off to stay offline.",
+            MakeSwitch(MobileSettings.FindGameInfo, on => MobileSettings.FindGameInfo = on)),
     ];
 
     /// <summary>One category's settings on their own page.</summary>

@@ -64,7 +64,8 @@ The core has no dependencies and is platform independent. `InternalsVisibleTo` e
 
 Platform-free code used by both apps, with no packages: `EmulatorSession` (a ROM plus its save; a file path puts the
 `.sav` next to the ROM, a byte array takes an explicit save path), `GameLibrary` (the mobile app's ROM copies, saves and
-`library.json`, keyed by SHA-1), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
+`library.json`, keyed by SHA-1, with play time and No-Intro names), `GameDatabase` (looks games up by SHA-1 in libretro's
+No-Intro DATs, cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
 masks, fast-forward, a live SGB border switch and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender`,
 `DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. The mobile app offers the
 desktop's settings, except window, remapping and link ones; a setting added to one app belongs in the other too. Its tests live in
@@ -78,7 +79,7 @@ desktop's settings, except window, remapping and link ones; a setting added to o
 - `Pages/`: `LibraryPage` (file picker into `GameLibrary`), `PlayPage` (an `SKGLView` drawing the frame and the
   controls, a dispatcher timer, the pause menu, lifecycle: pauses and saves when the window stops), `SettingsPage`
   (`MobileSettings` over `Preferences`).
-- `Game/`: `TouchControls` (layout per orientation, multi-touch hit testing, Skia drawing), `ScreenEffects` (the desktop shader in SkSL), `Gamepads` (static hub the
+- `Game/`: `GameInfoUpdater` (background name and box-art lookups for the library, screenshots as a fallback cover), `TouchControls` (layout per orientation, multi-touch hit testing, Skia drawing), `ScreenEffects` (the desktop shader in SkSL), `Gamepads` (static hub the
   platform code feeds; buttons by position like the desktop), `IAudioSink`/`AudioSinks`, `Fullscreen`.
 - `Platforms/Android` (namespace `AcidBoy.Mobile.Droid`; `MainActivity` stays in `AcidBoy.Mobile`): key and motion
   events from controllers, an `AudioTrack` writer thread. `Platforms/iOS` (`AcidBoy.Mobile.Apple`): `AVAudioEngine`

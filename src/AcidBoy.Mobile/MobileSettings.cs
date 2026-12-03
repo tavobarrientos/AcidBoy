@@ -31,6 +31,13 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(Blending), value);
     }
 
+    /// <summary>Look up names and box art online (see <see cref="GameDatabase"/>).</summary>
+    public static bool FindGameInfo
+    {
+        get => Preferences.Default.Get(nameof(FindGameInfo), true);
+        set => Preferences.Default.Set(nameof(FindGameInfo), value);
+    }
+
     /// <summary>A short tick when a touch button goes down.</summary>
     public static bool Haptics
     {

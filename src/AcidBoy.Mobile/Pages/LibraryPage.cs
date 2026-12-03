@@ -1,8 +1,12 @@
 using AcidBoy.Client;
+using AcidBoy.Mobile.Game;
 
 namespace AcidBoy.Mobile.Pages;
 
-/// <summary>The games added to the app. Tap one to play; add more with the file picker.</summary>
+/// <summary>
+/// The games added to the app, with their box art (or the last picture of the game), name, console and play time.
+/// Tap one to play; add more with the file picker.
+/// </summary>
 public sealed class LibraryPage : ContentPage
 {
     /// <summary>Game Boy ROMs are up to 8 MiB.</summary>
@@ -19,7 +23,11 @@ public sealed class LibraryPage : ContentPage
     private readonly View _empty;
     private bool _busy;
 
-    private sealed record Row(GameEntry Game, string Title, string Detail);
+    private sealed record Row(GameEntry Game, string Title, string Console, string Stats, ImageSource? Cover, string Placeholder)
+    {
+        public bool HasCover => Cover is not null;
+        public bool NoCover => Cover is null;
+    }
 
     public LibraryPage()
     {
@@ -64,28 +72,92 @@ public sealed class LibraryPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        GameInfoUpdater.Changed += Refresh;
         Refresh();
+        _ = GameInfoUpdater.RunAsync();
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        GameInfoUpdater.Changed -= Refresh;
     }
 
     private void Refresh()
     {
         var games = App.Library.Games;
-        _list.ItemsSource = games.Select(g => new Row(g, g.Title, Describe(g))).ToList();
+        _list.ItemsSource = games.Select(ToRow).ToList();
         _empty.IsVisible = games.Count == 0;
         _list.IsVisible = games.Count > 0;
     }
 
-    private static string Describe(GameEntry game) =>
-        game.LastPlayed is { } played ? $"{game.FileName} · played {played.ToLocalTime():MMM d}" : game.FileName;
+    private static Row ToRow(GameEntry game)
+    {
+        bool color = game.Platform == GamePlatform.GameBoyColor;
+        return new Row(game, game.DisplayName, color ? "GAME BOY COLOR" : "GAME BOY", Stats(game), Picture(game), color ? "GBC" : "GB");
+    }
+
+    /// <summary>The box art, else the picture of the game when you last left it.</summary>
+    private static ImageSource? Picture(GameEntry game)
+    {
+        foreach (string path in new[] { App.Library.CoverPath(game), App.Library.ScreenshotPath(game) })
+        {
+            // A stream, not the file name: the platform's image cache would keep showing an older picture.
+            if (File.Exists(path)) return ImageSource.FromStream(() => File.OpenRead(path));
+        }
+        return null;
+    }
+
+    private static string Stats(GameEntry game)
+    {
+        if (game.LastPlayed is not { } played) return "Not played yet";
+        return game.PlayTime < TimeSpan.FromMinutes(1)
+            ? $"Played {When(played)}"
+            : $"{Duration(game.PlayTime)} played · last {When(played)}";
+    }
+
+    private static string Duration(TimeSpan time) => time.TotalHours >= 1
+        ? $"{(int)time.TotalHours} h {time.Minutes} min"
+        : $"{Math.Max(1, time.Minutes)} min";
+
+    private static string When(DateTimeOffset time)
+    {
+        var day = time.ToLocalTime().Date;
+        var today = DateTime.Today;
+        if (day == today) return "today";
+        if (day == today.AddDays(-1)) return "yesterday";
+        return day.Year == today.Year ? day.ToString("MMM d") : day.ToString("MMM d, yyyy");
+    }
 
     private View BuildRow()
     {
         var title = Theme.Text("", 17, bold: true);
         title.SetBinding(Label.TextProperty, nameof(Row.Title));
         title.LineBreakMode = LineBreakMode.TailTruncation;
-        var detail = Theme.Text("", 13, soft: true);
-        detail.SetBinding(Label.TextProperty, nameof(Row.Detail));
-        detail.LineBreakMode = LineBreakMode.TailTruncation;
+        title.MaxLines = 2;
+        var console = Theme.Text("", 11, bold: true);
+        console.SetBinding(Label.TextProperty, nameof(Row.Console));
+        console.SetAppThemeColor(Label.TextColorProperty, Theme.Light.Accent, Theme.Dark.Accent);
+        var stats = Theme.Text("", 13, soft: true);
+        stats.SetBinding(Label.TextProperty, nameof(Row.Stats));
+        stats.LineBreakMode = LineBreakMode.TailTruncation;
+
+        var picture = new Image { Aspect = Aspect.AspectFill };
+        picture.SetBinding(Image.SourceProperty, nameof(Row.Cover));
+        picture.SetBinding(IsVisibleProperty, nameof(Row.HasCover));
+        var placeholder = Theme.Text("", 15, bold: true, soft: true);
+        placeholder.HorizontalOptions = LayoutOptions.Center;
+        placeholder.VerticalOptions = LayoutOptions.Center;
+        placeholder.SetBinding(Label.TextProperty, nameof(Row.Placeholder));
+        placeholder.SetBinding(IsVisibleProperty, nameof(Row.NoCover));
+        var cover = new Border
+        {
+            WidthRequest = 72, HeightRequest = 72, StrokeThickness = 1, VerticalOptions = LayoutOptions.Center,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+            Content = new Grid { Children = { placeholder, picture } },
+        };
+        cover.SetAppThemeColor(VisualElement.BackgroundColorProperty, Theme.Light.Panel, Theme.Dark.Panel);
+        cover.SetAppThemeColor(Border.StrokeProperty, Theme.Light.Line, Theme.Dark.Line);
 
         var more = new Button
         {
@@ -98,17 +170,18 @@ public sealed class LibraryPage : ContentPage
 
         var grid = new Grid
         {
-            Padding = new Thickness(20, 12, 8, 12), ColumnSpacing = 8,
-            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+            Padding = new Thickness(20, 12, 8, 12), ColumnSpacing = 14,
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
         };
-        grid.Add(new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { title, detail } });
-        grid.Add(more, 1);
+        grid.Add(cover);
+        grid.Add(new VerticalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center, Children = { title, console, stats } }, 1);
+        grid.Add(more, 2);
 
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (s, _) => { if (((BindableObject)s!).BindingContext is Row row) await PlayAsync(row.Game); };
         grid.GestureRecognizers.Add(tap);
 
-        var line = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, Margin = new Thickness(20, 0, 0, 0) };
+        var line = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, Margin = new Thickness(106, 0, 0, 0) };
         line.SetAppThemeColor(BoxView.ColorProperty, Theme.Light.Line, Theme.Dark.Line);
         return new Grid { Children = { grid, line } };
     }
@@ -167,16 +240,26 @@ public sealed class LibraryPage : ContentPage
 
     private async Task ShowOptionsAsync(GameEntry game)
     {
-        const string Remove = "Remove game", RemoveWithSave = "Remove game and its save";
-        string[] options = App.Library.HasSave(game) ? [Remove, RemoveWithSave] : [Remove];
-        string choice = await DisplayActionSheetAsync(game.Title, "Cancel", null, options);
+        const string LookUp = "Look up name and cover again", Remove = "Remove game", RemoveWithSave = "Remove game and its save";
+        var options = new List<string>();
+        if (MobileSettings.FindGameInfo) options.Add(LookUp);
+        options.Add(Remove);
+        if (App.Library.HasSave(game)) options.Add(RemoveWithSave);
+        string choice = await DisplayActionSheetAsync(game.DisplayName, "Cancel", null, options.ToArray());
+        if (choice == LookUp)
+        {
+            App.Library.ClearInfo(game);
+            Refresh();
+            await GameInfoUpdater.RunAsync();
+            return;
+        }
         if (choice == Remove)
         {
             App.Library.Remove(game, deleteSave: false);
         }
         else if (choice == RemoveWithSave)
         {
-            if (!await DisplayAlertAsync("Delete the save too?", $"{game.Title}'s battery save is deleted for good.", "Delete", "Cancel"))
+            if (!await DisplayAlertAsync("Delete the save too?", $"{game.DisplayName}'s battery save is deleted for good.", "Delete", "Cancel"))
                 return;
             App.Library.Remove(game, deleteSave: true);
         }
