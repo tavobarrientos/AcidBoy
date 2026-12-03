@@ -123,7 +123,7 @@ jobs build each project by path, so the test jobs don't need the MAUI workloads.
 ```sh
 dotnet workload install maui-android                           # once (plus maui-ios on a Mac)
 dotnet build src/AcidBoy.Mobile -f net10.0-android
-dotnet build src/AcidBoy.Mobile -f net10.0-android -t:Run       # install and start on a phone or emulator
+dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -t:Run   # install and start on a phone (Debug is too slow to play)
 dotnet publish src/AcidBoy.Mobile -f net10.0-android -c Release -o out   # out/io.barrientos.acidboy-Signed.apk
 dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, with Xcode; add -p:AcidBoyIosOnly=true without the Android workload
 ```
