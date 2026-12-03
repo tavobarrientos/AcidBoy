@@ -145,7 +145,6 @@ have the same defaults. Library has the one setting the desktop lacks, since the
 | Controls | Stick sensitivity | How far a controller's stick or trigger must move to count as pressed | 50% |
 | Library | Find names and covers | Look up game names and download box art (see [Adding games](#adding-games)) | On |
 | Link cable | Host port | The TCP port to wait on when hosting over Wi-Fi | 5738 |
-| Link cable | Network sync | Off (LAN): both consoles stay closest. On (Internet): tolerates a link across the internet, but some games may desync. Bluetooth always uses the loose setting | Off |
 
 **Restore defaults**, under the categories, puts every setting back. Your games and saves stay.
 

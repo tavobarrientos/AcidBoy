@@ -51,8 +51,14 @@ it to the partner after every slice (`Time` message). A side may only run while 
 
 | Setting | `MaxLead` | Use |
 |---|---|---|
-| Network sync: LAN | Half a frame | Direct play on a local network |
-| Network sync: Internet | 4 frames | High-latency direct play; always used online |
+| Network sync: LAN | Half a frame | Direct play over a wired network |
+| Network sync: Internet | 4 frames | High-latency direct play; always used online and by phones |
+
+The lead must cover a round trip: a side that runs out of lead waits for the partner's next `Time`. Half a frame
+(about 8 ms) is shorter than a Wi-Fi round trip (5-30 ms, with spikes), so two consoles on the LAN setting over
+Wi-Fi both crawl, at about 40% speed with gaps in the sound. The mobile app therefore always uses 4 frames, and has
+no Network sync setting. One loose side is enough: the other is never held back, so a phone keeps a desktop on the
+LAN setting at full speed too. On a computer, use **Network sync: Internet** over Wi-Fi.
 
 Three rules keep games such as Pokémon's Cable Club correct at any lead:
 
