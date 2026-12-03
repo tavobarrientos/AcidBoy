@@ -1,8 +1,9 @@
 # Mobile app
 
 AcidBoy for Android and iOS is a .NET MAUI app (`src/AcidBoy.Mobile`) built on the same emulator core as the
-desktop app. This first version is for playing alone: add your games, play with touch controls or a controller,
-and keep battery saves on the phone. Link cable and AcidBoy Online are not in the mobile app yet.
+desktop app. Add your games, play with touch controls or a controller, keep battery saves on the phone, and link
+games for trades and battles: two games on one phone, over Wi-Fi with another phone or a computer, or over
+Bluetooth with another phone. AcidBoy Online is not in the mobile app yet.
 
 ## Installing
 
@@ -59,7 +60,8 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 - **Fast-forward:** hold the **»** button next to pause (or a controller's right shoulder or trigger). The game
   runs at the **Fast-forward speed** setting, 5x by default; the sound keeps its normal pitch.
 - **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
-  home/menu button. The pause menu has **Resume**, **Reset**, **Settings** and **Quit to library**.
+  home/menu button. The pause menu has **Resume**, **Reset**, **Link cable**, **Settings** and **Quit to library**,
+  and shows the link's status.
 - **The picture** is scaled by whole numbers when that fills at least twice the Game Boy's size, so every
   pixel is the same size. The Super Game Boy border makes the picture 256x224.
 - The game pauses when you leave the app, lock the phone or take a call, and waits on the pause menu when you return.
@@ -70,6 +72,30 @@ Files the emulator can't run are refused with the reason, such as an unsupported
     <td align="center"><img src="../../public/screenshots/mobile-pause.png" alt="The pause menu: Resume, Reset, Settings and Quit to library" width="260"><br><sub>Pause menu</sub></td>
   </tr>
 </table>
+
+### Link cable
+
+**Pause → Link cable** opens the link page. The game stays paused there; go back to play.
+
+| Choice | What happens |
+|---|---|
+| **Two games on this phone** | Pick a second game from the library (the same one is fine: its second copy keeps its own save, `saves/<sha1>.2.sav`). The screen splits: side by side in landscape, stacked in portrait with the top half turned round for a player sitting opposite. Each half has its own buttons; tap a picture to hear that game |
+| **Host over Wi-Fi** | Waits for a player on the **Host port** (5738). The page shows this phone's address |
+| Found players / **Join by address** | The page lists players hosting on the same Wi-Fi (phones and computers) as it opens; tap one to join, or type an address such as `192.168.1.5` or `name:port` |
+| **Host over Bluetooth** | Waits for a nearby phone, with no network needed |
+| **Find a phone over Bluetooth** | Lists phones hosting over Bluetooth; tap one to join |
+| **Disconnect** | Unplugs the cable |
+
+Android and iPhone link with each other both ways, and a phone links with the desktop app over Wi-Fi. While
+linked, fast-forward is off, and a banner says why the game waits ("Misty paused the game; waiting...").
+Pausing or leaving the app pauses the game for both players. If the other player leaves, a message says so and
+the game goes on alone.
+
+The first time, Bluetooth asks for permission: **Nearby devices** on Android 12+, location on Android 8-11 (which
+those versions need to search for Bluetooth devices), and Bluetooth on iOS. iOS also asks to use the local
+network. On iPhone, finding Wi-Fi players needs a permission Apple grants on request, so if the list stays
+empty, join by address. iOS stops apps in the background, so a link closes after about 20 seconds away from the
+app. More in [Link cable](link-cable.md).
 
 ### Controllers
 
@@ -87,7 +113,8 @@ desktop app:
 | Fast-forward (hold) | Right shoulder or right trigger (RB/RT, R1/R2, R/ZR) |
 | Pause | Home / Guide, where the system lets the app have it |
 
-While a controller is connected the touch buttons are hidden and the picture gets bigger. Turn that off with
+While a controller is connected the touch buttons are hidden and the picture gets bigger (with two games on one
+phone, once two controllers are connected; controllers take player 1 and 2 in the order they are first used). Turn that off with
 **Settings > Hide with a controller**. Remapping buttons is not possible yet.
 
 Rumble cartridges (MBC5 with rumble) vibrate the phone, unless **Rumble** is off. **Stick sensitivity** sets how
@@ -95,10 +122,10 @@ far the stick or trigger must move to count as pressed.
 
 ## Settings
 
-Settings opens on five categories: **Emulation**, **Picture**, **Sound**, **Controls** and **Library**. Each shows
-its current values and opens a page with its settings. They match the desktop app's settings, apart from those a
-phone doesn't need (window size, fullscreen, remapping keys and buttons, link and online settings), and have the
-same defaults. Library has the one setting the desktop lacks, since the desktop has no game library.
+Settings opens on six categories: **Emulation**, **Picture**, **Sound**, **Controls**, **Library** and **Link
+cable**. Each shows its current values and opens a page with its settings. They match the desktop app's settings,
+apart from those a phone doesn't need (window size, fullscreen, remapping keys and buttons, online settings), and
+have the same defaults. Library has the one setting the desktop lacks, since the desktop has no game library.
 
 | Page | Setting | What it does | Default |
 |---|---|---|---|
@@ -117,6 +144,8 @@ same defaults. Library has the one setting the desktop lacks, since the desktop 
 | Controls | Rumble | Rumble cartridges vibrate the phone | On |
 | Controls | Stick sensitivity | How far a controller's stick or trigger must move to count as pressed | 50% |
 | Library | Find names and covers | Look up game names and download box art (see [Adding games](#adding-games)) | On |
+| Link cable | Host port | The TCP port to wait on when hosting over Wi-Fi | 5738 |
+| Link cable | Network sync | Off (LAN): both consoles stay closest. On (Internet): tolerates a link across the internet, but some games may desync. Bluetooth always uses the loose setting | Off |
 
 **Restore defaults**, under the categories, puts every setting back. Your games and saves stay.
 
@@ -130,7 +159,8 @@ same defaults. Library has the one setting the desktop lacks, since the desktop 
 
 ## Saves and storage
 
-Everything stays in the app's private storage: `roms/<sha1>.gb`, `saves/<sha1>.sav`, the pictures in
+Everything stays in the app's private storage: `roms/<sha1>.gb`, `saves/<sha1>.sav` (and `saves/<sha1>.2.sav`
+for a game's second copy on one phone), the pictures in
 `covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, and the list of games with
 their play time in `library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
 (compatible with VBA-M and BGB, including the MBC3 clock). There is no import or export of saves in the app yet.
@@ -148,6 +178,8 @@ flowchart TB
         Updater["GameInfoUpdater"]
         Sink["Audio sink<br/>AudioTrack / AVAudioEngine"]
         Screen["Screen + touch controls<br/>(SkiaSharp, ScreenEffects)"]
+        LinkUi["LinkPage + LinkManager"]
+        Ble["IBleLink<br/>Android GATT / CoreBluetooth"]
     end
     subgraph Client["AcidBoy.Client"]
         Library["GameLibrary<br/>roms/ · saves/ · library.json"]
@@ -155,6 +187,7 @@ flowchart TB
         Session["EmulatorSession<br/>(ROM + .sav)"]
         Host["EmulatorHost<br/>(emulation thread)"]
         Ring["AudioRingBuffer"]
+        Net["Link/<br/>NetworkLink · LinkDiscovery · PacketStream"]
     end
     subgraph Core["AcidBoy.Core"]
         GB["GameBoy"]
@@ -172,10 +205,20 @@ flowchart TB
     Host -- "newest frame" --> UI
     UI --> Screen
     UI -- "play time" --> Library
+    UI --> LinkUi
+    LinkUi -- "second game / network link" --> Host
+    LinkUi --> Net
+    Ble -- "PacketStream" --> Net
+    Host -- "lockstep" --> Net
 ```
 
 - **`AcidBoy.Client`** (`src/AcidBoy.Client`) holds what the desktop and mobile apps share: `EmulatorSession`
-  (a ROM and its save), `GameLibrary`, `GameDatabase` (names and box art), `EmulatorHost`, `AudioRingBuffer`, `FrameBlender` and `DmgPalettes`.
+  (a ROM and its save), `GameLibrary`, `GameDatabase` (names and box art), `EmulatorHost`, `AudioRingBuffer`, `FrameBlender`, `DmgPalettes`
+  and the link cable (`Link/`: `NetworkLink`, `LinkStepping`, `LinkDiscovery`, `PacketStream`).
+- **Link cable:** `EmulatorHost` runs a second game interleaved with the first (`AttachPartner`), or runs in
+  lockstep with a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread. Buttons are kept
+  per player. `LinkManager` (in the app) opens the links; Wi-Fi uses TCP, and Bluetooth uses `IBleLink`, which
+  wraps each platform's GATT code in a `PacketStream`.
 - **`EmulatorHost`** runs the console on its own thread. With sound on, the audio device sets the pace, as on
   the desktop: the host keeps about 50 ms of sound queued and runs frames only when the queue drops below that.
   With sound off it runs at the console's 59.73 frames per second. Buttons from touch and from controllers are

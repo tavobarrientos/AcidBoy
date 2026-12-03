@@ -29,7 +29,7 @@ Load your games, link up with a friend across the room or across the world, and 
 
 - **Accurate emulation.** It passes Blargg's CPU and timing tests, `dmg-acid2` and `cgb-acid2`.
 - **Three consoles in one.** Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2-4 player multi-tap.
-- **Link cable.** Play two games side by side in one window, or over your network.
+- **Link cable.** Play two games side by side in one window or on one phone, over your network (phones and computers together), or over Bluetooth between phones.
 - **AcidBoy Online.** Sign in with GitHub, Discord or Google, then chat, add friends and challenge players without forwarding ports.
 - **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
 - **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
@@ -224,8 +224,11 @@ Choose **Link cable...** in the main menu to connect two games for trading, batt
 
 **Over the network**
 1. One player chooses **Host network game**. It uses TCP port 5738 by default, and the menu shows this PC's addresses.
-2. The other player chooses **Join network game...** and types the host's address: `192.168.1.5`, `name:port` or `[ipv6]:port`.
+2. The other player chooses **Find games on this network...** and picks the host, or **Join network game...** and types the host's address: `192.168.1.5`, `name:port` or `[ipv6]:port`.
 3. Allow AcidBoy through the firewall when asked. Over the internet, the host must forward the port.
+
+The mobile app links too, from **Pause → Link cable**: two games on one phone (split screen), Wi-Fi with a phone
+or a computer, or Bluetooth with another phone, Android and iPhone alike. See [Mobile app](docs/emulator/mobile-app.md#link-cable).
 
 <details>
 <summary><b>How network sync works</b></summary>
@@ -508,14 +511,15 @@ src/AcidBoy.Core       Platform-independent emulator (no dependencies)
   Link/                Link cable interface and the in-process LocalLink
   Cartridges/          Header parsing, ROM-only / MBC1 / MBC3 (+ RealTimeClock) / MBC5 mappers
 src/AcidBoy.Client     Shared by the desktop and mobile apps: EmulatorSession (ROM + .sav), GameLibrary,
-                       EmulatorHost (emulation thread paced by audio), AudioRingBuffer, FrameBlender, DmgPalettes
-src/AcidBoy.Mobile     Android and iOS app (.NET MAUI + SkiaSharp): library, play and settings pages, touch controls,
-                       Platforms/ (audio output and controllers per platform)
+                       EmulatorHost (emulation thread paced by audio, link cable), AudioRingBuffer, FrameBlender, DmgPalettes
+  Link/                NetworkLink (lockstep link cable over any stream), LinkStepping, LinkDiscovery (LAN search),
+                       PacketStream (a stream over Bluetooth LE packets)
+src/AcidBoy.Mobile     Android and iOS app (.NET MAUI + SkiaSharp): library, play, link and settings pages, touch controls,
+                       Game/Link/ (LinkManager, IBleLink), Platforms/ (audio, controllers and Bluetooth LE per platform)
 src/AcidBoy.Desktop    Raylib frontend: DesktopApp (window, input, pacing), AudioOutput, Settings,
                        headless runner (Program)
   Assets/              App icon (window icon and Windows .exe icon)
   Video/               Shader filters (VideoEffects), GameView
-  Link/                NetworkLink: link cable over TCP or the online relay, with lockstep sync
   Online/              AcidBoy Online client: sign-in (OAuth loopback + PKCE), lobby hub, menus
     Games/             Result trackers (Tetris, Dr. Mario, Pokémon), Pokémon names, RAM dumps
   Input/               Controllers: SDL3 and Raylib backends, InputManager (players, bindings, rumble),
@@ -554,11 +558,12 @@ See [Development](docs/development.md) for building, testing and contributing.
 - There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - There are no save states or MBC1 multicart (MBC1M) detection yet.
 - The link cable transfers whole bytes; the 8 bits are not clocked individually.
-- Network play needs both sides to use the same AcidBoy version (link protocol 3).
+- Network play needs both sides to use the same AcidBoy version (link protocol 4).
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
-- The mobile app has no link cable, AcidBoy Online, button remapping or save import/export yet, and iOS builds need your own Mac and signing.
+- The mobile app has no AcidBoy Online, button remapping or save import/export yet, and iOS builds need your own Mac and signing.
+- On iPhone, finding Wi-Fi players needs a multicast entitlement Apple grants on request; without it, join by address. iOS suspends apps in the background, so a phone link closes about 20 s after leaving the app.
 
 ## Documentation
 
@@ -567,7 +572,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 | [Getting started](docs/getting-started.md) | Install, run your first game, play online |
 | [Core](docs/emulator/core.md) | How the emulator works inside |
 | [Desktop app](docs/emulator/desktop-app.md) | Menus, input, video and audio |
-| [Mobile app](docs/emulator/mobile-app.md) | Android and iOS: installing, touch controls, controllers, saves |
+| [Mobile app](docs/emulator/mobile-app.md) | Android and iOS: installing, touch controls, controllers, link cable, saves |
 | [Link cable](docs/emulator/link-cable.md) / [Online client](docs/emulator/online-client.md) | Playing together |
 | [Win detection](docs/emulator/win-detection.md) | Trackers and adding new games |
 | [Game server](docs/server/overview.md) | Running and configuring the server |

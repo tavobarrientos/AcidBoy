@@ -22,7 +22,8 @@ AcidBoy/
 │   ├── AcidBoy.Client/               Shared by the desktop and mobile apps (no packages)
 │   │   ├── EmulatorSession.cs        One loaded ROM and its .sav file
 │   │   ├── GameLibrary.cs            The mobile app's games: ROM copies, saves, library.json
-│   │   ├── EmulatorHost.cs           Runs a session on its own thread, paced by audio
+│   │   ├── EmulatorHost.cs           Runs a session on its own thread, paced by audio; links a second game or a NetworkLink
+│   │   ├── Link/                     NetworkLink (lockstep over any stream), LinkStepping, LinkDiscovery, PacketStream
 │   │   └── AudioRingBuffer.cs  FrameBlender.cs  DmgPalettes.cs
 │   │
 │   ├── AcidBoy.Desktop/              The `acidboy` app (Raylib + SDL3)
@@ -32,16 +33,16 @@ AcidBoy/
 │   │   ├── AudioOutput.cs            Audio stream; paces the emulation
 │   │   ├── Assets/                   App icon
 │   │   ├── Input/                    SDL3 / Raylib backends, InputManager, controller mapping
-│   │   ├── Link/                     NetworkLink: lockstep link cable over TCP or the relay
 │   │   ├── Online/                   OnlineClient, OAuthLoopback, OnlineMenus, ChatOverlay
 │   │   │   └── Games/                Win-detection trackers, Pokémon names, RAM dumps
 │   │   ├── Ui/                       Menu toolkit, file browser, controls and controller screens
 │   │   └── Video/                    Shader filters, GameView
 │   │
 │   ├── AcidBoy.Mobile/               The Android and iOS app (.NET MAUI + SkiaSharp)
-│   │   ├── Pages/                    Library, play and settings pages
+│   │   ├── Pages/                    Library, play, link and settings pages
 │   │   ├── Game/                     Touch controls, controller hub, audio sink interface, fullscreen
-│   │   └── Platforms/                Android (activity, AudioTrack) and iOS (AVAudioEngine, GameController)
+│   │   │   └── Link/                 LinkManager, IBleLink (Bluetooth LE contract), multicast lock
+│   │   └── Platforms/                Android (activity, AudioTrack, BLE) and iOS (AVAudioEngine, GameController, CoreBluetooth)
 │   │
 │   └── server/
 │       ├── docker-compose.yml        PostgreSQL for development
@@ -194,7 +195,8 @@ npm run build      # static site in site/dist
 
 ## Architecture notes worth knowing
 
-- **Main-thread rule:** the emulator's `OnlineClient` and `NetworkLink` are used from the main thread.
+- **Main-thread rule:** the emulator's `OnlineClient` and `NetworkLink` are used from one thread: the desktop's main
+  thread, or (for `NetworkLink` on mobile) `EmulatorHost`'s emulation thread, under the host's lock.
   Background threads only post work (`Poll()`), except that `NetworkLink`'s read thread may apply
   link transfers under its `_emulation` lock.
 - **Lobby state:** the server's `LobbyState` uses one lock and sends SignalR messages only after releasing it.
