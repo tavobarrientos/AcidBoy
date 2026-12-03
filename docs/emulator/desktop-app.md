@@ -29,7 +29,7 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Resume, Reset game, Quit | (Ctrl+Q quits from anywhere) |
 | Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`, drive list on Windows, Backspace for the parent folder, type a letter to jump |
 | Recent ROMs | The last 10 games |
-| Link cable... | Two games in one window, or host/join a direct network game ([Link cable](link-cable.md)) |
+| Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)) |
 | Online... | AcidBoy Online ([Online client](online-client.md)) |
 | Settings | Below |
 

@@ -67,8 +67,12 @@ Platform-free code used by both apps, with no packages: `EmulatorSession` (a ROM
 `library.json`, keyed by SHA-1, with play time and No-Intro names), `GameDatabase` (looks games up by SHA-1 in libretro's
 No-Intro DATs, cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
 masks, fast-forward, a live SGB border switch and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender`,
-`DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. The mobile app offers the
-desktop's settings, except window, remapping and link ones; a setting added to one app belongs in the other too. Its tests live in
+`DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `Link/` holds the link cable
+both apps use: `NetworkLink`, `LinkStepping` (the local 8-slice interleave and the network frame), `LinkDiscovery` (UDP 5739 LAN
+search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `EmulatorHost` runs a linked second game
+(`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
+its lock, and keeps polling it every 16 ms while paused. The mobile app offers the
+desktop's settings, except window, remapping and online ones; a setting added to one app belongs in the other too. Its tests live in
 `tests/AcidBoy.Tests/Desktop/`. The desktop project has a global `using AcidBoy.Client`.
 
 ### Mobile (`src/AcidBoy.Mobile`)
@@ -77,13 +81,16 @@ desktop's settings, except window, remapping and link ones; a setting added to o
 `Directory.Build.props` and adds `net10.0-ios` only on macOS.
 
 - `Pages/`: `LibraryPage` (file picker into `GameLibrary`), `PlayPage` (an `SKGLView` drawing the frame and the
-  controls, a dispatcher timer, the pause menu, lifecycle: pauses and saves when the window stops), `SettingsPage`
-  (`MobileSettings` over `Preferences`).
+  controls, split in two for a linked second game, a dispatcher timer, the pause menu, lifecycle: pauses and saves when
+  the window stops), `LinkPage` (the link cable choices), `SettingsPage` (`MobileSettings` over `Preferences`).
+- `Game/Link/`: `LinkManager` (opens local, Wi-Fi and Bluetooth links on the page's `EmulatorHost`), `IBleLink`/`BleLinks`
+  (GATT host and join behind a `PacketStream`; UUIDs in `BleUuids`), `LinkPlatform` (Android multicast lock).
 - `Game/`: `GameInfoUpdater` (background name and box-art lookups for the library, screenshots as a fallback cover), `TouchControls` (layout per orientation, multi-touch hit testing, Skia drawing), `ScreenEffects` (the desktop shader in SkSL), `Gamepads` (static hub the
   platform code feeds; buttons by position like the desktop), `IAudioSink`/`AudioSinks`, `Fullscreen`.
 - `Platforms/Android` (namespace `AcidBoy.Mobile.Droid`; `MainActivity` stays in `AcidBoy.Mobile`): key and motion
-  events from controllers, an `AudioTrack` writer thread. `Platforms/iOS` (`AcidBoy.Mobile.Apple`): `AVAudioEngine`
-  source node, GameController.
+  events from controllers (by device id, for two players), an `AudioTrack` writer thread, `AndroidBleLink`.
+  `Platforms/iOS` (`AcidBoy.Mobile.Apple`): `AVAudioEngine` source node, GameController, `AppleBleLink` (CoreBluetooth;
+  only builds on macOS, so check it in CI).
 - `.github/workflows/mobile.yml` builds the APK (artifact) on Linux and the iOS simulator app on macOS.
 
 ### Desktop (`src/AcidBoy.Desktop`)
@@ -97,7 +104,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
     - Local link: two consoles interleaved in 8 slices per frame.
     - Plain `RunFrame`.
 - **`EmulatorSession`** owns one loaded ROM plus its `.sav` file. A local link holds a second session (`_partner`). Linking a ROM with itself uses `.2.sav` for the second save.
-- **`Link/NetworkLink`** is a BGB-style lockstep over TCP (default port 5738):
+- **`NetworkLink`** (in `AcidBoy.Client/Link`, globally imported) is a BGB-style lockstep over TCP (default port 5738):
   - Each side runs slices of 1/8 frame and reports `Time`. It may not run more than `MaxLead` dots ahead of its peer.
   - The message format is versioned by `ProtocolVersion`. Bump it when the wire format changes.
   - `Poll()` must run every loop iteration, even while paused or in a menu.

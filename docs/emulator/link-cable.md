@@ -1,12 +1,19 @@
 # Link cable
 
-AcidBoy links two Game Boys for trading, battles and versus games in three ways:
+AcidBoy links two Game Boys for trading, battles and versus games in these ways:
 
 | Mode | How | Where |
 |---|---|---|
-| Two games in one window | Menu → Link cable → Two games in this window | `LocalLink` (core) |
-| Direct network | Menu → Link cable → Host / Join (TCP, port 5738) | `NetworkLink` over TCP |
-| AcidBoy Online | Challenge a player in the lobby | `NetworkLink` over the server's WebSocket relay |
+| Two games in one window | Desktop: Menu → Link cable → Two games in this window | `LocalLink` (core) |
+| Two games on one phone | Mobile: Pause → Link cable → Two games on this phone | `LocalLink` in `EmulatorHost` |
+| Direct network | Menu → Link cable → Host / Find / Join (TCP, port 5738); phones and computers mix | `NetworkLink` over TCP |
+| Bluetooth | Mobile: Pause → Link cable → Host / Find a phone over Bluetooth | `NetworkLink` over Bluetooth LE |
+| AcidBoy Online | Desktop: challenge a player in the lobby | `NetworkLink` over the server's WebSocket relay |
+
+The link code is shared by both apps and lives in `src/AcidBoy.Client/Link`: `NetworkLink` (the protocol),
+`LinkStepping` (how a linked frame runs), `LinkDiscovery` (finding hosts on the LAN) and `PacketStream` (a
+stream over small packets, for Bluetooth). Every network kind is the same `NetworkLink` over a different stream,
+so a phone and a computer link exactly as two computers do.
 
 ## Two games in one window
 
@@ -19,10 +26,22 @@ The two consoles run in 8 slices per frame, so they are never more than about 2 
 
 <img src="../../public/screenshots/link-cable-local.png" alt="A Game Boy game and a Game Boy Color game linked side by side; the outlined one is controlled by player 1" width="720">
 
+## Two games on one phone
+
+The mobile app's `EmulatorHost` runs the second game itself (`AttachPartner`), with the same 8 slices per frame
+as the desktop (`LinkStepping.RunLocalFrame`):
+- **Screen:** split in two. In landscape the games sit side by side; in portrait they are stacked, and the top
+  half is turned round so two players can sit facing each other with the phone between them.
+- **Control:** each half has its own touch buttons. Controllers take player 1 and player 2 in the order they are
+  first used; with two connected, the touch buttons step aside (if **Hide with a controller** is on).
+- **Sound:** tap a picture to hear that game; its bezel turns lime.
+- **Same game twice:** the second copy keeps its own save, `saves/<sha1>.2.sav`.
+
 ## Network link (`Link/NetworkLink.cs`)
 
-`NetworkLink` connects two AcidBoy instances over any byte stream: a TCP socket for direct play, or
-a WebSocket stream to the [relay](../server/relay.md) for AcidBoy Online.
+`NetworkLink` connects two AcidBoy instances over any byte stream: a TCP socket for direct play, a
+Bluetooth LE connection between phones, or a WebSocket stream to the [relay](../server/relay.md) for AcidBoy
+Online.
 
 ### Lockstep
 
@@ -97,19 +116,65 @@ waits for the server's answer.
 
 ### Threading
 
-All public methods are called from the main thread. The read thread queues messages for `Poll()`,
-which must run every loop iteration, even while paused or in a menu. The `_emulation` lock guards
-the console's serial port and the link's clock. The main thread holds it while emulating a slice;
-the read thread takes it with `TryEnter` only, to apply transfers between frames.
+All public methods are called from one thread: the desktop's main thread, or the mobile app's emulation
+thread (`EmulatorHost` takes its own lock around every call). The read thread queues messages for `Poll()`,
+which must run every loop iteration, even while paused or in a menu. `EmulatorHost` keeps polling every 16 ms
+while paused, so heartbeats keep flowing and the partner sees "paused". The `_emulation` lock guards the
+console's serial port and the link's clock. The emulating thread holds it while emulating a slice; the read
+thread takes it with `TryEnter` only, to apply transfers between frames.
 
 ## Direct network play
 
 <img src="../../public/screenshots/link-cable-menu.png" alt="Link cable menu: two games in this window, host, join, port and network sync" width="400">
 
-1. One player chooses **Host network game**. The menu shows this PC's addresses; the default port is 5738.
-2. The other chooses **Join network game...** and types `192.168.1.5`, `name:port` or `[ipv6]:port`.
+1. One player chooses **Host network game** (on a phone: **Host over Wi-Fi**). The menu shows the
+   host's addresses; the default port is 5738.
+2. The other chooses **Find games on this network...** and picks the host (on a phone, the Link cable
+   page searches as it opens), or **Join network game...** and types `192.168.1.5`, `name:port` or
+   `[ipv6]:port`.
 3. Allow AcidBoy through the firewall when asked. Over the internet the host must forward the port,
    or you can use [AcidBoy Online](online-client.md) instead, which needs no port forwarding.
+
+Phones and computers can host and join each other in any mix.
+
+### LAN discovery (`Link/LinkDiscovery.cs`)
+
+A host answers searches on UDP port 5739 until somebody joins. The protocol is separate from the link's, so it
+never touches `ProtocolVersion`:
+
+| Message | Bytes | Sent |
+|---|---|---|
+| Query | `"ACIDBOY?"`, `u8` version (1) | Broadcast by the searcher, twice, to 255.255.255.255 and each interface's broadcast address |
+| Answer | `"ACIDBOY!"`, `u8` version, `u16` TCP port, the first 4 bytes of the ROM's SHA-1, `u8` length, UTF-8 title | Unicast back by each host still waiting |
+
+Messages of another version are ignored. The searcher marks hosts that run the same ROM. Android holds a Wi-Fi
+multicast lock while searching or hosting, since it filters broadcasts otherwise. On iOS, broadcasting needs an
+entitlement Apple grants on request (`com.apple.developer.networking.multicast`); without it the search finds
+nothing, and joining by address still works.
+
+## Bluetooth (mobile)
+
+Two phones link over Bluetooth LE with no network, Android and iPhone in any mix. The host is a GATT peripheral,
+the joiner a central:
+
+| Item | Value |
+|---|---|
+| Service | `a51db0e0-0001-4c1a-9e6b-2d3c4b5a6f70`, advertised |
+| `rx` characteristic | `a51db0e0-0002-…`: the joiner writes to the host (write without response) |
+| `tx` characteristic | `a51db0e0-0003-…`: the host notifies the joiner |
+| Host's name | The game title, up to 20 bytes: manufacturer data (company 0xFFFF) from Android, the local name from iOS |
+
+The bytes are the unchanged `NetworkLink` protocol. `PacketStream` turns them into packets of at most the
+negotiated MTU minus 3 (Android asks for 247; iOS reports its own), with one packet in flight per direction:
+Android waits for `onNotificationSent`/`onCharacteristicWrite`, iOS for `peripheralManagerIsReady` /
+`peripheralIsReadyToSendWriteWithoutResponse`. Bluetooth always uses the loose (4-frame) sync, because its
+round trips take a connection interval or two, like the internet's.
+
+Permissions: Android 12+ asks for **Nearby devices** (scan, connect, advertise; never used for location);
+Android 8-11 asks for location, which those versions need to scan. iOS asks for Bluetooth the first time.
+
+On a phone, leaving the app pauses the game, and the partner sees "paused". iOS suspends apps in the background,
+so after 20 s away the partner's link closes, the same as for Wi-Fi.
 
 Fast forward is off while linked. Opening the menu or pausing freezes both games (the partner is
 told why); the online chat does not pause anything. Reloading or resetting a game keeps the cable
