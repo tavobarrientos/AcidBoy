@@ -16,7 +16,7 @@ public sealed class PlayPage : ContentPage
     private readonly GameEntry _game;
     private readonly EmulatorHost _host;
     private readonly IAudioSink? _audio;
-    private readonly SKCanvasView _canvas;
+    private readonly SKGLView _canvas; // GPU-backed: a full-screen CPU canvas uploads a bitmap every frame and drops below 60 fps
     private readonly TouchControls _controls = new();
     private readonly Dictionary<long, SKPoint> _touches = [];
     private readonly IDispatcherTimer _timer;
@@ -40,7 +40,7 @@ public sealed class PlayPage : ContentPage
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 
-        _canvas = new SKCanvasView { EnableTouchEvents = true };
+        _canvas = new SKGLView { EnableTouchEvents = true };
         _canvas.PaintSurface += OnPaint;
         _canvas.Touch += OnTouch;
 
@@ -50,7 +50,8 @@ public sealed class PlayPage : ContentPage
         Content = new Grid { Children = { _canvas, _pauseMenu } };
 
         _timer = Dispatcher.CreateTimer();
-        _timer.Interval = TimeSpan.FromMilliseconds(1000.0 / 60);
+        // Polls at twice the frame rate: a 60 Hz dispatcher timer runs late and skips frames. It redraws only on a new frame.
+        _timer.Interval = TimeSpan.FromMilliseconds(8);
         _timer.Tick += (_, _) => OnTick();
     }
 
@@ -147,7 +148,7 @@ public sealed class PlayPage : ContentPage
 
     private bool ButtonsVisible => !(MobileSettings.HideControlsWithGamepad && Gamepads.AnyConnected);
 
-    private unsafe void OnPaint(object? sender, SKPaintSurfaceEventArgs e)
+    private unsafe void OnPaint(object? sender, SKPaintGLSurfaceEventArgs e)
     {
         var canvas = e.Surface.Canvas;
         bool dark = Theme.IsDark;
