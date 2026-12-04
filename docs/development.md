@@ -137,6 +137,24 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
 - **Platform code** lives in `Platforms/Android` and `Platforms/iOS`, which only build for their platform. Their
   namespaces are `AcidBoy.Mobile.Droid` and `AcidBoy.Mobile.Apple`, because `...Platforms.Android` would hide
   the `Android.*` namespaces.
+- **Automation port:** build with `-p:AcidBoyAutomation=true` to drive a game from a computer (scripted play,
+  repeatable checks). While a game is open, the app listens on `127.0.0.1:5741`; `adb forward tcp:5741 tcp:5741`
+  reaches it over USB. It is off in normal builds, since any app on the phone could connect to it.
+  `AutomationServer` (`src/AcidBoy.Client/Automation`) takes one command per line and answers `ok ...` or `error ...`:
+
+  | Command | Does |
+  |---|---|
+  | `press STEP...` | Holds buttons for exact frame counts, then answers `ok frames=N`. A step is `BUTTONS:FRAMES`, with buttons `none` or `right`, `left`, `up`, `down`, `a`, `b`, `select`, `start` joined by `+` (`down:16 none:2 start:20`). Steps add to what the player holds, run on the emulation thread and count fast-forwarded frames, so timing doesn't depend on speed. |
+  | `peek ADDR [COUNT]` | Reads work RAM or high RAM (hex address, up to 4096 bytes), between frames. |
+  | `shot [SCALE]` | Returns the current picture as a base-64 PNG, scaled 1 to 4 times. |
+  | `speed N` | Sets fast-forward, 1 to 16. |
+  | `state`, `pause`, `resume`, `ping` | Status and control. |
+
+  ```sh
+  dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyAutomation=true -t:Install
+  adb forward tcp:5741 tcp:5741
+  printf 'press down:16 none:4\npeek D35E 5\n' | nc 127.0.0.1 5741
+  ```
 - **CI:** `.github/workflows/mobile.yml` runs when the app, `AcidBoy.Client` or `AcidBoy.Core` changes. It builds
   the Android APK on Linux and uploads it as the `acidboy-android` artifact, and builds the iOS app for the
   simulator on macOS. Neither is signed for a store.

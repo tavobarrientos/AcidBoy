@@ -25,6 +25,9 @@ public sealed class PlayPage : ContentPage
     private readonly LinkManager _link;
     private readonly TouchControls[] _controls = [new(), new()]; // one per player; the second only with two linked games
     private readonly ScreenEffects _effects = new();
+#if ACIDBOY_AUTOMATION
+    private readonly Client.Automation.AutomationServer? _automation;
+#endif
     private readonly Dictionary<long, SKPoint> _touches = [];
     private readonly Dictionary<long, int> _touchPlayer = []; // the player whose half a touch started in
     private readonly IDispatcherTimer _timer;
@@ -64,6 +67,10 @@ public sealed class PlayPage : ContentPage
         _link = new LinkManager(_host);
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
+#if ACIDBOY_AUTOMATION
+        try { _automation = new Client.Automation.AutomationServer(_host); }
+        catch (System.Net.Sockets.SocketException e) { System.Diagnostics.Debug.WriteLine($"AcidBoy: automation port unavailable: {e.Message}"); }
+#endif
 
         _canvas = new SKGLView { EnableTouchEvents = true };
         _canvas.PaintSurface += OnPaint;
@@ -148,6 +155,9 @@ public sealed class PlayPage : ContentPage
         PauseGame();
         SaveScreenshot();
         _timer.Stop();
+#if ACIDBOY_AUTOMATION
+        _automation?.Dispose();
+#endif
         _link.Dispose();
         _host.Dispose(); // says goodbye to a link partner and writes the saves
         _audio?.Dispose();

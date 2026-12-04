@@ -54,6 +54,19 @@ public sealed class EmulatorHost : IDisposable
     private volatile int _audioConsole;
     private bool? _sgbBorder;
 
+    // Scripted input (automation): steps of "hold these buttons for N frames", consumed one emulated frame at a time.
+    private readonly object _scriptLock = new();
+    private readonly Queue<ScriptStep> _script = new();
+    private ScriptStep? _step;
+    private long _framesRun;
+
+    private sealed class ScriptStep(int buttons, int frames, TaskCompletionSource? done)
+    {
+        public readonly int Buttons = buttons;
+        public int Remaining = frames;
+        public readonly TaskCompletionSource? Done = done;
+    }
+
     // Link cable; changed under _emulation.
     private volatile EmulatorSession? _partner;
     private LocalLink? _localLink;
@@ -187,6 +200,72 @@ public sealed class EmulatorHost : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(player);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(player, MaxPlayers);
         return player * SourceCount + (int)source;
+    }
+
+    // ------------------------------------------------------------------ automation
+
+    /// <summary>Frames console 0 has run, fast-forwarded ones included.</summary>
+    public long FramesRun => Interlocked.Read(ref _framesRun);
+
+    /// <summary>
+    /// Queues scripted input for player 0: each step holds <c>Buttons</c> (one bit per <see cref="Button"/>, 0 for
+    /// none) for exactly <c>Frames</c> emulated frames, after any steps already queued. It adds to what the player
+    /// holds and counts fast-forwarded frames, so timing is exact at any speed. The task completes after the last
+    /// frame of the last step, and is cancelled when the host is disposed or the script is cleared.
+    /// </summary>
+    public Task RunScript(IEnumerable<(int Buttons, int Frames)> steps)
+    {
+        var list = steps.Where(s => s.Frames > 0).ToList();
+        if (list.Count == 0 || !_running) return _running ? Task.CompletedTask : Task.FromCanceled(new CancellationToken(true));
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_scriptLock)
+        {
+            for (int i = 0; i < list.Count; i++)
+                _script.Enqueue(new ScriptStep(list[i].Buttons, list[i].Frames, i == list.Count - 1 ? done : null));
+        }
+        return done.Task;
+    }
+
+    /// <summary>Drops the queued scripted input; pending <see cref="RunScript"/> tasks are cancelled.</summary>
+    public void ClearScript()
+    {
+        lock (_scriptLock)
+        {
+            _step?.Done?.TrySetCanceled();
+            _step = null;
+            while (_script.TryDequeue(out var step)) step.Done?.TrySetCanceled();
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="read"/> on console 0 between frames (under the emulation lock), for tools that watch
+    /// game state, such as <see cref="Bus.Peek"/>.
+    /// </summary>
+    public T Inspect<T>(Func<GameBoy, T> read)
+    {
+        lock (_emulation) return read(_session.GameBoy);
+    }
+
+    /// <summary>The scripted buttons for the frame about to run (0 when nothing is queued).</summary>
+    private int ScriptButtons()
+    {
+        lock (_scriptLock)
+        {
+            if (_step is null && !_script.TryDequeue(out _step)) return 0;
+            return _step.Buttons;
+        }
+    }
+
+    /// <summary>A frame ran: counts it against the current step and finishes the step after its last frame.</summary>
+    private void ScriptFrameDone()
+    {
+        Interlocked.Increment(ref _framesRun);
+        lock (_scriptLock)
+        {
+            if (_step is null || --_step.Remaining > 0) return;
+            _step.Done?.TrySetResult();
+            _step = null;
+        }
     }
 
     /// <summary>
@@ -464,7 +543,8 @@ public sealed class EmulatorHost : IDisposable
         complete = true;
         GameBoy gb = _session.GameBoy;
         EmulatorSession? partner = _partner;
-        ApplyButtons(gb, PlayerButtons(0));
+        int buttons = PlayerButtons(0);
+        ApplyButtons(gb, buttons | ScriptButtons());
         if (partner is not null) ApplyButtons(partner.GameBoy, PlayerButtons(1));
 
         if (_net is { State: LinkState.Connected } net)
@@ -472,20 +552,26 @@ public sealed class EmulatorHost : IDisposable
             // The link may close inside (its Closed handler clears _net), so keep our own reference.
             long dots = LinkStepping.RunNetworkFrame(net, gb, NetworkWaitMs, out complete);
             if (dots == 0) return false;
+            if (complete) ScriptFrameDone();
         }
         else if (partner is not null)
         {
             LinkStepping.RunLocalFrame(gb, partner.GameBoy);
+            ScriptFrameDone();
         }
         else
         {
-            // Fast-forward: the extra frames run silently, so the sound keeps its pitch and pacing.
+            // Fast-forward: the extra frames run silently, so the sound keeps its pitch and pacing. Scripted input
+            // is applied to each of them, so a script's timing doesn't depend on the speed.
             for (int extra = _net is null ? _fastForward - 1 : 0; extra > 0; extra--)
             {
                 gb.RunFrame();
+                ScriptFrameDone();
                 gb.Apu.DiscardSamples();
+                ApplyButtons(gb, buttons | ScriptButtons());
             }
             gb.RunFrame();
+            ScriptFrameDone();
         }
 
         GameBoy heard = partner is not null && _audioConsole == 1 ? partner.GameBoy : gb;
@@ -558,6 +644,7 @@ public sealed class EmulatorHost : IDisposable
             DetachLocked();
             _session.SaveIfDirty(force: true);
         }
+        ClearScript();
         _resume.Dispose();
     }
 }

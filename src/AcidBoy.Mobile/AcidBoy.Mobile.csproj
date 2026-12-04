@@ -24,6 +24,12 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
+  <!-- -p:AcidBoyAutomation=true builds in the automation command port (AcidBoy.Client.Automation.AutomationServer),
+       for driving the app from a computer over `adb forward tcp:5741 tcp:5741`. Never on in a release you share. -->
+  <PropertyGroup Condition="'$(AcidBoyAutomation)' == 'true'">
+    <DefineConstants>$(DefineConstants);ACIDBOY_AUTOMATION</DefineConstants>
+  </PropertyGroup>
+
   <!-- A single APK that installs by hand (sideloading), instead of the Play Store's bundle. -->
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android' and '$(Configuration)' == 'Release'">
     <AndroidPackageFormat>apk</AndroidPackageFormat>
