@@ -67,7 +67,9 @@ Platform-free code used by both apps, with no packages: `EmulatorSession` (a ROM
 `library.json`, keyed by SHA-1, with play time and No-Intro names), `GameDatabase` (looks games up by SHA-1 in libretro's
 No-Intro DATs, cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
 masks, fast-forward, a live SGB border switch and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender`,
-`DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `Link/` holds the link cable
+`DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `Automation/` holds `AutomationServer`
+(a loopback command port: frame-exact scripted presses through `EmulatorHost.RunScript`, RAM peeks through `Inspect`, PNG
+pictures), which the mobile app starts only when built with `-p:AcidBoyAutomation=true` (see `docs/development.md`). `Link/` holds the link cable
 both apps use: `NetworkLink`, `LinkStepping` (the local 8-slice interleave and the network frame), `LinkDiscovery` (UDP 5739 LAN
 search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `EmulatorHost` runs a linked second game
 (`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
