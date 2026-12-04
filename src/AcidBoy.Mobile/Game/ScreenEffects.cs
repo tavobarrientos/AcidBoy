@@ -75,6 +75,10 @@ internal sealed class ScreenEffects : IDisposable
         """;
 
     private readonly SKRuntimeEffect? _effect;
+    // The GL thread draws while the UI thread disposes (Quit pops the page, and the view paints until it is gone):
+    // a draw after Dispose would hand Skia a released effect and crash natively, so both hold this lock.
+    private readonly Lock _gate = new();
+    private bool _disposed;
 
     public ScreenEffects()
     {
@@ -88,11 +92,16 @@ internal sealed class ScreenEffects : IDisposable
     /// <summary>Draws <paramref name="image"/> into <paramref name="screen"/> (device pixels).</summary>
     public void Draw(SKCanvas canvas, SKImage image, SKRect screen, VideoFilter filter, float strength, bool colorCorrection)
     {
+        lock (_gate) DrawLocked(canvas, image, screen, filter, strength, colorCorrection);
+    }
+
+    private void DrawLocked(SKCanvas canvas, SKImage image, SKRect screen, VideoFilter filter, float strength, bool colorCorrection)
+    {
         var sampling = filter == VideoFilter.Smooth
             ? new SKSamplingOptions(SKFilterMode.Linear)
             : new SKSamplingOptions(SKFilterMode.Nearest);
 
-        if (_effect is null || !(colorCorrection || filter.HasStrength()))
+        if (_effect is null || _disposed || !(colorCorrection || filter.HasStrength()))
         {
             canvas.DrawImage(image, screen, sampling, null);
             return;
@@ -115,5 +124,13 @@ internal sealed class ScreenEffects : IDisposable
         canvas.DrawRect(screen, paint);
     }
 
-    public void Dispose() => _effect?.Dispose();
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _effect?.Dispose();
+        }
+    }
 }
