@@ -34,7 +34,7 @@ Load your games, link up with a friend across the room or across the world, and 
 - **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
 - **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
 - **Retro video effects.** Scanlines, LCD grid, CRT curvature, frame blending and GBC color correction.
-- **On your phone too.** An Android and iOS app with touch controls, controller support and its own game library ([Mobile app](docs/emulator/mobile-app.md)).
+- **On your phone too.** An Android and iOS app with touch controls (D-pad or joystick), controller support and its own game library ([Mobile app](docs/emulator/mobile-app.md)).
 - **Battery saves that work elsewhere.** `.sav` files, including the MBC3 real-time clock, are compatible with VBA-M and BGB.
 
 ## Screenshots

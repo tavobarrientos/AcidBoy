@@ -4,6 +4,24 @@ using SkiaSharp;
 
 namespace AcidBoy.Mobile.Game;
 
+/// <summary>The touch control for directions.</summary>
+public enum DirectionControl
+{
+    /// <summary>A cross: press an arm, or between two for a diagonal.</summary>
+    DPad,
+    /// <summary>A stick that follows the thumb; eight directions, from where it leans.</summary>
+    Joystick,
+}
+
+public static class DirectionControlExtensions
+{
+    public static string Describe(this DirectionControl control) => control switch
+    {
+        DirectionControl.Joystick => "Joystick",
+        _ => "D-pad",
+    };
+}
+
 /// <summary>
 /// The on-screen Game Boy: where the picture goes and where the buttons are, for the current size and orientation.
 /// Portrait puts the screen on top and the controls below it; landscape puts the screen in the middle with the D-pad
@@ -18,6 +36,26 @@ namespace AcidBoy.Mobile.Game;
 public sealed class TouchControls
 {
     private float _unit = 1; // one density-independent point in pixels
+    private DirectionControl _directions;
+    private long? _stickTouch; // the touch holding the joystick, wherever it has moved since
+
+    /// <summary>The D-pad or the joystick, in the D-pad's place.</summary>
+    public DirectionControl Directions
+    {
+        get => _directions;
+        set
+        {
+            if (value == _directions) return;
+            _directions = value;
+            ReleaseStick();
+        }
+    }
+
+    /// <summary>Where the joystick's knob sits, from <see cref="DPad"/> (region coordinates).</summary>
+    public SKPoint StickOffset { get; private set; }
+
+    /// <summary>A thumb holds the joystick.</summary>
+    public bool StickHeld => _stickTouch is not null;
 
     /// <summary>The part of the canvas these controls occupy, in canvas pixels.</summary>
     public SKRect Region { get; private set; }
@@ -132,29 +170,75 @@ public sealed class TouchControls
         return (frameWidth * scale, frameHeight * scale);
     }
 
-    /// <summary>The buttons held by these touches (canvas points), one bit per <see cref="Button"/>.</summary>
-    public int Hit(IEnumerable<SKPoint> touches)
+    /// <summary>
+    /// The buttons held by these touches (canvas points, by touch id), one bit per <see cref="Button"/>. With the
+    /// joystick, the first touch to land on it holds it until it lifts, wherever it slides.
+    /// </summary>
+    public int Hit(IEnumerable<(long Id, SKPoint Point)> touches)
     {
-        if (!ButtonsVisible) return 0;
+        if (!ButtonsVisible)
+        {
+            ReleaseStick();
+            return 0;
+        }
+        var local = touches.Select(t => (t.Id, Point: ToLocal(t.Point))).ToList();
+        if (Directions == DirectionControl.Joystick)
+        {
+            if (_stickTouch is { } held && !local.Exists(t => t.Id == held)) ReleaseStick();
+            if (_stickTouch is null)
+                foreach (var (id, p) in local)
+                    if (Distance(p, DPad) <= DPadRadius * 1.45f)
+                    {
+                        _stickTouch = id;
+                        break;
+                    }
+        }
+
         int mask = 0;
-        foreach (var p in touches) mask |= Hit(ToLocal(p));
+        foreach (var (id, p) in local) mask |= id == _stickTouch ? HitStick(p) : Hit(p);
+        return mask;
+    }
+
+    private void ReleaseStick()
+    {
+        _stickTouch = null;
+        StickOffset = SKPoint.Empty;
+    }
+
+    /// <summary>The joystick's directions for the thumb holding it; moves the knob after the thumb.</summary>
+    private int HitStick(SKPoint p)
+    {
+        float dx = p.X - DPad.X, dy = p.Y - DPad.Y;
+        float distance = MathF.Sqrt(dx * dx + dy * dy);
+        float travel = StickTravel;
+        StickOffset = distance > travel ? new SKPoint(dx * travel / distance, dy * travel / distance) : new SKPoint(dx, dy);
+        return distance < DPadRadius * 0.25f ? 0 : DirectionBits(dx, dy, distance); // a dead zone in the middle
+    }
+
+    /// <summary>How far the knob's center moves from the joystick's.</summary>
+    private float StickTravel => DPadRadius * 0.6f;
+
+    /// <summary>45-degree zones on the diagonals: both directions when the angle is between the axes.</summary>
+    private static int DirectionBits(float dx, float dy, float distance)
+    {
+        const float Sin22 = 0.383f;
+        int mask = 0;
+        if (dx > distance * Sin22) mask |= Bit(Button.Right);
+        if (dx < -distance * Sin22) mask |= Bit(Button.Left);
+        if (dy > distance * Sin22) mask |= Bit(Button.Down);
+        if (dy < -distance * Sin22) mask |= Bit(Button.Up);
         return mask;
     }
 
     private int Hit(SKPoint p)
     {
-        int mask = 0;
         float dx = p.X - DPad.X, dy = p.Y - DPad.Y;
         float distance = MathF.Sqrt(dx * dx + dy * dy);
-        if (distance <= DPadRadius * 1.45f && distance >= DPadRadius * 0.15f)
+        if (distance <= DPadRadius * 1.45f)
         {
-            // 45-degree zones on the diagonals: both directions when the angle is between the axes.
-            const float Sin22 = 0.383f;
-            if (dx > distance * Sin22) mask |= Bit(Button.Right);
-            if (dx < -distance * Sin22) mask |= Bit(Button.Left);
-            if (dy > distance * Sin22) mask |= Bit(Button.Down);
-            if (dy < -distance * Sin22) mask |= Bit(Button.Up);
-            return mask;
+            // A second thumb on the joystick does nothing; the D-pad ignores its very middle.
+            if (Directions == DirectionControl.Joystick || distance < DPadRadius * 0.15f) return 0;
+            return DirectionBits(dx, dy, distance);
         }
 
         var between = new SKPoint((A.X + B.X) / 2, (A.Y + B.Y) / 2);
@@ -201,7 +285,8 @@ public sealed class TouchControls
         using var font = new SKFont(SKTypeface.FromFamilyName("sans-serif", SKFontStyle.Bold), 18 * u);
         using var textPaint = new SKPaint { IsAntialias = true };
 
-        if (ButtonsVisible)
+        if (ButtonsVisible && Directions == DirectionControl.Joystick) DrawJoystick();
+        else if (ButtonsVisible)
         {
             // D-pad: a rounded cross; each pressed arm lights up.
             float r = DPadRadius, arm = r * 0.62f;
@@ -221,7 +306,10 @@ public sealed class TouchControls
             if (Has(pressed, Button.Right)) canvas.DrawRoundRect(SKRect.Create(DPad.X + arm / 2, DPad.Y - arm / 2, armLength, arm), 8 * u, 8 * u, fillPaint);
             if (Has(pressed, Button.Up)) canvas.DrawRoundRect(SKRect.Create(DPad.X - arm / 2, DPad.Y - r, arm, armLength), 8 * u, 8 * u, fillPaint);
             if (Has(pressed, Button.Down)) canvas.DrawRoundRect(SKRect.Create(DPad.X - arm / 2, DPad.Y + arm / 2, arm, armLength), 8 * u, 8 * u, fillPaint);
+        }
 
+        if (ButtonsVisible)
+        {
             DrawRound(canvas, A, "A", Has(pressed, Button.A));
             DrawRound(canvas, B, "B", Has(pressed, Button.B));
 
@@ -265,6 +353,40 @@ public sealed class TouchControls
 
         canvas.Restore(); // the layer
         canvas.Restore(); // the transform
+
+        // Joystick: a round base with an arrow at each side, lit while the stick leans that way, and the knob on top.
+        void DrawJoystick()
+        {
+            float r = DPadRadius;
+            fillPaint.Color = fill;
+            canvas.DrawCircle(DPad, r, fillPaint);
+            canvas.DrawCircle(DPad, r, edgePaint);
+
+            float tip = r * 0.92f, depth = r * 0.16f, half = r * 0.13f;
+            (Button Button, float X, float Y)[] arrows = [(Button.Up, 0, -1), (Button.Down, 0, 1), (Button.Left, -1, 0), (Button.Right, 1, 0)];
+            foreach (var (button, x, y) in arrows)
+            {
+                fillPaint.Color = Has(pressed, button) ? Lime : edge;
+                var point = new SKPoint(DPad.X + x * tip, DPad.Y + y * tip);
+                var back = new SKPoint(DPad.X + x * (tip - depth), DPad.Y + y * (tip - depth));
+                using var builder = new SKPathBuilder();
+                builder.MoveTo(point.X, point.Y);
+                builder.LineTo(back.X + y * half, back.Y + x * half);
+                builder.LineTo(back.X - y * half, back.Y - x * half);
+                builder.Close();
+                using var arrow = builder.Detach();
+                canvas.DrawPath(arrow, fillPaint);
+            }
+
+            var knob = new SKPoint(DPad.X + StickOffset.X, DPad.Y + StickOffset.Y);
+            float knobRadius = r * 0.45f;
+            fillPaint.Color = StickHeld ? Lime : (dark ? SKColor.Parse("#33343A") : SKColor.Parse("#F6F1E2"));
+            canvas.DrawCircle(knob, knobRadius, fillPaint);
+            canvas.DrawCircle(knob, knobRadius, edgePaint);
+            // A ring on the knob, like a thumb grip.
+            using var grip = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f * u, Color = StickHeld ? OnLime.WithAlpha(90) : edge };
+            canvas.DrawCircle(knob, knobRadius * 0.6f, grip);
+        }
 
         void DrawRound(SKCanvas c, SKPoint center, string label, bool down)
         {
