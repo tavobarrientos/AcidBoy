@@ -182,4 +182,29 @@ public sealed class GameLibraryTests : IDisposable
         Assert.False(File.Exists(library.CoverPath(game)));
         Assert.False(File.Exists(library.ScreenshotPath(game)));
     }
+
+    [Fact]
+    public void A_Games_Skin_Is_Kept()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        Assert.Null(game.Skin);
+
+        Assert.Equal("classic", library.SetSkin(game, "classic").Skin);
+        Assert.Equal("classic", new GameLibrary(_root, _time).Find(game.Sha1)!.Skin);
+        Assert.Null(library.SetSkin(game, "").Skin); // back to the console's or the global one
+    }
+
+    [Fact]
+    public void A_Library_From_Before_Skins_Loads()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        string path = Path.Combine(_root, "library.json");
+        var list = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsArray();
+        foreach (var entry in list) entry!.AsObject().Remove("Skin");
+        File.WriteAllText(path, list.ToJsonString());
+        Assert.DoesNotContain("Skin", File.ReadAllText(path));
+        Assert.Null(new GameLibrary(_root, _time).Find(game.Sha1)!.Skin);
+    }
 }

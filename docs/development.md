@@ -24,6 +24,7 @@ AcidBoy/
 │   │   ├── GameLibrary.cs            The mobile app's games: ROM copies, saves, library.json
 │   │   ├── EmulatorHost.cs           Runs a session on its own thread, paced by audio; links a second game or a NetworkLink
 │   │   ├── Link/                     NetworkLink (lockstep over any stream), LinkStepping, LinkDiscovery, PacketStream
+│   │   ├── Skins/                    Mobile skin packs: SkinParser, SkinPack (safe unzip), SkinStore, SkinPlacement, SkinChoice
 │   │   └── AudioRingBuffer.cs  FrameBlender.cs  DmgPalettes.cs
 │   │
 │   ├── AcidBoy.Desktop/              The `acidboy` app (Raylib + SDL3)
@@ -39,9 +40,11 @@ AcidBoy/
 │   │   └── Video/                    Shader filters, GameView
 │   │
 │   ├── AcidBoy.Mobile/               The Android and iOS app (.NET MAUI + SkiaSharp)
-│   │   ├── Pages/                    Library, play, link and settings pages
+│   │   ├── Pages/                    Library, play, link, settings and skins pages
 │   │   ├── Game/                     Touch controls, controller hub, audio sink interface, fullscreen
-│   │   │   └── Link/                 LinkManager, IBleLink (Bluetooth LE contract), multicast lock
+│   │   │   ├── Link/                 LinkManager, IBleLink (Bluetooth LE contract), multicast lock
+│   │   │   └── Skins/                SkinManager (lists, resolves and loads skins), LoadedSkin (decoded pictures)
+│   │   ├── Resources/Raw/Skins/      Built-in skin packs (skin.json + pictures), made by tools/make_builtin_skins.py
 │   │   └── Platforms/                Android (activity, AudioTrack, BLE) and iOS (AVAudioEngine, GameController, CoreBluetooth)
 │   │
 │   └── server/
@@ -59,12 +62,13 @@ AcidBoy/
 │           └── wwwroot/              Dashboard CSS (generated), logo, favicon
 │
 ├── tests/
-│   ├── AcidBoy.Tests/                Core, desktop and shared client tests (xUnit), in Core/ and Desktop/
+│   ├── AcidBoy.Tests/                Core, desktop and shared client tests (xUnit), in Core/, Client/ and Desktop/
 │   └── AcidBoy.Server.Tests/         Server integration tests (Testcontainers PostgreSQL)
 │
 ├── docs/                             This documentation
 ├── public/                           Logo, README banners, screenshots, social preview
-└── site/                             Website: landing page + docs (Astro + Starlight)
+├── site/                             Website: landing page + docs (Astro + Starlight)
+└── tools/                            make_builtin_skins.py: draws the mobile app's built-in skins
 ```
 
 ## Building and testing
@@ -113,6 +117,9 @@ Docs and website changes run no tests. The **Tests** check sums up the result. M
 required in branch protection, because the individual test jobs are skipped when they don't apply.
 New test classes go in `tests/AcidBoy.Tests/Core/`, `Client/` or `Desktop/`, because the workflow picks the groups
 by namespace. The mobile app has no tests of its own (its shared code is tested in `Client/`); `mobile.yml` builds it.
+`BuiltInSkinTests` (in `Client/`) reads the app's built-in skins from `src/AcidBoy.Mobile/Resources/Raw/Skins`. A
+pull request that changes only those files doesn't trigger it, so run it locally:
+`dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~BuiltInSkinTests"`.
 
 ## Mobile app
 
@@ -134,6 +141,16 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
 - **Shared code** goes in `AcidBoy.Client` when it has no platform dependencies, so it is tested with the
   desktop tests (`EmulatorSessionTests`, `GameLibraryTests`, `EmulatorHostTests`). The app's own code (pages,
   touch layout, platform audio and controllers) has no automated tests; try it on a device.
+- **Skins:** the format is in [Mobile skins](emulator/mobile-skins.md).
+  - **Changing the reader:** packs are read by `AcidBoy.Client/Skins` and tested in `tests/AcidBoy.Tests/Client/`
+    (`SkinParserTests`, `SkinStoreTests`). A new field goes in `SkinDefinition` and `SkinParser`, with a check and a
+    clear message for bad values. Bump `SkinDefinition.CurrentFormat` only when older apps would draw a pack wrongly,
+    not for a field they can safely ignore.
+  - **Built-in skins** are drawn by `tools/make_builtin_skins.py` (Python with Pillow) into
+    `src/AcidBoy.Mobile/Resources/Raw/Skins/<id>/`, and the output is committed. After changing one, run the
+    script, then `BuiltInSkinTests`, which checks every built-in pack loads with all its pictures.
+  - **Adding a built-in skin:** add a function to the script and its id to `SkinManager.BuiltIn`. Built-in ids
+    are reserved, so imported packs can't use them.
 - **Platform code** lives in `Platforms/Android` and `Platforms/iOS`, which only build for their platform. Their
   namespaces are `AcidBoy.Mobile.Droid` and `AcidBoy.Mobile.Apple`, because `...Platforms.Android` would hide
   the `Android.*` namespaces.

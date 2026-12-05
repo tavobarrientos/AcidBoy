@@ -1,4 +1,6 @@
+using AcidBoy.Client.Skins;
 using AcidBoy.Core;
+using AcidBoy.Mobile.Game.Skins;
 using Button = AcidBoy.Core.Button;
 using SkiaSharp;
 
@@ -24,8 +26,9 @@ public static class DirectionControlExtensions
 
 /// <summary>
 /// The on-screen Game Boy: where the picture goes and where the buttons are, for the current size and orientation.
-/// Portrait puts the screen on top and the controls below it; landscape puts the screen in the middle with the D-pad
-/// on the left and A/B on the right.
+/// Without a skin, portrait puts the screen on top and the controls below it; landscape puts the screen in the middle
+/// with the D-pad on the left and A/B on the right. With a <see cref="LoadedSkin"/>, the skin's layout for the
+/// orientation says where everything is and what it looks like (see <c>docs/emulator/mobile-skins.md</c>).
 /// <para>
 /// It lays out inside a <see cref="Region"/> of the canvas: the whole canvas for one player, or half of it for each
 /// player of two linked games. A region can be <see cref="Rotated"/> by 180 degrees, so a second player sitting
@@ -35,9 +38,20 @@ public static class DirectionControlExtensions
 /// </summary>
 public sealed class TouchControls
 {
+    /// <summary>One placed control: what it is, where it's drawn and where it can be touched (region coordinates).</summary>
+    private sealed record Control(SkinElementType Type, SkinInput Input, SKRect Rect, SkinShape Shape, SKRect Touch, SkinElement? Element)
+    {
+        public SKPoint Center => new(Rect.MidX, Rect.MidY);
+        public float Radius => Math.Min(Rect.Width, Rect.Height) / 2;
+    }
+
+    private readonly List<Control> _items = [];
     private float _unit = 1; // one density-independent point in pixels
     private DirectionControl _directions;
     private long? _stickTouch; // the touch holding the joystick, wherever it has moved since
+    private float _dpadReach; // how far from the D-pad's center a touch still counts
+    private SKRect _skinBounds; // where the skin's layout (and its background image) lands
+    private SkinLayout? _skinLayout; // the skin's layout for the orientation laid out last
 
     /// <summary>The D-pad or the joystick, in the D-pad's place.</summary>
     public DirectionControl Directions
@@ -69,17 +83,14 @@ public sealed class TouchControls
     /// <summary>The fast-forward button is shown (not while a link cable is plugged in).</summary>
     public bool ShowFastForward { get; private set; } = true;
 
+    /// <summary>The skin these controls were last laid out with; null for the app's own look.</summary>
+    public LoadedSkin? Skin { get; private set; }
+
+    /// <summary>Where the game's picture goes.</summary>
     public SKRect Screen { get; private set; }
-    public SKPoint DPad { get; private set; }
-    public float DPadRadius { get; private set; }
-    public SKPoint A { get; private set; }
-    public SKPoint B { get; private set; }
-    public float ButtonRadius { get; private set; }
-    public SKRect Select { get; private set; }
-    public SKRect Start { get; private set; }
-    public SKRect Pause { get; private set; }
-    /// <summary>Held to fast-forward; next to <see cref="Pause"/>, shown with the other buttons.</summary>
-    public SKRect FastForward { get; private set; }
+
+    public SKPoint DPad => _items.Find(c => c.Type == SkinElementType.DPad)?.Center ?? SKPoint.Empty;
+    public float DPadRadius => _items.Find(c => c.Type == SkinElementType.DPad)?.Radius ?? 0;
     public bool ButtonsVisible { get; private set; } = true;
 
     /// <summary>Lays out one player's controls over the whole canvas.</summary>
@@ -91,22 +102,109 @@ public sealed class TouchControls
     /// landscape screen is about square, and the portrait layout suits it best).
     /// </summary>
     public void Layout(SKRect region, bool rotated, int frameWidth, int frameHeight, float density, bool buttonsVisible,
-                       bool portrait = false, bool showPause = true, bool showFastForward = true)
+                       bool portrait = false, bool showPause = true, bool showFastForward = true, LoadedSkin? skin = null)
     {
         Region = region;
         Rotated = rotated;
         ShowPause = showPause;
         ShowFastForward = showFastForward;
+        Skin = skin;
         float width = region.Width, height = region.Height;
         float u = _unit = Math.Max(density, 1);
         ButtonsVisible = buttonsVisible;
-        float pauseSize = 40 * u;
-        Pause = SKRect.Create(width - pauseSize - 10 * u, 10 * u, pauseSize, pauseSize);
-        FastForward = SKRect.Create(Pause.Left - pauseSize - 12 * u, Pause.Top, pauseSize, pauseSize);
+        _items.Clear();
+        _skinLayout = null;
+        bool landscape = !portrait && width > height;
 
-        if (portrait || width <= height) LayoutPortrait(width, height, frameWidth, frameHeight, u, pauseSize);
-        else LayoutLandscape(width, height, frameWidth, frameHeight, u, pauseSize);
+        if (skin is not null) LayoutSkin(skin.Definition.LayoutFor(landscape), width, height, frameWidth, frameHeight);
+        else
+        {
+            float pauseSize = 40 * u;
+            var pause = SKRect.Create(width - pauseSize - 10 * u, 10 * u, pauseSize, pauseSize);
+            var fastForward = SKRect.Create(pause.Left - pauseSize - 12 * u, pause.Top, pauseSize, pauseSize);
+            Add(SkinElementType.Pause, SkinInput.None, pause, SkinShape.Circle, Inflate(pause, 8 * u));
+            Add(SkinElementType.FastForward, SkinInput.None, fastForward, SkinShape.Circle, Inflate(fastForward, 6 * u));
+            if (landscape) LayoutLandscape(width, height, frameWidth, frameHeight, u, pauseSize);
+            else LayoutPortrait(width, height, frameWidth, frameHeight, u, pause.Bottom);
+        }
+
+        var dpad = _items.Find(c => c.Type == SkinElementType.DPad);
+        _dpadReach = dpad is null ? 0 : Math.Max(dpad.Radius * 1.45f, Math.Min(dpad.Touch.Width, dpad.Touch.Height) / 2);
     }
+
+    private void Add(SkinElementType type, SkinInput input, SKRect rect, SkinShape shape, SKRect touch, SkinElement? element = null) =>
+        _items.Add(new Control(type, input, rect, shape, touch, element));
+
+    /// <summary>A round button at <paramref name="center"/>, touchable a little beyond its edge.</summary>
+    private void AddRound(SkinInput input, SKPoint center, float radius) =>
+        Add(SkinElementType.Button, input, Circle(center, radius), SkinShape.Circle, Circle(center, radius * 1.35f));
+
+    private void AddDPad(SKPoint center, float radius) =>
+        Add(SkinElementType.DPad, SkinInput.None, Circle(center, radius), SkinShape.Circle, Circle(center, radius));
+
+    private void AddPill(SkinInput input, SKRect rect) => Add(SkinElementType.Button, input, rect, SkinShape.Pill, Inflate(rect, 12 * _unit));
+
+    /// <summary>Whole-number scaling keeps every pixel the same size; it is used when it fills at least 2x.</summary>
+    private static (float Width, float Height) Fit(int frameWidth, int frameHeight, float maxWidth, float maxHeight)
+    {
+        var picture = SkinPlacement.FitPicture(new SkinRect(0, 0, maxWidth, maxHeight), frameWidth, frameHeight, integerScale: true);
+        return (picture.Width, picture.Height);
+    }
+
+    private void LayoutPortrait(float width, float height, int frameWidth, int frameHeight, float u, float pauseBottom)
+    {
+        float top = pauseBottom + 14 * u;
+        float maxHeight = ButtonsVisible ? height * 0.52f - top : height - top - 16 * u;
+        var (w, h) = Fit(frameWidth, frameHeight, width - 16 * u, maxHeight);
+        Screen = SKRect.Create((width - w) / 2, ButtonsVisible ? top : top + (maxHeight - h) / 2, w, h);
+
+        float areaTop = Screen.Bottom + 20 * u, areaBottom = height - 16 * u;
+        float area = Math.Max(areaBottom - areaTop, 1);
+        float r = Math.Min(width * 0.17f, area * 0.28f);
+        var dpad = new SKPoint(width * 0.25f, areaTop + area * 0.42f);
+        AddDPad(dpad, r);
+        float buttonRadius = r * 0.55f;
+        var a = new SKPoint(width * 0.84f, dpad.Y - r * 0.35f);
+        AddRound(SkinInput.A, a, buttonRadius);
+        AddRound(SkinInput.B, new SKPoint(a.X - buttonRadius * 2.3f, dpad.Y + r * 0.3f), buttonRadius);
+
+        float pillWidth = 72 * u, pillHeight = 26 * u, pillY = Math.Min(areaBottom - pillHeight, dpad.Y + r * 1.25f);
+        AddPill(SkinInput.Select, SKRect.Create(width / 2 - pillWidth - 10 * u, pillY, pillWidth, pillHeight));
+        AddPill(SkinInput.Start, SKRect.Create(width / 2 + 10 * u, pillY, pillWidth, pillHeight));
+    }
+
+    private void LayoutLandscape(float width, float height, int frameWidth, int frameHeight, float u, float pauseSize)
+    {
+        float side = ButtonsVisible ? Math.Min(width * 0.24f, height * 0.62f) : pauseSize + 20 * u;
+        var (w, h) = Fit(frameWidth, frameHeight, width - 2 * side, height - 16 * u);
+        Screen = SKRect.Create((width - w) / 2, (height - h) / 2, w, h);
+
+        float r = Math.Min(side * 0.4f, height * 0.22f);
+        float centerY = height * 0.52f;
+        AddDPad(new SKPoint(side / 2, centerY), r);
+        float buttonRadius = r * 0.5f;
+        float right = width - side / 2;
+        AddRound(SkinInput.A, new SKPoint(right + buttonRadius * 1.2f, centerY - r * 0.3f), buttonRadius);
+        AddRound(SkinInput.B, new SKPoint(right - buttonRadius * 1.2f, centerY + r * 0.3f), buttonRadius);
+
+        float pillWidth = 72 * u, pillHeight = 26 * u, pillY = height - pillHeight - 14 * u;
+        AddPill(SkinInput.Select, SKRect.Create(side / 2 - pillWidth / 2, pillY, pillWidth, pillHeight));
+        AddPill(SkinInput.Start, SKRect.Create(right - pillWidth / 2, pillY, pillWidth, pillHeight));
+    }
+
+    /// <summary>The skin's layout, scaled to fit the region and placed as it says.</summary>
+    private void LayoutSkin(SkinLayout layout, float width, float height, int frameWidth, int frameHeight)
+    {
+        _skinLayout = layout;
+        var placement = SkinPlacement.Fit(layout, width, height);
+        _skinBounds = ToSk(placement.Bounds);
+        Screen = ToSk(SkinPlacement.FitPicture(placement.Map(layout.Screen), frameWidth, frameHeight, layout.IntegerScale));
+        foreach (var element in layout.Elements)
+            Add(element.Type, element.Input, ToSk(placement.Map(element.Rect)), element.Shape, ToSk(placement.Map(element.Rect, element.Extend)), element);
+    }
+
+    private static SKRect ToSk(SkinRect rect) => SKRect.Create(rect.X, rect.Y, rect.Width, rect.Height);
+    private static SKRect Circle(SKPoint center, float radius) => SKRect.Create(center.X - radius, center.Y - radius, 2 * radius, 2 * radius);
 
     /// <summary>Moves (and turns) the canvas so the layout rectangles land in <see cref="Region"/>. Wrap in Save/Restore.</summary>
     public void ApplyTransform(SKCanvas canvas)
@@ -122,53 +220,7 @@ public sealed class TouchControls
     /// <summary>The canvas point lies in these controls' region.</summary>
     public bool Contains(SKPoint p) => Region.Contains(p);
 
-    private void LayoutPortrait(float width, float height, int frameWidth, int frameHeight, float u, float pauseSize)
-    {
-        float top = Pause.Bottom + 14 * u;
-        float maxHeight = ButtonsVisible ? height * 0.52f - top : height - top - 16 * u;
-        var (w, h) = Fit(frameWidth, frameHeight, width - 16 * u, maxHeight);
-        Screen = SKRect.Create((width - w) / 2, ButtonsVisible ? top : top + (maxHeight - h) / 2, w, h);
-
-        float areaTop = Screen.Bottom + 20 * u, areaBottom = height - 16 * u;
-        float area = Math.Max(areaBottom - areaTop, 1);
-        float r = DPadRadius = Math.Min(width * 0.17f, area * 0.28f);
-        DPad = new SKPoint(width * 0.25f, areaTop + area * 0.42f);
-        ButtonRadius = r * 0.55f;
-        A = new SKPoint(width * 0.84f, DPad.Y - r * 0.35f);
-        B = new SKPoint(A.X - ButtonRadius * 2.3f, DPad.Y + r * 0.3f);
-
-        float pillWidth = 72 * u, pillHeight = 26 * u, pillY = Math.Min(areaBottom - pillHeight, DPad.Y + r * 1.25f);
-        Select = SKRect.Create(width / 2 - pillWidth - 10 * u, pillY, pillWidth, pillHeight);
-        Start = SKRect.Create(width / 2 + 10 * u, pillY, pillWidth, pillHeight);
-    }
-
-    private void LayoutLandscape(float width, float height, int frameWidth, int frameHeight, float u, float pauseSize)
-    {
-        float side = ButtonsVisible ? Math.Min(width * 0.24f, height * 0.62f) : pauseSize + 20 * u;
-        var (w, h) = Fit(frameWidth, frameHeight, width - 2 * side, height - 16 * u);
-        Screen = SKRect.Create((width - w) / 2, (height - h) / 2, w, h);
-
-        float r = DPadRadius = Math.Min(side * 0.4f, height * 0.22f);
-        float centerY = height * 0.52f;
-        DPad = new SKPoint(side / 2, centerY);
-        ButtonRadius = r * 0.5f;
-        float right = width - side / 2;
-        A = new SKPoint(right + ButtonRadius * 1.2f, centerY - r * 0.3f);
-        B = new SKPoint(right - ButtonRadius * 1.2f, centerY + r * 0.3f);
-
-        float pillWidth = 72 * u, pillHeight = 26 * u, pillY = height - pillHeight - 14 * u;
-        Select = SKRect.Create(side / 2 - pillWidth / 2, pillY, pillWidth, pillHeight);
-        Start = SKRect.Create(right - pillWidth / 2, pillY, pillWidth, pillHeight);
-    }
-
-    /// <summary>Whole-number scaling keeps every pixel the same size; it is used when it fills at least 2x.</summary>
-    private static (float Width, float Height) Fit(int frameWidth, int frameHeight, float maxWidth, float maxHeight)
-    {
-        float scale = Math.Min(maxWidth / frameWidth, maxHeight / frameHeight);
-        if (MathF.Floor(scale) >= 2) scale = MathF.Floor(scale);
-        scale = Math.Max(scale, 0.1f);
-        return (frameWidth * scale, frameHeight * scale);
-    }
+    // ------------------------------------------------------------------ touch
 
     /// <summary>
     /// The buttons held by these touches (canvas points, by touch id), one bit per <see cref="Button"/>. With the
@@ -182,12 +234,12 @@ public sealed class TouchControls
             return 0;
         }
         var local = touches.Select(t => (t.Id, Point: ToLocal(t.Point))).ToList();
-        if (Directions == DirectionControl.Joystick)
+        if (Directions == DirectionControl.Joystick && _dpadReach > 0)
         {
             if (_stickTouch is { } held && !local.Exists(t => t.Id == held)) ReleaseStick();
             if (_stickTouch is null)
                 foreach (var (id, p) in local)
-                    if (Distance(p, DPad) <= DPadRadius * 1.45f)
+                    if (Distance(p, DPad) <= _dpadReach)
                     {
                         _stickTouch = id;
                         break;
@@ -208,7 +260,8 @@ public sealed class TouchControls
     /// <summary>The joystick's directions for the thumb holding it; moves the knob after the thumb.</summary>
     private int HitStick(SKPoint p)
     {
-        float dx = p.X - DPad.X, dy = p.Y - DPad.Y;
+        var center = DPad;
+        float dx = p.X - center.X, dy = p.Y - center.Y;
         float distance = MathF.Sqrt(dx * dx + dy * dy);
         float travel = StickTravel;
         StickOffset = distance > travel ? new SKPoint(dx * travel / distance, dy * travel / distance) : new SKPoint(dx, dy);
@@ -232,32 +285,72 @@ public sealed class TouchControls
 
     private int Hit(SKPoint p)
     {
-        float dx = p.X - DPad.X, dy = p.Y - DPad.Y;
-        float distance = MathF.Sqrt(dx * dx + dy * dy);
-        if (distance <= DPadRadius * 1.45f)
+        if (_dpadReach > 0)
         {
-            // A second thumb on the joystick does nothing; the D-pad ignores its very middle.
-            if (Directions == DirectionControl.Joystick || distance < DPadRadius * 0.15f) return 0;
-            return DirectionBits(dx, dy, distance);
+            var center = DPad;
+            float dx = p.X - center.X, dy = p.Y - center.Y;
+            float distance = MathF.Sqrt(dx * dx + dy * dy);
+            if (distance <= _dpadReach)
+            {
+                // A second thumb on the joystick does nothing; the D-pad ignores its very middle.
+                if (Directions == DirectionControl.Joystick || distance < DPadRadius * 0.15f) return 0;
+                return DirectionBits(dx, dy, distance);
+            }
         }
 
-        var between = new SKPoint((A.X + B.X) / 2, (A.Y + B.Y) / 2);
-        if (Distance(p, between) <= ButtonRadius * 0.5f) return Bit(Button.A) | Bit(Button.B); // a thumb across both
-        if (Distance(p, A) <= ButtonRadius * 1.35f && Distance(p, A) <= Distance(p, B)) return Bit(Button.A);
-        if (Distance(p, B) <= ButtonRadius * 1.35f) return Bit(Button.B);
+        // A thumb across A and B presses both: on the skin's "ab" area, or else near the middle between them.
+        if (_items.Find(c => c.Input == SkinInput.AB) is { } both)
+        {
+            if (TouchContains(both, p)) return Bit(Button.A) | Bit(Button.B);
+        }
+        else if (_items.Find(c => c.Input == SkinInput.A) is { } a && _items.Find(c => c.Input == SkinInput.B) is { } b)
+        {
+            float radius = Math.Min(a.Radius, b.Radius);
+            var between = new SKPoint((a.Center.X + b.Center.X) / 2, (a.Center.Y + b.Center.Y) / 2);
+            bool adjacent = Distance(a.Center, b.Center) <= (a.Radius + b.Radius) * 1.6f;
+            if (adjacent && Distance(p, between) <= radius * 0.5f) return Bit(Button.A) | Bit(Button.B);
+        }
 
-        float slack = 12 * _unit;
-        if (Inflate(Select, slack).Contains(p)) return Bit(Button.Select);
-        if (Inflate(Start, slack).Contains(p)) return Bit(Button.Start);
-        return 0;
+        // Otherwise the nearest button whose touch area holds the point.
+        Control? best = null;
+        float bestDistance = float.MaxValue;
+        foreach (var control in _items)
+        {
+            if (control.Type != SkinElementType.Button || control.Input is SkinInput.None or SkinInput.AB || !TouchContains(control, p)) continue;
+            float distance = Distance(p, control.Center);
+            if (distance < bestDistance) (best, bestDistance) = (control, distance);
+        }
+        return best is null ? 0 : InputBits(best.Input);
     }
+
+    /// <summary>Round controls are touched inside their (stretched) circle, the others inside their rectangle.</summary>
+    private static bool TouchContains(Control control, SKPoint p)
+    {
+        var touch = control.Touch;
+        if (!touch.Contains(p)) return false;
+        if (control.Shape != SkinShape.Circle) return true;
+        float nx = (p.X - touch.MidX) / (touch.Width / 2), ny = (p.Y - touch.MidY) / (touch.Height / 2);
+        return nx * nx + ny * ny <= 1;
+    }
+
+    private static int InputBits(SkinInput input) => input switch
+    {
+        SkinInput.A => Bit(Button.A),
+        SkinInput.B => Bit(Button.B),
+        SkinInput.Select => Bit(Button.Select),
+        SkinInput.Start => Bit(Button.Start),
+        SkinInput.AB => Bit(Button.A) | Bit(Button.B),
+        _ => 0,
+    };
 
     /// <summary>The canvas point lies on the game's picture (tapping the other player's picture switches the sound to it).</summary>
     public bool HitScreen(SKPoint p) => Region.Contains(p) && Screen.Contains(ToLocal(p));
 
-    public bool HitPause(SKPoint p) => ShowPause && Inflate(Pause, 8 * _unit).Contains(ToLocal(p));
+    public bool HitPause(SKPoint p) =>
+        ShowPause && _items.Find(c => c.Type == SkinElementType.Pause) is { } pause && pause.Touch.Contains(ToLocal(p));
 
-    public bool HitFastForward(SKPoint p) => ButtonsVisible && ShowFastForward && Inflate(FastForward, 6 * _unit).Contains(ToLocal(p));
+    public bool HitFastForward(SKPoint p) =>
+        ButtonsVisible && ShowFastForward && _items.Find(c => c.Type == SkinElementType.FastForward) is { } button && button.Touch.Contains(ToLocal(p));
 
     private static int Bit(Button button) => 1 << (int)button;
     private static bool Has(int mask, Button button) => (mask & Bit(button)) != 0;
@@ -268,13 +361,59 @@ public sealed class TouchControls
 
     private static readonly SKColor Lime = SKColor.Parse("#C5F802");
     private static readonly SKColor OnLime = SKColor.Parse("#121212");
+    private static readonly SKSamplingOptions Smooth = new(SKFilterMode.Linear, SKMipmapMode.None);
+
+    /// <summary>The colors controls are drawn in: the app's for the theme, replaced by any the skin sets.</summary>
+    private readonly record struct Palette(SKColor Fill, SKColor Edge, SKColor Ink, SKColor Accent, SKColor OnAccent, SKColor Knob)
+    {
+        public static Palette For(bool dark, SkinColors? skin)
+        {
+            var palette = new Palette(
+                dark ? SKColor.Parse("#25262B") : SKColor.Parse("#E9E1C9"),
+                dark ? SKColor.Parse("#4A4B50") : SKColor.Parse("#BFB699"),
+                dark ? SKColor.Parse("#F5F5F2") : SKColor.Parse("#161515"),
+                Lime, OnLime,
+                dark ? SKColor.Parse("#33343A") : SKColor.Parse("#F6F1E2"));
+            if (skin is null) return palette;
+            return palette with
+            {
+                Fill = Color(skin.Fill) ?? palette.Fill,
+                Edge = Color(skin.Edge) ?? palette.Edge,
+                Ink = Color(skin.Ink) ?? palette.Ink,
+                Accent = Color(skin.Accent) ?? palette.Accent,
+                OnAccent = Color(skin.OnAccent) ?? palette.OnAccent,
+                Knob = Color(skin.Fill) ?? palette.Knob,
+            };
+        }
+    }
+
+    private static SKColor? Color(uint? argb) => argb is { } value ? new SKColor(value) : null;
+
+    /// <summary>The color that marks the game being heard, in split screen.</summary>
+    public SKColor Accent => Color(Skin?.Definition.Colors.Accent) ?? Lime;
+
+    /// <summary>
+    /// The skin's background: its color over the whole region, then its image where the layout lands. Draw it before the
+    /// picture and the controls. Nothing without a skin (the page's own background shows).
+    /// </summary>
+    public void DrawBackground(SKCanvas canvas)
+    {
+        if (Skin is not { } skin) return;
+        canvas.Save();
+        ApplyTransform(canvas);
+        if (Color(skin.Definition.Colors.Background) is { } color)
+        {
+            using var paint = new SKPaint { Color = color };
+            canvas.DrawRect(SKRect.Create(Region.Width, Region.Height), paint);
+        }
+        if (skin.Image(_skinLayout?.Background) is { } image) canvas.DrawImage(image, _skinBounds, Smooth);
+        canvas.Restore();
+    }
 
     /// <param name="fastForwardLocked">Fast-forward stays on without holding (double-tapped): a ring around its button.</param>
     public void Draw(SKCanvas canvas, int pressed, bool fastForward, float opacity, bool dark, bool fastForwardLocked = false)
     {
-        var fill = dark ? SKColor.Parse("#25262B") : SKColor.Parse("#E9E1C9");
-        var edge = dark ? SKColor.Parse("#4A4B50") : SKColor.Parse("#BFB699");
-        var ink = dark ? SKColor.Parse("#F5F5F2") : SKColor.Parse("#161515");
+        var colors = Palette.For(dark, Skin?.Definition.Colors);
         float u = _unit;
 
         canvas.Save();
@@ -282,99 +421,129 @@ public sealed class TouchControls
         using var layer = new SKPaint { Color = SKColors.White.WithAlpha((byte)(Math.Clamp(opacity, 0, 1) * 255)) };
         canvas.SaveLayer(layer);
         using var fillPaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
-        using var edgePaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f * u, Color = edge };
+        using var edgePaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f * u, Color = colors.Edge };
         using var font = new SKFont(SKTypeface.FromFamilyName("sans-serif", SKFontStyle.Bold), 18 * u);
         using var textPaint = new SKPaint { IsAntialias = true };
 
-        if (ButtonsVisible && Directions == DirectionControl.Joystick) DrawJoystick();
-        else if (ButtonsVisible)
+        foreach (var control in _items)
         {
-            // D-pad: a rounded cross; each pressed arm lights up.
-            float r = DPadRadius, arm = r * 0.62f;
-            var horizontal = SKRect.Create(DPad.X - r, DPad.Y - arm / 2, 2 * r, arm);
-            var vertical = SKRect.Create(DPad.X - arm / 2, DPad.Y - r, arm, 2 * r);
-            // The outline: both arms a little larger in the edge color, then the fill on top (no seam where they cross).
-            float outline = edgePaint.StrokeWidth;
-            fillPaint.Color = edge;
-            canvas.DrawRoundRect(SKRect.Inflate(horizontal, outline, outline), 9 * u, 9 * u, fillPaint);
-            canvas.DrawRoundRect(SKRect.Inflate(vertical, outline, outline), 9 * u, 9 * u, fillPaint);
-            fillPaint.Color = fill;
-            canvas.DrawRoundRect(horizontal, 8 * u, 8 * u, fillPaint);
-            canvas.DrawRoundRect(vertical, 8 * u, 8 * u, fillPaint);
-            fillPaint.Color = Lime;
-            float armLength = r - arm / 2;
-            if (Has(pressed, Button.Left)) canvas.DrawRoundRect(SKRect.Create(DPad.X - r, DPad.Y - arm / 2, armLength, arm), 8 * u, 8 * u, fillPaint);
-            if (Has(pressed, Button.Right)) canvas.DrawRoundRect(SKRect.Create(DPad.X + arm / 2, DPad.Y - arm / 2, armLength, arm), 8 * u, 8 * u, fillPaint);
-            if (Has(pressed, Button.Up)) canvas.DrawRoundRect(SKRect.Create(DPad.X - arm / 2, DPad.Y - r, arm, armLength), 8 * u, 8 * u, fillPaint);
-            if (Has(pressed, Button.Down)) canvas.DrawRoundRect(SKRect.Create(DPad.X - arm / 2, DPad.Y + arm / 2, arm, armLength), 8 * u, 8 * u, fillPaint);
-        }
-
-        if (ButtonsVisible)
-        {
-            DrawRound(canvas, A, "A", Has(pressed, Button.A));
-            DrawRound(canvas, B, "B", Has(pressed, Button.B));
-
-            font.Size = 11 * u;
-            DrawPill(canvas, Select, "SELECT", Has(pressed, Button.Select));
-            DrawPill(canvas, Start, "START", Has(pressed, Button.Start));
-        }
-
-        if (ShowPause)
-        {
-            // Pause: two bars in a circle.
-            fillPaint.Color = fill;
-            canvas.DrawOval(Pause, fillPaint);
-            canvas.DrawOval(Pause, edgePaint);
-            fillPaint.Color = ink;
-            float bar = Pause.Width * 0.12f, barHeight = Pause.Height * 0.4f;
-            canvas.DrawRoundRect(SKRect.Create(Pause.MidX - bar * 1.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
-            canvas.DrawRoundRect(SKRect.Create(Pause.MidX + bar * 0.6f, Pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
-        }
-
-        if (ButtonsVisible && ShowFastForward)
-        {
-            // Fast-forward: two triangles pointing right, lit while held.
-            fillPaint.Color = fastForward ? Lime : fill;
-            canvas.DrawOval(FastForward, fillPaint);
-            canvas.DrawOval(FastForward, edgePaint);
-            fillPaint.Color = fastForward ? OnLime : ink;
-            float t = FastForward.Width * 0.2f, cy = FastForward.MidY;
-            using var builder = new SKPathBuilder();
-            for (int i = 0; i < 2; i++)
+            switch (control.Type)
             {
-                float x = FastForward.MidX - t + i * t;
-                builder.MoveTo(x, cy - t);
-                builder.LineTo(x + t, cy);
-                builder.LineTo(x, cy + t);
-                builder.Close();
-            }
-            using var arrows = builder.Detach();
-            canvas.DrawPath(arrows, fillPaint);
-            if (fastForwardLocked)
-            {
-                using var ring = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.5f * u, Color = Lime };
-                canvas.DrawOval(SKRect.Inflate(FastForward, 4 * u, 4 * u), ring);
+                case SkinElementType.DPad when ButtonsVisible:
+                    if (Directions == DirectionControl.Joystick) DrawJoystick(control);
+                    else DrawDPad(control);
+                    break;
+                case SkinElementType.Button when ButtonsVisible:
+                    DrawButton(control, (pressed & InputBits(control.Input)) == InputBits(control.Input) && InputBits(control.Input) != 0);
+                    break;
+                case SkinElementType.Pause when ShowPause:
+                    if (!DrawImage(control, down: false)) DrawPause(control.Rect);
+                    break;
+                case SkinElementType.FastForward when ButtonsVisible && ShowFastForward:
+                    if (!DrawImage(control, fastForward)) DrawFastForward(control.Rect);
+                    if (fastForwardLocked)
+                    {
+                        using var ring = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.5f * u, Color = colors.Accent };
+                        canvas.DrawOval(SKRect.Inflate(control.Rect, 4 * u, 4 * u), ring);
+                    }
+                    break;
             }
         }
 
         canvas.Restore(); // the layer
         canvas.Restore(); // the transform
 
-        // Joystick: a round base with an arrow at each side, lit while the stick leans that way, and the knob on top.
-        void DrawJoystick()
+        // The skin's image for a control, pressed or tinted with the accent while down; false when it has none.
+        bool DrawImage(Control control, bool down)
         {
-            float r = DPadRadius;
-            fillPaint.Color = fill;
-            canvas.DrawCircle(DPad, r, fillPaint);
-            canvas.DrawCircle(DPad, r, edgePaint);
+            var element = control.Element;
+            if (Skin?.Image(element?.Image) is not { } image) return false;
+            if (down && Skin.Image(element!.PressedImage) is { } pressedImage)
+            {
+                canvas.DrawImage(pressedImage, control.Rect, Smooth);
+                return true;
+            }
+            if (!down)
+            {
+                canvas.DrawImage(image, control.Rect, Smooth);
+                return true;
+            }
+            DrawTinted(image, control.Rect);
+            return true;
+        }
+
+        // The image with the accent laid over its opaque pixels only.
+        void DrawTinted(SKImage image, SKRect rect)
+        {
+            canvas.SaveLayer(rect, null);
+            canvas.DrawImage(image, rect, Smooth);
+            using var tint = new SKPaint { Color = colors.Accent.WithAlpha(150), BlendMode = SKBlendMode.SrcATop };
+            canvas.DrawRect(rect, tint);
+            canvas.Restore();
+        }
+
+        // D-pad: the skin's image with its pressed arms, or a rounded cross whose pressed arms light up.
+        void DrawDPad(Control control)
+        {
+            var center = control.Center;
+            float r = control.Radius, arm = r * 0.62f, armLength = r - arm / 2;
+            (Button Button, SkinDirection Direction, SKRect Rect)[] arms =
+            [
+                (Button.Left, SkinDirection.Left, SKRect.Create(center.X - r, center.Y - arm / 2, armLength, arm)),
+                (Button.Right, SkinDirection.Right, SKRect.Create(center.X + arm / 2, center.Y - arm / 2, armLength, arm)),
+                (Button.Up, SkinDirection.Up, SKRect.Create(center.X - arm / 2, center.Y - r, arm, armLength)),
+                (Button.Down, SkinDirection.Down, SKRect.Create(center.X - arm / 2, center.Y + arm / 2, arm, armLength)),
+            ];
+
+            if (Skin?.Image(control.Element?.Image) is { } image)
+            {
+                canvas.DrawImage(image, control.Rect, Smooth);
+                foreach (var (button, direction, armRect) in arms)
+                {
+                    if (!Has(pressed, button)) continue;
+                    if (control.Element!.DirectionImages?.GetValueOrDefault(direction) is { } name && Skin.Image(name) is { } armImage)
+                        canvas.DrawImage(armImage, control.Rect, Smooth);
+                    else
+                    {
+                        fillPaint.Color = colors.Accent.WithAlpha(130);
+                        canvas.DrawRoundRect(armRect, 8 * u, 8 * u, fillPaint);
+                    }
+                }
+                return;
+            }
+
+            var horizontal = SKRect.Create(center.X - r, center.Y - arm / 2, 2 * r, arm);
+            var vertical = SKRect.Create(center.X - arm / 2, center.Y - r, arm, 2 * r);
+            // The outline: both arms a little larger in the edge color, then the fill on top (no seam where they cross).
+            float outline = edgePaint.StrokeWidth;
+            fillPaint.Color = colors.Edge;
+            canvas.DrawRoundRect(SKRect.Inflate(horizontal, outline, outline), 9 * u, 9 * u, fillPaint);
+            canvas.DrawRoundRect(SKRect.Inflate(vertical, outline, outline), 9 * u, 9 * u, fillPaint);
+            fillPaint.Color = colors.Fill;
+            canvas.DrawRoundRect(horizontal, 8 * u, 8 * u, fillPaint);
+            canvas.DrawRoundRect(vertical, 8 * u, 8 * u, fillPaint);
+            fillPaint.Color = colors.Accent;
+            foreach (var (button, _, armRect) in arms)
+                if (Has(pressed, button)) canvas.DrawRoundRect(armRect, 8 * u, 8 * u, fillPaint);
+        }
+
+        // Joystick: a round base with an arrow at each side, lit while the stick leans that way, and the knob on top.
+        // Always drawn, also on skins: a D-pad image doesn't show where a stick leans.
+        void DrawJoystick(Control control)
+        {
+            var center = control.Center;
+            float r = control.Radius;
+            fillPaint.Color = colors.Fill;
+            canvas.DrawCircle(center, r, fillPaint);
+            canvas.DrawCircle(center, r, edgePaint);
 
             float tip = r * 0.92f, depth = r * 0.16f, half = r * 0.13f;
             (Button Button, float X, float Y)[] arrows = [(Button.Up, 0, -1), (Button.Down, 0, 1), (Button.Left, -1, 0), (Button.Right, 1, 0)];
             foreach (var (button, x, y) in arrows)
             {
-                fillPaint.Color = Has(pressed, button) ? Lime : edge;
-                var point = new SKPoint(DPad.X + x * tip, DPad.Y + y * tip);
-                var back = new SKPoint(DPad.X + x * (tip - depth), DPad.Y + y * (tip - depth));
+                fillPaint.Color = Has(pressed, button) ? colors.Accent : colors.Edge;
+                var point = new SKPoint(center.X + x * tip, center.Y + y * tip);
+                var back = new SKPoint(center.X + x * (tip - depth), center.Y + y * (tip - depth));
                 using var builder = new SKPathBuilder();
                 builder.MoveTo(point.X, point.Y);
                 builder.LineTo(back.X + y * half, back.Y + x * half);
@@ -384,33 +553,79 @@ public sealed class TouchControls
                 canvas.DrawPath(arrow, fillPaint);
             }
 
-            var knob = new SKPoint(DPad.X + StickOffset.X, DPad.Y + StickOffset.Y);
+            var knob = new SKPoint(center.X + StickOffset.X, center.Y + StickOffset.Y);
             float knobRadius = r * 0.45f;
-            fillPaint.Color = StickHeld ? Lime : (dark ? SKColor.Parse("#33343A") : SKColor.Parse("#F6F1E2"));
+            fillPaint.Color = StickHeld ? colors.Accent : colors.Knob;
             canvas.DrawCircle(knob, knobRadius, fillPaint);
             canvas.DrawCircle(knob, knobRadius, edgePaint);
             // A ring on the knob, like a thumb grip.
-            using var grip = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f * u, Color = StickHeld ? OnLime.WithAlpha(90) : edge };
+            using var grip = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f * u, Color = StickHeld ? colors.OnAccent.WithAlpha(90) : colors.Edge };
             canvas.DrawCircle(knob, knobRadius * 0.6f, grip);
         }
 
-        void DrawRound(SKCanvas c, SKPoint center, string label, bool down)
+        void DrawButton(Control control, bool down)
         {
-            fillPaint.Color = down ? Lime : fill;
-            c.DrawCircle(center, ButtonRadius, fillPaint);
-            c.DrawCircle(center, ButtonRadius, edgePaint);
-            font.Size = ButtonRadius * 0.8f;
-            textPaint.Color = down ? OnLime : ink;
-            c.DrawText(label, center.X, center.Y + font.Size * 0.36f, SKTextAlign.Center, font, textPaint);
+            if (DrawImage(control, down)) return;
+            var rect = control.Rect;
+            string label = control.Element?.Label ?? control.Input switch
+            {
+                SkinInput.A => "A",
+                SkinInput.B => "B",
+                SkinInput.Select => "SELECT",
+                SkinInput.Start => "START",
+                SkinInput.AB => "A+B",
+                _ => "",
+            };
+            fillPaint.Color = down ? colors.Accent : colors.Fill;
+            textPaint.Color = down ? colors.OnAccent : colors.Ink;
+            switch (control.Shape)
+            {
+                case SkinShape.Circle:
+                    canvas.DrawOval(rect, fillPaint);
+                    canvas.DrawOval(rect, edgePaint);
+                    font.Size = control.Radius * (label.Length > 1 ? 0.5f : 0.8f);
+                    break;
+                default:
+                    float corner = control.Shape == SkinShape.Pill ? rect.Height / 2 : Math.Min(rect.Width, rect.Height) * 0.2f;
+                    canvas.DrawRoundRect(rect, corner, corner, fillPaint);
+                    canvas.DrawRoundRect(rect, corner, corner, edgePaint);
+                    font.Size = rect.Height * 0.42f;
+                    break;
+            }
+            if (label.Length > 0) canvas.DrawText(label, rect.MidX, rect.MidY + font.Size * 0.36f, SKTextAlign.Center, font, textPaint);
         }
 
-        void DrawPill(SKCanvas c, SKRect rect, string label, bool down)
+        // Pause: two bars in a circle.
+        void DrawPause(SKRect pause)
         {
-            fillPaint.Color = down ? Lime : fill;
-            c.DrawRoundRect(rect, rect.Height / 2, rect.Height / 2, fillPaint);
-            c.DrawRoundRect(rect, rect.Height / 2, rect.Height / 2, edgePaint);
-            textPaint.Color = down ? OnLime : ink;
-            c.DrawText(label, rect.MidX, rect.MidY + font.Size * 0.36f, SKTextAlign.Center, font, textPaint);
+            fillPaint.Color = colors.Fill;
+            canvas.DrawOval(pause, fillPaint);
+            canvas.DrawOval(pause, edgePaint);
+            fillPaint.Color = colors.Ink;
+            float bar = pause.Width * 0.12f, barHeight = pause.Height * 0.4f;
+            canvas.DrawRoundRect(SKRect.Create(pause.MidX - bar * 1.6f, pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
+            canvas.DrawRoundRect(SKRect.Create(pause.MidX + bar * 0.6f, pause.MidY - barHeight / 2, bar, barHeight), bar / 3, bar / 3, fillPaint);
+        }
+
+        // Fast-forward: two triangles pointing right, lit while held.
+        void DrawFastForward(SKRect button)
+        {
+            fillPaint.Color = fastForward ? colors.Accent : colors.Fill;
+            canvas.DrawOval(button, fillPaint);
+            canvas.DrawOval(button, edgePaint);
+            fillPaint.Color = fastForward ? colors.OnAccent : colors.Ink;
+            float t = Math.Min(button.Width, button.Height) * 0.2f, cy = button.MidY;
+            using var builder = new SKPathBuilder();
+            for (int i = 0; i < 2; i++)
+            {
+                float x = button.MidX - t + i * t;
+                builder.MoveTo(x, cy - t);
+                builder.LineTo(x + t, cy);
+                builder.LineTo(x, cy + t);
+                builder.Close();
+            }
+            using var arrows = builder.Detach();
+            canvas.DrawPath(arrows, fillPaint);
         }
     }
 }

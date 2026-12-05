@@ -40,6 +40,8 @@
     <MauiSplashScreen Include="Resources\Splash\splash.png" Color="#F6F1E2" BaseSize="160,160" />
     <MauiFont Include="Resources\Fonts\*" />
     <MauiImage Include="Resources\Images\logo.png" BaseSize="96,96" />
+    <!-- The built-in skins (made by tools/make_builtin_skins.py), read as Skins/<id>/... with FileSystem.OpenAppPackageFileAsync. -->
+    <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

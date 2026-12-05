@@ -13,9 +13,11 @@ namespace AcidBoy.Client;
 /// <param name="Platform">Game Boy Color for color and dual-mode cartridges; null in libraries made before it was kept.</param>
 /// <param name="PlayTime">Time spent playing, not counting pauses.</param>
 /// <param name="InfoChecked">The name and cover were looked up (found or not), so the lookup isn't repeated.</param>
+/// <param name="Skin">The skin chosen for this game alone (see <see cref="Skins.SkinChoice"/>); null follows the console's or the global one.</param>
 public sealed record GameEntry(
     string Sha1, string Title, string FileName, DateTimeOffset Added, DateTimeOffset? LastPlayed = null,
-    string? Name = null, GamePlatform? Platform = null, TimeSpan PlayTime = default, bool InfoChecked = false)
+    string? Name = null, GamePlatform? Platform = null, TimeSpan PlayTime = default, bool InfoChecked = false,
+    string? Skin = null)
 {
     /// <summary>The name to show: the database's, else a No-Intro style file name's, else the header title's, without region tags.</summary>
     [JsonIgnore]
@@ -102,6 +104,10 @@ public sealed class GameLibrary
     /// <summary>Records a lookup: the database's name and console, or none (the game stays named by its file or header).</summary>
     public GameEntry SetInfo(GameEntry game, CatalogEntry? info) =>
         Update(game, g => g with { Name = info?.Name ?? g.Name, Platform = info?.Platform ?? g.Platform ?? ReadPlatform(g), InfoChecked = true });
+
+    /// <summary>Chooses a skin for this game alone; null (or empty) goes back to the console's or the global one.</summary>
+    public GameEntry SetSkin(GameEntry game, string? skin) =>
+        Update(game, g => g with { Skin = string.IsNullOrWhiteSpace(skin) ? null : skin });
 
     /// <summary>Forgets a lookup and the box art, so the next one starts over.</summary>
     public GameEntry ClearInfo(GameEntry game)

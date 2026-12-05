@@ -60,6 +60,30 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(Directions), value.ToString());
     }
 
+    /// <summary>The skin every game uses unless its console or the game itself has one (see <see cref="Client.Skins.SkinChoice"/>).</summary>
+    public static string Skin
+    {
+        get => Preferences.Default.Get(nameof(Skin), Client.Skins.SkinChoice.Default) is { Length: > 0 } skin ? skin : Client.Skins.SkinChoice.Default;
+        set => Preferences.Default.Set(nameof(Skin), string.IsNullOrWhiteSpace(value) ? Client.Skins.SkinChoice.Default : value);
+    }
+
+    /// <summary>The skin for Game Boy games; empty uses <see cref="Skin"/>.</summary>
+    public static string SkinGameBoy
+    {
+        get => Preferences.Default.Get(nameof(SkinGameBoy), "");
+        set => Preferences.Default.Set(nameof(SkinGameBoy), value ?? "");
+    }
+
+    /// <summary>The skin for Game Boy Color games; empty uses <see cref="Skin"/>.</summary>
+    public static string SkinGameBoyColor
+    {
+        get => Preferences.Default.Get(nameof(SkinGameBoyColor), "");
+        set => Preferences.Default.Set(nameof(SkinGameBoyColor), value ?? "");
+    }
+
+    /// <summary>The console's own skin choice, or empty.</summary>
+    public static string SkinFor(GamePlatform platform) => platform == GamePlatform.GameBoyColor ? SkinGameBoyColor : SkinGameBoy;
+
     /// <summary>Hide the touch controls while a controller is connected.</summary>
     public static bool HideControlsWithGamepad
     {

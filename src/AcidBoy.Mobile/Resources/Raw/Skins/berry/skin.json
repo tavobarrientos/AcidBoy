@@ -1,0 +1,256 @@
+{
+  "format": 1,
+  "id": "berry",
+  "name": "Berry",
+  "author": "AcidBoy",
+  "colors": {
+    "background": "#7A1C4C",
+    "fill": "#2A2A30",
+    "edge": "#141418",
+    "ink": "#FFD6E8",
+    "accent": "#C5F802",
+    "onAccent": "#121212"
+  },
+  "portrait": {
+    "size": [
+      1080,
+      2160
+    ],
+    "align": "bottom",
+    "background": "portrait.png",
+    "screen": [
+      165,
+      205,
+      750,
+      675
+    ],
+    "elements": [
+      {
+        "type": "dpad",
+        "rect": [
+          100,
+          1250,
+          380,
+          380
+        ]
+      },
+      {
+        "type": "button",
+        "input": "a",
+        "rect": [
+          810,
+          1270,
+          190,
+          190
+        ],
+        "extend": [
+          25,
+          25,
+          25,
+          25
+        ]
+      },
+      {
+        "type": "button",
+        "input": "b",
+        "rect": [
+          590,
+          1380,
+          190,
+          190
+        ],
+        "extend": [
+          25,
+          25,
+          25,
+          25
+        ]
+      },
+      {
+        "type": "button",
+        "input": "select",
+        "rect": [
+          330,
+          1800,
+          170,
+          56
+        ],
+        "label": "",
+        "extend": [
+          20,
+          25,
+          20,
+          40
+        ]
+      },
+      {
+        "type": "button",
+        "input": "start",
+        "rect": [
+          580,
+          1800,
+          170,
+          56
+        ],
+        "label": "",
+        "extend": [
+          20,
+          25,
+          20,
+          40
+        ]
+      },
+      {
+        "type": "pause",
+        "rect": [
+          960,
+          30,
+          90,
+          90
+        ],
+        "extend": [
+          15,
+          15,
+          15,
+          15
+        ]
+      },
+      {
+        "type": "fastForward",
+        "rect": [
+          850,
+          30,
+          90,
+          90
+        ],
+        "extend": [
+          10,
+          15,
+          10,
+          15
+        ]
+      }
+    ]
+  },
+  "landscape": {
+    "size": [
+      2160,
+      1080
+    ],
+    "align": "center",
+    "background": "landscape.png",
+    "screen": [
+      650,
+      100,
+      860,
+      774
+    ],
+    "elements": [
+      {
+        "type": "dpad",
+        "rect": [
+          130,
+          330,
+          400,
+          400
+        ]
+      },
+      {
+        "type": "button",
+        "input": "a",
+        "rect": [
+          1900,
+          330,
+          200,
+          200
+        ],
+        "extend": [
+          25,
+          25,
+          25,
+          25
+        ]
+      },
+      {
+        "type": "button",
+        "input": "b",
+        "rect": [
+          1660,
+          450,
+          200,
+          200
+        ],
+        "extend": [
+          25,
+          25,
+          25,
+          25
+        ]
+      },
+      {
+        "type": "button",
+        "input": "select",
+        "rect": [
+          245,
+          880,
+          170,
+          56
+        ],
+        "label": "",
+        "extend": [
+          20,
+          25,
+          20,
+          40
+        ]
+      },
+      {
+        "type": "button",
+        "input": "start",
+        "rect": [
+          1765,
+          880,
+          170,
+          56
+        ],
+        "label": "",
+        "extend": [
+          20,
+          25,
+          20,
+          40
+        ]
+      },
+      {
+        "type": "pause",
+        "rect": [
+          2040,
+          30,
+          90,
+          90
+        ],
+        "extend": [
+          15,
+          15,
+          15,
+          15
+        ]
+      },
+      {
+        "type": "fastForward",
+        "rect": [
+          1930,
+          30,
+          90,
+          90
+        ],
+        "extend": [
+          10,
+          15,
+          10,
+          15
+        ]
+      }
+    ]
+  }
+}

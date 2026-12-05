@@ -1,0 +1,288 @@
+{
+  "format": 1,
+  "id": "classic",
+  "name": "Classic",
+  "author": "AcidBoy",
+  "colors": {
+    "background": "#C8C4BE",
+    "accent": "#A01E50",
+    "onAccent": "#FFFFFF",
+    "fill": "#E1DED8",
+    "edge": "#ACA8A2",
+    "ink": "#302E78"
+  },
+  "portrait": {
+    "size": [
+      1080,
+      2160
+    ],
+    "align": "bottom",
+    "background": "portrait.png",
+    "screen": [
+      165,
+      205,
+      750,
+      675
+    ],
+    "elements": [
+      {
+        "type": "dpad",
+        "rect": [
+          100,
+          1250,
+          380,
+          380
+        ],
+        "image": "dpad.png",
+        "pressed": {
+          "up": "dpad-up.png",
+          "down": "dpad-down.png",
+          "left": "dpad-left.png",
+          "right": "dpad-right.png"
+        }
+      },
+      {
+        "type": "button",
+        "input": "a",
+        "rect": [
+          810,
+          1270,
+          190,
+          190
+        ],
+        "image": "button.png",
+        "pressedImage": "button-down.png",
+        "extend": [
+          25,
+          25,
+          25,
+          25
+        ]
+      },
+      {
+        "type": "button",
+        "input": "b",
+        "rect": [
+          590,
+          1380,
+          190,
+          190
+        ],
+        "image": "button.png",
+        "pressedImage": "button-down.png",
+        "extend": [
+          25,
+          25,
+          25,
+          25
+        ]
+      },
+      {
+        "type": "button",
+        "input": "select",
+        "rect": [
+          330,
+          1800,
+          170,
+          56
+        ],
+        "image": "pill.png",
+        "pressedImage": "pill-down.png",
+        "extend": [
+          20,
+          25,
+          20,
+          40
+        ]
+      },
+      {
+        "type": "button",
+        "input": "start",
+        "rect": [
+          580,
+          1800,
+          170,
+          56
+        ],
+        "image": "pill.png",
+        "pressedImage": "pill-down.png",
+        "extend": [
+          20,
+          25,
+          20,
+          40
+        ]
+      },
+      {
+        "type": "pause",
+        "rect": [
+          960,
+          30,
+          90,
+          90
+        ],
+        "image": "pause.png",
+        "extend": [
+          15,
+          15,
+          15,
+          15
+        ]
+      },
+      {
+        "type": "fastForward",
+        "rect": [
+          850,
+          30,
+          90,
+          90
+        ],
+        "image": "fast-forward.png",
+        "pressedImage": "fast-forward-down.png",
+        "extend": [
+          10,
+          15,
+          10,
+          15
+        ]
+      }
+    ]
+  },
+  "landscape": {
+    "size": [
+      2160,
+      1080
+    ],
+    "align": "center",
+    "background": "landscape.png",
+    "screen": [
+      650,
+      100,
+      860,
+      774
+    ],
+    "elements": [
+      {
+        "type": "dpad",
+        "rect": [
+          130,
+          330,
+          400,
+          400
+        ],
+        "image": "dpad.png",
+        "pressed": {
+          "up": "dpad-up.png",
+          "down": "dpad-down.png",
+          "left": "dpad-left.png",
+          "right": "dpad-right.png"
+        }
+      },
+      {
+        "type": "button",
+        "input": "a",
+        "rect": [
+          1900,
+          330,
+          200,
+          200
+        ],
+        "image": "button.png",
+        "pressedImage": "button-down.png",
+        "extend": [
+          25,
+          25,
+          25,
+          25
+        ]
+      },
+      {
+        "type": "button",
+        "input": "b",
+        "rect": [
+          1660,
+          450,
+          200,
+          200
+        ],
+        "image": "button.png",
+        "pressedImage": "button-down.png",
+        "extend": [
+          25,
+          25,
+          25,
+          25
+        ]
+      },
+      {
+        "type": "button",
+        "input": "select",
+        "rect": [
+          245,
+          880,
+          170,
+          56
+        ],
+        "image": "pill.png",
+        "pressedImage": "pill-down.png",
+        "extend": [
+          20,
+          25,
+          20,
+          40
+        ]
+      },
+      {
+        "type": "button",
+        "input": "start",
+        "rect": [
+          1765,
+          880,
+          170,
+          56
+        ],
+        "image": "pill.png",
+        "pressedImage": "pill-down.png",
+        "extend": [
+          20,
+          25,
+          20,
+          40
+        ]
+      },
+      {
+        "type": "pause",
+        "rect": [
+          2040,
+          30,
+          90,
+          90
+        ],
+        "image": "pause.png",
+        "extend": [
+          15,
+          15,
+          15,
+          15
+        ]
+      },
+      {
+        "type": "fastForward",
+        "rect": [
+          1930,
+          30,
+          90,
+          90
+        ],
+        "image": "fast-forward.png",
+        "pressedImage": "fast-forward-down.png",
+        "extend": [
+          10,
+          15,
+          10,
+          15
+        ]
+      }
+    ]
+  }
+}

@@ -3,6 +3,7 @@ using AcidBoy.Core;
 using Button = AcidBoy.Core.Button;
 using AcidBoy.Mobile.Game;
 using AcidBoy.Mobile.Game.Link;
+using AcidBoy.Mobile.Game.Skins;
 using SkiaSharp;
 using SkiaSharp.Views.Maui;
 using SkiaSharp.Views.Maui.Controls;
@@ -34,6 +35,11 @@ public sealed class PlayPage : ContentPage
     private readonly Grid _pauseMenu;
     private readonly Label _linkStatus = Theme.Text("", 13, soft: true);
     private Microsoft.Maui.Controls.Button? _directionsButton;
+    private Microsoft.Maui.Controls.Button? _skinButton;
+    private LoadedSkin? _skin; // null: the app's own look
+    private string? _skinId; // the skin being shown or loaded
+    private bool _skinReady; // the first skin has loaded: until then nothing is drawn, so the default doesn't flash
+    private readonly List<LoadedSkin> _retiredSkins = []; // replaced skins, disposed on the drawing thread once it's done with them
     private uint[] _frame = [];
     private uint[] _partnerFrame = [];
     private long _drawnVersion = -1;
@@ -149,9 +155,46 @@ public sealed class PlayPage : ContentPage
         _colorCorrection = MobileSettings.ColorCorrection;
         foreach (var controls in _controls) controls.Directions = MobileSettings.Directions;
         UpdateDirectionsButton();
+        _ = ApplySkinAsync();
         Gamepads.StickThreshold = (float)MobileSettings.StickThreshold;
         _host.SoundEnabled = MobileSettings.Sound && _audio is not null;
         if (_audio is not null) _audio.Volume = (float)MobileSettings.Volume;
+    }
+
+    /// <summary>Loads the skin this game should use (its own, its console's or the global one) if it changed.</summary>
+    private async Task ApplySkinAsync()
+    {
+        string id = SkinManager.Resolve(App.Library.Find(_game.Sha1) ?? _game, _host.Session.GameBoy.IsColor);
+        UpdateSkinButton(id);
+        if (id == _skinId) return;
+        _skinId = id;
+        LoadedSkin? loaded = null;
+        try { loaded = await SkinManager.LoadAsync(id); }
+        catch (Exception ex) // whatever goes wrong, the game is drawn in the default look rather than not at all
+        {
+            System.Diagnostics.Debug.WriteLine($"AcidBoy: skin {id} didn't load: {ex}");
+        }
+        if (_closed || _skinId != id)
+        {
+            loaded?.Dispose(); // another skin was chosen meanwhile
+            return;
+        }
+        lock (_retiredSkins)
+        {
+            if (_skin is not null) _retiredSkins.Add(_skin);
+        }
+        _skin = loaded;
+        _skinReady = true;
+        Redraw();
+    }
+
+    private void DisposeRetiredSkins()
+    {
+        lock (_retiredSkins)
+        {
+            foreach (var skin in _retiredSkins) skin.Dispose();
+            _retiredSkins.Clear();
+        }
     }
 
     private async Task QuitAsync()
@@ -169,6 +212,12 @@ public sealed class PlayPage : ContentPage
         _audio?.Dispose();
         _effects.Dispose();
         await Navigation.PopAsync();
+        lock (_retiredSkins)
+        {
+            // Disposed by the next frame drawn, if any; otherwise the images' finalizers free them.
+            if (_skin is not null) _retiredSkins.Add(_skin);
+        }
+        _skin = null;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -258,6 +307,9 @@ public sealed class PlayPage : ContentPage
         var canvas = e.Surface.Canvas;
         bool dark = Theme.IsDark;
         canvas.Clear(dark ? SKColor.Parse("#0E0F11") : SKColor.Parse("#F6F1E2"));
+        DisposeRetiredSkins(); // the last frame that drew them is done
+        if (!_skinReady) return;
+        var skin = _skin;
 
         _drawnVersion = _host.CopyFrame(0, ref _frame, out int width, out int height);
         if (_drawnVersion == 0) (width, height) = (GameBoy.ScreenWidth, GameBoy.ScreenHeight);
@@ -270,7 +322,8 @@ public sealed class PlayPage : ContentPage
 
         if (!Split)
         {
-            _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked);
+            _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked, skin: skin);
+            _controls[0].DrawBackground(canvas);
             DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session.GameBoy.IsColor, highlight: false, density, dark);
             _controls[0].Draw(canvas, _touchButtons[0], _fastForwarding, opacity, dark, _fastForwardLocked);
         }
@@ -292,9 +345,11 @@ public sealed class PlayPage : ContentPage
                 second = SKRect.Create(0, 0, whole.Width, whole.Height / 2);
                 first = SKRect.Create(0, whole.Height / 2, whole.Width, whole.Height / 2);
             }
-            _controls[0].Layout(first, rotated: false, width, height, density, buttons, portrait: true, showFastForward: false);
+            _controls[0].Layout(first, rotated: false, width, height, density, buttons, portrait: true, showFastForward: false, skin: skin);
             _controls[1].Layout(second, rotated: !landscape, partnerWidth, partnerHeight, density, buttons, portrait: true,
-                showPause: false, showFastForward: false);
+                showPause: false, showFastForward: false, skin: skin);
+            _controls[0].DrawBackground(canvas);
+            _controls[1].DrawBackground(canvas);
 
             int heard = _host.AudioConsole;
             DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session.GameBoy.IsColor, heard == 0, density, dark);
@@ -318,11 +373,18 @@ public sealed class PlayPage : ContentPage
         canvas.Save();
         controls.ApplyTransform(canvas);
         var screen = controls.Screen;
-        // A frame around the picture, like the handheld's screen bezel; lime around the game whose sound plays.
-        using (var bezel = new SKPaint { IsAntialias = true, Color = dark ? SKColor.Parse("#17181B") : SKColor.Parse("#2C2D32") })
+        if (controls.Skin is null)
         {
+            // A frame around the picture, like the handheld's screen bezel; lime around the game whose sound plays.
+            using var bezel = new SKPaint { IsAntialias = true, Color = dark ? SKColor.Parse("#17181B") : SKColor.Parse("#2C2D32") };
             if (highlight) bezel.Color = SKColor.Parse("#C5F802");
             canvas.DrawRoundRect(SKRect.Inflate(screen, 6 * density, 6 * density), 10 * density, 10 * density, bezel);
+        }
+        else if (highlight)
+        {
+            // A skin draws its own frame; the game being heard gets an outline in the skin's accent.
+            using var outline = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 3 * density, Color = controls.Accent };
+            canvas.DrawRoundRect(SKRect.Inflate(screen, 4 * density, 4 * density), 6 * density, 6 * density, outline);
         }
 
         if (hasFrame && frame.Length >= width * height)
@@ -504,6 +566,19 @@ public sealed class PlayPage : ContentPage
         Redraw();
     }
 
+    /// <summary>Chooses this game's own skin from the pause menu; it shows as soon as the menu closes.</summary>
+    private async Task ChooseSkinAsync()
+    {
+        if (await SkinChooser.ChooseForGameAsync(this, _game, _host.Session.GameBoy.IsColor)) await ApplySkinAsync();
+    }
+
+    private void UpdateSkinButton(string id)
+    {
+        if (_skinButton is null) return;
+        _skinButton.Text = $"Skin: {SkinManager.NameOf(id)}";
+        SemanticProperties.SetHint(_skinButton, "Chooses the skin for this game");
+    }
+
     private void UpdateDirectionsButton()
     {
         if (_directionsButton is null) return;
@@ -534,6 +609,7 @@ public sealed class PlayPage : ContentPage
                     }
                 }),
                 (_directionsButton = Theme.SecondaryButton("", ToggleDirections)),
+                (_skinButton = Theme.SecondaryButton("Skin", async () => await ChooseSkinAsync())),
                 Theme.SecondaryButton("Link cable", async () =>
                 {
                     if (Navigation.NavigationStack.LastOrDefault() is LinkPage) return; // a double tap

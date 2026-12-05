@@ -241,11 +241,19 @@ public sealed class LibraryPage : ContentPage
     private async Task ShowOptionsAsync(GameEntry game)
     {
         const string LookUp = "Look up name and cover again", Remove = "Remove game", RemoveWithSave = "Remove game and its save";
-        var options = new List<string>();
+        game = App.Library.Find(game.Sha1) ?? game;
+        bool isColor = game.Platform == GamePlatform.GameBoyColor;
+        string skin = $"Skin: {Game.Skins.SkinManager.NameOf(Game.Skins.SkinManager.Resolve(game, isColor))}…";
+        var options = new List<string> { skin };
         if (MobileSettings.FindGameInfo) options.Add(LookUp);
         options.Add(Remove);
         if (App.Library.HasSave(game)) options.Add(RemoveWithSave);
         string choice = await DisplayActionSheetAsync(game.DisplayName, "Cancel", null, options.ToArray());
+        if (choice == skin)
+        {
+            await SkinChooser.ChooseForGameAsync(this, game, isColor);
+            return;
+        }
         if (choice == LookUp)
         {
             App.Library.ClearInfo(game);

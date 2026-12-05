@@ -47,6 +47,7 @@ flowchart LR
 | Emulator | [Emulator core](emulator/core.md) | CPU, bus timing, PPU, APU, hardware models, Super Game Boy, cartridges and saves |
 | | [Desktop app](emulator/desktop-app.md) | Window, main loop, menus, settings, controls, controllers, video effects, command line |
 | | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, saves, how it's built |
+| | [Mobile skins](emulator/mobile-skins.md) | Choosing and importing skins for the play screen, and the skin pack format |
 | | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 5) |
 | | [Online client](emulator/online-client.md) | Sign-in, lobby, chat, challenges, friends, match history, records and leaderboards in the emulator |
 | | [Win detection](emulator/win-detection.md) | Result trackers for Tetris, Dr. Mario and Pokémon, and how to add a game |
@@ -65,7 +66,7 @@ flowchart LR
 | Project | Path | Role |
 |---|---|---|
 | `AcidBoy.Core` | `src/AcidBoy.Core` | The emulator itself; no dependencies, platform independent |
-| `AcidBoy.Client` | `src/AcidBoy.Client` | Shared by the desktop and mobile apps: sessions and saves, game library, emulation thread, audio buffer, frame blending, palettes |
+| `AcidBoy.Client` | `src/AcidBoy.Client` | Shared by the desktop and mobile apps: sessions and saves, game library, emulation thread, audio buffer, frame blending, palettes, mobile skin packs |
 | `AcidBoy.Desktop` | `src/AcidBoy.Desktop` | The `acidboy` app: window, audio, input, menus, link cable, AcidBoy Online client |
 | `AcidBoy.Mobile` | `src/AcidBoy.Mobile` | The Android and iOS app (.NET MAUI + SkiaSharp) |
 | `AcidBoy.Online.Contracts` | `src/server/AcidBoy.Online.Contracts` | Data types and hub method names shared by the server and the emulator |
@@ -98,5 +99,5 @@ flowchart TB
 
 `AcidBoy.Client` holds everything the two apps share that needs no platform code. The desktop uses its session,
 audio buffer, frame blending, palettes, filter and model definitions. The mobile app uses all of those plus the
-emulation thread (`EmulatorHost`) and the game library with its name and box-art lookup (`GameLibrary`,
-`GameDatabase`).
+emulation thread (`EmulatorHost`), the game library with its name and box-art lookup (`GameLibrary`,
+`GameDatabase`) and the skin packs for its play screen (`Skins/`).

@@ -67,7 +67,9 @@ Platform-free code used by both apps, with no packages: `EmulatorSession` (a ROM
 `library.json`, keyed by SHA-1, with play time and No-Intro names), `GameDatabase` (looks games up by SHA-1 in libretro's
 No-Intro DATs, cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
 masks, fast-forward, a live SGB border switch and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender`,
-`DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `Automation/` holds `AutomationServer`
+`DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `Skins/` reads the mobile
+app's skin packs (`SkinParser` for `skin.json`, `SkinPack` unzipping with limits, `SkinStore` for imported skins,
+`SkinPlacement`, and `SkinChoice` for game, then console, then global; format in `docs/emulator/mobile-skins.md`). `Automation/` holds `AutomationServer`
 (a loopback command port: frame-exact scripted presses through `EmulatorHost.RunScript`, RAM peeks through `Inspect`, PNG
 pictures), which the mobile app starts only when built with `-p:AcidBoyAutomation=true` (see `docs/development.md`). `Link/` holds the link cable
 both apps use: `NetworkLink`, `LinkStepping` (the local 8-slice interleave and the network frame), `LinkDiscovery` (UDP 5739 LAN
@@ -87,6 +89,10 @@ desktop's settings, except window, remapping and online ones; a setting added to
   the window stops), `LinkPage` (the link cable choices), `SettingsPage` (`MobileSettings` over `Preferences`).
 - `Game/Link/`: `LinkManager` (opens local, Wi-Fi and Bluetooth links on the page's `EmulatorHost`), `IBleLink`/`BleLinks`
   (GATT host and join behind a `PacketStream`; UUIDs in `BleUuids`), `LinkPlatform` (Android multicast lock).
+- `Game/Skins/`: `SkinManager` (built-in packs from `Resources/Raw/Skins/<id>/`, made by `tools/make_builtin_skins.py`,
+  plus imported ones; resolves a game's skin), `LoadedSkin` (decoded pictures). `TouchControls` lays out, hit-tests and
+  draws a list of controls, generated in code for the default look or placed from the skin's layout. `PlayPage` swaps
+  skins on its drawing thread's next frame. Settings > Skins is `SkinsPage`.
 - `Game/`: `GameInfoUpdater` (background name and box-art lookups for the library, screenshots as a fallback cover), `TouchControls` (layout per orientation, multi-touch hit testing, Skia drawing), `ScreenEffects` (the desktop shader in SkSL), `Gamepads` (static hub the
   platform code feeds; buttons by position like the desktop), `IAudioSink`/`AudioSinks`, `Fullscreen`.
 - `Platforms/Android` (namespace `AcidBoy.Mobile.Droid`; `MainActivity` stays in `AcidBoy.Mobile`): key and motion
