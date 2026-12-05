@@ -51,16 +51,20 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 | | Portrait | Landscape |
 |---|---|---|
 | Screen | Top half | Middle |
-| D-pad | Bottom left | Left side |
+| D-pad or joystick | Bottom left | Left side |
 | A and B | Bottom right | Right side |
 | Select and Start | Under the D-pad and buttons | Bottom corners |
 
 - **Touch:** several buttons can be held at once. Slide your thumb around the D-pad to change direction;
   between two arms you press both (diagonals). Touch between A and B to press both.
+- **Joystick:** prefer a stick to the cross? Choose **Directions: Joystick** in the pause menu or in
+  **Settings > Controls > Directions**. The knob follows your thumb and presses the direction it leans
+  toward, diagonals included, with a small dead zone in the middle. Once your thumb is on the stick it keeps
+  it until you lift it, even if it slides past the edge.
 - **Fast-forward:** hold the **»** button next to pause (or a controller's right shoulder or trigger). The game
   runs at the **Fast-forward speed** setting, 5x by default; the sound keeps its normal pitch.
 - **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
-  home/menu button. The pause menu has **Resume**, **Reset**, **Link cable**, **Settings** and **Quit to library**,
+  home/menu button. The pause menu has **Resume**, **Reset**, **Directions** (D-pad or joystick), **Link cable**, **Settings** and **Quit to library**,
   and shows the link's status.
 - **The picture** is scaled by whole numbers when that fills at least twice the Game Boy's size, so every
   pixel is the same size. The Super Game Boy border makes the picture 256x224.
@@ -144,7 +148,7 @@ far the stick or trigger must move to count as pressed.
 
 ## Settings
 
-Settings opens on six categories: **Emulation**, **Picture**, **Sound**, **Controls**, **Library** and **Link
+Open **Settings** from the library (top right) or from the pause menu during a game. It opens on six categories: **Emulation**, **Picture**, **Sound**, **Controls**, **Library** and **Link
 cable**. Each shows its current values and opens a page with its settings. They match the desktop app's settings,
 apart from those a phone doesn't need (window size, fullscreen, remapping keys and buttons, online settings), and
 have the same defaults. Library has the one setting the desktop lacks, since the desktop has no game library.
@@ -160,6 +164,7 @@ have the same defaults. Library has the one setting the desktop lacks, since the
 | Picture | Frame blending | Blends each frame with the last, like the slow original LCD. Fixes games that flicker sprites | Off |
 | Picture | GBC color correction | Softer colors like the Game Boy Color screen, for color games | Off |
 | Sound | Sound / Volume | Sound on or off, and its volume. On iOS the silent switch also mutes the game | On, 100% |
+| Controls | Directions | The D-pad cross or a joystick for directions. Also switches from the pause menu | D-pad |
 | Controls | Vibrate on press | A short tick when a touch button goes down | On |
 | Controls | Button visibility | How visible the touch buttons are | 85% |
 | Controls | Hide with a controller | See [Controllers](#controllers) | On |

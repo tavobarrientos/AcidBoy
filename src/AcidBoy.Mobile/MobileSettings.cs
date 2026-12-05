@@ -52,6 +52,14 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(ControlsOpacity), Math.Clamp(value, 0.2, 1));
     }
 
+    /// <summary>The touch control for directions: the D-pad cross or a joystick.</summary>
+    public static Game.DirectionControl Directions
+    {
+        get => Enum.TryParse(Preferences.Default.Get(nameof(Directions), nameof(Game.DirectionControl.DPad)), out Game.DirectionControl value)
+               && Enum.IsDefined(value) ? value : Game.DirectionControl.DPad;
+        set => Preferences.Default.Set(nameof(Directions), value.ToString());
+    }
+
     /// <summary>Hide the touch controls while a controller is connected.</summary>
     public static bool HideControlsWithGamepad
     {

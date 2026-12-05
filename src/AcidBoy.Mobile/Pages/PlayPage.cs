@@ -33,6 +33,7 @@ public sealed class PlayPage : ContentPage
     private readonly IDispatcherTimer _timer;
     private readonly Grid _pauseMenu;
     private readonly Label _linkStatus = Theme.Text("", 13, soft: true);
+    private Microsoft.Maui.Controls.Button? _directionsButton;
     private uint[] _frame = [];
     private uint[] _partnerFrame = [];
     private long _drawnVersion = -1;
@@ -143,6 +144,8 @@ public sealed class PlayPage : ContentPage
         _filter = MobileSettings.Filter;
         _effectStrength = (float)MobileSettings.EffectStrength;
         _colorCorrection = MobileSettings.ColorCorrection;
+        foreach (var controls in _controls) controls.Directions = MobileSettings.Directions;
+        UpdateDirectionsButton();
         Gamepads.StickThreshold = (float)MobileSettings.StickThreshold;
         _host.SoundEnabled = MobileSettings.Sound && _audio is not null;
         if (_audio is not null) _audio.Volume = (float)MobileSettings.Volume;
@@ -401,7 +404,7 @@ public sealed class PlayPage : ContentPage
         {
             int buttons = 0;
             if (!_pauseMenu.IsVisible && player < players)
-                buttons = _controls[player].Hit(_touches.Where(t => _touchPlayer.GetValueOrDefault(t.Key) == player).Select(t => t.Value));
+                buttons = _controls[player].Hit(_touches.Where(t => _touchPlayer.GetValueOrDefault(t.Key) == player).Select(t => (t.Key, t.Value)));
             int changed = buttons ^ _touchButtons[player];
             if (changed == 0) continue;
             anyChange = true;
@@ -480,6 +483,22 @@ public sealed class PlayPage : ContentPage
         }
     }
 
+    /// <summary>Switches between the D-pad and the joystick without going through Settings.</summary>
+    private void ToggleDirections()
+    {
+        MobileSettings.Directions = MobileSettings.Directions == DirectionControl.DPad ? DirectionControl.Joystick : DirectionControl.DPad;
+        foreach (var controls in _controls) controls.Directions = MobileSettings.Directions;
+        UpdateDirectionsButton();
+        Redraw();
+    }
+
+    private void UpdateDirectionsButton()
+    {
+        if (_directionsButton is null) return;
+        _directionsButton.Text = $"Directions: {MobileSettings.Directions.Describe()}";
+        SemanticProperties.SetHint(_directionsButton, "Switches the touch directions between the D-pad and the joystick");
+    }
+
     private Grid BuildPauseMenu()
     {
         var card = new VerticalStackLayout
@@ -502,6 +521,7 @@ public sealed class PlayPage : ContentPage
                         HidePauseMenu();
                     }
                 }),
+                (_directionsButton = Theme.SecondaryButton("", ToggleDirections)),
                 Theme.SecondaryButton("Link cable", async () =>
                 {
                     if (Navigation.NavigationStack.LastOrDefault() is LinkPage) return; // a double tap

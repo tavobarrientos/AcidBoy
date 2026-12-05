@@ -1,4 +1,5 @@
 using AcidBoy.Client;
+using AcidBoy.Mobile.Game;
 
 namespace AcidBoy.Mobile.Pages;
 
@@ -82,7 +83,7 @@ public sealed class SettingsPage : ContentPage
         MobileSettings.Sound ? $"On · {Math.Round(MobileSettings.Volume * 100)}%" : "Off";
 
     private static string ControlsSummary() =>
-        $"Buttons {Math.Round(MobileSettings.ControlsOpacity * 100)}% · Vibrate {(MobileSettings.Haptics ? "on" : "off")} · "
+        $"{MobileSettings.Directions.Describe()} · Buttons {Math.Round(MobileSettings.ControlsOpacity * 100)}% · Vibrate {(MobileSettings.Haptics ? "on" : "off")} · "
         + $"Rumble {(MobileSettings.Rumble ? "on" : "off")}";
 
     private static string LibrarySummary() =>
@@ -109,13 +110,13 @@ public sealed class SettingsPage : ContentPage
 
         return
         [
-            Row("Hardware model", "Applies when a game starts or is reset. Auto: Game Boy Color for color games, "
-                + "Super Game Boy for SGB games, else the original Game Boy.", model),
-            Row("Game Boy colors", "For original Game Boy games; color games keep their own.", palette),
-            Row("SGB border", "The Super Game Boy frame around the screen, for SGB games.",
-                MakeSwitch(MobileSettings.SgbBorder, on => MobileSettings.SgbBorder = on)),
-            Row("Fast-forward speed", "While you hold the fast-forward button, or a controller's right shoulder or trigger.",
-                fastForward),
+                    Row("Hardware model", "Applies when a game starts or is reset. Auto: Game Boy Color for color games, "
+                        + "Super Game Boy for SGB games, else the original Game Boy.", model),
+                    Row("Game Boy colors", "For original Game Boy games; color games keep their own.", palette),
+                    Row("SGB border", "The Super Game Boy frame around the screen, for SGB games.",
+                        MakeSwitch(MobileSettings.SgbBorder, on => MobileSettings.SgbBorder = on)),
+                    Row("Fast-forward speed", "While you hold the fast-forward button, or a controller's right shoulder or trigger.",
+                        fastForward),
         ];
     }
 
@@ -150,9 +151,15 @@ public sealed class SettingsPage : ContentPage
         return [Row("Sound", null, sound), Row("Volume", null, volume)];
     }
 
-    private static View[] BuildControls() =>
-    [
+    private static View[] BuildControls()
+    {
+        var directions = Enum.GetValues<DirectionControl>();
+        var directionPicker = MakePicker(directions.Select(d => d.Describe()).ToList(), MobileSettings.Directions.Describe(),
+            index => MobileSettings.Directions = directions[index]);
+        return
+        [
         Section("Touch buttons"),
+        Row("Directions", "The D-pad cross, or a joystick that follows your thumb. Also in the pause menu.", directionPicker),
         Row("Button visibility", null, MakeSlider(MobileSettings.ControlsOpacity, 0.2, 1, v => MobileSettings.ControlsOpacity = v)),
         Row("Vibrate on press", "A short tick when a touch button goes down.",
             MakeSwitch(MobileSettings.Haptics, on => MobileSettings.Haptics = on)),
@@ -164,7 +171,8 @@ public sealed class SettingsPage : ContentPage
             MakeSwitch(MobileSettings.Rumble, on => MobileSettings.Rumble = on)),
         Row("Stick sensitivity", "How far a controller's stick or trigger must move to count as pressed.",
             MakeSlider(MobileSettings.StickThreshold, 0.2, 0.9, v => MobileSettings.StickThreshold = v)),
-    ];
+        ];
+    }
 
     private static View[] BuildLibrary() =>
     [
