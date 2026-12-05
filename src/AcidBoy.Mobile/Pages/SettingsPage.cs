@@ -1,5 +1,6 @@
 using AcidBoy.Client;
 using AcidBoy.Mobile.Game;
+using AcidBoy.Mobile.Game.Skins;
 
 namespace AcidBoy.Mobile.Pages;
 
@@ -44,6 +45,7 @@ public sealed class SettingsPage : ContentPage
                     Category("Picture", "Filters and color", PictureSummary, BuildPicture),
                     Category("Sound", "Sound and volume", SoundSummary, BuildSound),
                     Category("Controls", "Touch buttons and controllers", ControlsSummary, BuildControls),
+                    Category("Skins", "How the play screen looks", SkinsSummary, () => new SkinsPage()),
                     Category("Library", "Game names and covers", LibrarySummary, BuildLibrary),
                     Category("Link cable", "Wi-Fi port", LinkSummary, BuildLink),
                     version,
@@ -85,6 +87,14 @@ public sealed class SettingsPage : ContentPage
     private static string ControlsSummary() =>
         $"{MobileSettings.Directions.Describe()} · Buttons {Math.Round(MobileSettings.ControlsOpacity * 100)}% · Vibrate {(MobileSettings.Haptics ? "on" : "off")} · "
         + $"Rumble {(MobileSettings.Rumble ? "on" : "off")}";
+
+    private static string SkinsSummary()
+    {
+        var parts = new List<string> { SkinManager.NameOf(MobileSettings.Skin) };
+        if (MobileSettings.SkinGameBoy is { Length: > 0 } gb && SkinManager.Exists(gb)) parts.Add($"GB: {SkinManager.NameOf(gb)}");
+        if (MobileSettings.SkinGameBoyColor is { Length: > 0 } gbc && SkinManager.Exists(gbc)) parts.Add($"GBC: {SkinManager.NameOf(gbc)}");
+        return string.Join(" · ", parts);
+    }
 
     private static string LibrarySummary() =>
         MobileSettings.FindGameInfo ? "Names and covers from the internet" : "Offline";
@@ -212,7 +222,11 @@ public sealed class SettingsPage : ContentPage
     // ------------------------------------------------------------------ building blocks
 
     /// <summary>A tappable card: the category, what's in it, its current values and a chevron.</summary>
-    private View Category(string title, string contents, Func<string> describe, Func<View[]> build)
+    private View Category(string title, string contents, Func<string> describe, Func<View[]> build) =>
+        Category(title, contents, describe, () => new CategoryPage(title, build()));
+
+    /// <summary>A category with a page of its own (<paramref name="open"/>).</summary>
+    private View Category(string title, string contents, Func<string> describe, Func<ContentPage> open)
     {
         var summary = Theme.Text(describe(), 13, soft: true);
         summary.LineBreakMode = LineBreakMode.TailTruncation;
@@ -245,8 +259,8 @@ public sealed class SettingsPage : ContentPage
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) =>
         {
-            if (Navigation.NavigationStack.LastOrDefault() is CategoryPage) return; // a double tap
-            await Navigation.PushAsync(new CategoryPage(title, build()));
+            if (Navigation.NavigationStack.LastOrDefault() is CategoryPage or SkinsPage) return; // a double tap
+            await Navigation.PushAsync(open());
         };
         card.GestureRecognizers.Add(tap);
         return card;
@@ -255,7 +269,7 @@ public sealed class SettingsPage : ContentPage
     private static string PaletteName(string name) =>
         DmgPalettes.All.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Name ?? "Green";
 
-    private static Label Section(string text)
+    internal static Label Section(string text)
     {
         var label = Theme.Text(text.ToUpperInvariant(), 13, bold: true);
         label.Margin = new Thickness(0, 18, 0, 2);
@@ -263,7 +277,7 @@ public sealed class SettingsPage : ContentPage
         return label;
     }
 
-    private static Grid Row(string title, string? hint, View control)
+    internal static Grid Row(string title, string? hint, View control)
     {
         var text = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { Theme.Text(title, 16) } };
         if (hint is not null) text.Children.Add(Theme.Text(hint, 13, soft: true));
@@ -281,7 +295,7 @@ public sealed class SettingsPage : ContentPage
         return grid;
     }
 
-    private static Picker MakePicker(List<string> items, string selected, Action<int> changed)
+    internal static Picker MakePicker(List<string> items, string selected, Action<int> changed)
     {
         var picker = new Picker { ItemsSource = items, SelectedItem = items.Contains(selected) ? selected : items[0] };
         picker.SetAppThemeColor(Picker.TextColorProperty, Theme.Light.Ink, Theme.Dark.Ink);

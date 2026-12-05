@@ -34,7 +34,7 @@ Load your games, link up with a friend across the room or across the world, and 
 - **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
 - **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
 - **Retro video effects.** Scanlines, LCD grid, CRT curvature, frame blending and GBC color correction.
-- **On your phone too.** An Android and iOS app with touch controls (D-pad or joystick), controller support and its own game library ([Mobile app](docs/emulator/mobile-app.md)).
+- **On your phone too.** An Android and iOS app with touch controls (D-pad or joystick), skins for portrait and landscape (built in or imported), controller support and its own game library ([Mobile app](docs/emulator/mobile-app.md), [skins](docs/emulator/mobile-skins.md)).
 - **Battery saves that work elsewhere.** `.sav` files, including the MBC3 real-time clock, are compatible with VBA-M and BGB.
 
 ## Screenshots
@@ -516,8 +516,10 @@ src/AcidBoy.Client     Shared by the desktop and mobile apps: EmulatorSession (R
                        EmulatorHost (emulation thread paced by audio, link cable), AudioRingBuffer, FrameBlender, DmgPalettes
   Link/                NetworkLink (lockstep link cable over any stream), LinkStepping, LinkDiscovery (LAN search),
                        PacketStream (a stream over Bluetooth LE packets)
-src/AcidBoy.Mobile     Android and iOS app (.NET MAUI + SkiaSharp): library, play, link and settings pages, touch controls,
-                       Game/Link/ (LinkManager, IBleLink), Platforms/ (audio, controllers and Bluetooth LE per platform)
+  Skins/               Mobile skin packs: SkinParser (skin.json), SkinPack (safe unzip), SkinStore, SkinPlacement, SkinChoice
+src/AcidBoy.Mobile     Android and iOS app (.NET MAUI + SkiaSharp): library, play, link, settings and skins pages, touch controls,
+                       Game/Link/ (LinkManager, IBleLink), Game/Skins/ (SkinManager, LoadedSkin),
+                       Resources/Raw/Skins/ (built-in skins), Platforms/ (audio, controllers and Bluetooth LE per platform)
 src/AcidBoy.Desktop    Raylib frontend: DesktopApp (window, input, pacing), AudioOutput, Settings,
                        headless runner (Program)
   Assets/              App icon (window icon and Windows .exe icon)
@@ -537,11 +539,12 @@ src/server
 docs/                  User and developer documentation
 public/                Logo, README banners, screenshots and the GitHub social preview
 site/                  Website: landing page and these docs (Astro + Starlight; docs/ is copied in at build time)
+tools/                 make_builtin_skins.py: draws the mobile app's built-in skins (Python + Pillow)
 .github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
                        tests.yml: on pull requests, runs the core, desktop and/or server tests for the code changed
                        mobile.yml: builds the mobile app (Android APK artifact, iOS for the simulator)
 tests/AcidBoy.Tests    xUnit tests, in Core/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
-                       sessions, game library and the emulation thread shared with the mobile app)
+                       sessions, game library, skin packs and the emulation thread shared with the mobile app)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
                        skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.
 ```
@@ -575,6 +578,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 | [Core](docs/emulator/core.md) | How the emulator works inside |
 | [Desktop app](docs/emulator/desktop-app.md) | Menus, input, video and audio |
 | [Mobile app](docs/emulator/mobile-app.md) | Android and iOS: installing, touch controls, controllers, link cable, saves |
+| [Mobile skins](docs/emulator/mobile-skins.md) | Choosing and importing play-screen skins, and the skin pack format |
 | [Link cable](docs/emulator/link-cable.md) / [Online client](docs/emulator/online-client.md) | Playing together |
 | [Win detection](docs/emulator/win-detection.md) | Trackers and adding new games |
 | [Game server](docs/server/overview.md) | Running and configuring the server |

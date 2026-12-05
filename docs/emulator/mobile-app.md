@@ -39,8 +39,8 @@ it. Pauses don't count toward play time.
   off in **Settings > Library > Find names and covers**: only box art requests name a game, but with it off the
   app makes no internet requests at all.
 
-Tap **•••** next to a game for **Look up name and cover again** (after the lists gain a game, or to retry box
-art) and to remove it. **Remove game** keeps its battery save, so adding the game again
+Tap **•••** next to a game to give it its own **Skin** (see [Skins](#skins)), to **Look up name and cover again** (after the
+lists gain a game, or to retry box art), or to remove it. **Remove game** keeps its battery save, so adding the game again
 picks up where you left off. **Remove game and its save** deletes the save for good, after asking.
 
 Files the emulator can't run are refused with the reason, such as an unsupported mapper (see the
@@ -64,7 +64,7 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 - **Fast-forward:** hold the **»** button next to pause (or a controller's right shoulder or trigger), or double-tap it to keep it on without holding (a ring shows it is locked; double-tap again or pause to stop). The game
   runs at the **Fast-forward speed** setting, 5x by default; the sound keeps its normal pitch.
 - **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
-  home/menu button. The pause menu has **Resume**, **Reset**, **Directions** (D-pad or joystick), **Link cable**, **Settings** and **Quit to library**,
+  home/menu button. The pause menu has **Resume**, **Reset**, **Directions** (D-pad or joystick), **Skin** (this game's), **Link cable**, **Settings** and **Quit to library**,
   and shows the link's status.
 - **The picture** is scaled by whole numbers when that fills at least twice the Game Boy's size, so every
   pixel is the same size. The Super Game Boy border makes the picture 256x224.
@@ -76,6 +76,20 @@ Files the emulator can't run are refused with the reason, such as an unsupported
     <td align="center"><img src="../../public/screenshots/mobile-pause.png" alt="The pause menu: Resume, Reset, Settings and Quit to library" width="260"><br><sub>Pause menu</sub></td>
   </tr>
 </table>
+
+### Skins
+
+The table above is the app's own look, **AcidBoy**. A skin replaces it: a body around the picture, buttons drawn as
+pictures and placed where the skin puts them, with a layout for portrait and one for landscape. Two come with the
+app, **Classic** (a gray handheld) and **Berry**, and you can import more as `.zip` files.
+
+- **Choose one** for all games, for each console's games, or for a single game. The most specific choice wins:
+  the game's (**•••** in the library, or **Skin** in the pause menu), then its console's, then **Settings > Skins > All games**.
+- **Import** from **Settings > Skins > Import skin…**, and delete imported skins there too. A game whose skin was
+  deleted goes back to the next choice.
+- **Directions: Joystick** and **Button visibility** still apply. The joystick is drawn in the skin's colors.
+
+[Mobile skins](mobile-skins.md) explains the pack format, for making your own.
 
 ### Link cable
 
@@ -148,10 +162,11 @@ far the stick or trigger must move to count as pressed.
 
 ## Settings
 
-Open **Settings** from the library (top right) or from the pause menu during a game. It opens on six categories: **Emulation**, **Picture**, **Sound**, **Controls**, **Library** and **Link
+Open **Settings** from the library (top right) or from the pause menu during a game. It opens on seven categories: **Emulation**, **Picture**, **Sound**, **Controls**, **Skins**, **Library** and **Link
 cable**. Each shows its current values and opens a page with its settings. They match the desktop app's settings,
 apart from those a phone doesn't need (window size, fullscreen, remapping keys and buttons, online settings), and
-have the same defaults. Library has the one setting the desktop lacks, since the desktop has no game library.
+have the same defaults. Skins and Library have settings the desktop lacks, since the desktop has no touch controls
+and no game library.
 
 | Page | Setting | What it does | Default |
 |---|---|---|---|
@@ -170,10 +185,14 @@ have the same defaults. Library has the one setting the desktop lacks, since the
 | Controls | Hide with a controller | See [Controllers](#controllers) | On |
 | Controls | Rumble | Rumble cartridges vibrate the phone | On |
 | Controls | Stick sensitivity | How far a controller's stick or trigger must move to count as pressed | 50% |
+| Skins | All games | The skin every game uses unless its console or the game has one (see [Skins](#skins)) | AcidBoy |
+| Skins | Game Boy games / Game Boy Color games | A skin for each console's games, or **Same as all games** | Same as all games |
+| Skins | Import skin… / Delete | Installs a skin from a `.zip`, or removes an imported one ([Mobile skins](mobile-skins.md#importing)) | |
 | Library | Find names and covers | Look up game names and download box art (see [Adding games](#adding-games)) | On |
 | Link cable | Host port | The TCP port to wait on when hosting over Wi-Fi | 5738 |
 
-**Restore defaults**, under the categories, puts every setting back. Your games and saves stay.
+**Restore defaults**, under the categories, puts every setting back. Your games, saves, imported skins and each
+game's own skin stay.
 
 <table>
   <tr>
@@ -187,8 +206,8 @@ have the same defaults. Library has the one setting the desktop lacks, since the
 
 Everything stays in the app's private storage: `roms/<sha1>.gb`, `saves/<sha1>.sav` (and `saves/<sha1>.2.sav`
 for a game's second copy on one phone), the pictures in
-`covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, and the list of games with
-their play time in `library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
+`covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, imported skins in `skins/<id>/`, and the list of games with
+their play time and their own skin in `library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
 (compatible with VBA-M and BGB, including the MBC3 clock). There is no import or export of saves in the app yet.
 
 A save is written at most every two seconds while the game changes it, when you pause, when the app goes to
@@ -205,6 +224,7 @@ flowchart TB
         Sink["Audio sink<br/>AudioTrack / AVAudioEngine"]
         Screen["Screen + touch controls<br/>(SkiaSharp, ScreenEffects)"]
         LinkUi["LinkPage + LinkManager"]
+        Skins["SkinManager + LoadedSkin<br/>built-in packs · imported packs"]
         Ble["IBleLink<br/>Android GATT / CoreBluetooth"]
     end
     subgraph Client["AcidBoy.Client"]
@@ -214,6 +234,7 @@ flowchart TB
         Host["EmulatorHost<br/>(emulation thread)"]
         Ring["AudioRingBuffer"]
         Net["Link/<br/>NetworkLink · LinkDiscovery · PacketStream"]
+        SkinCode["Skins/<br/>SkinParser · SkinPack · SkinStore<br/>SkinPlacement · SkinChoice"]
     end
     subgraph Core["AcidBoy.Core"]
         GB["GameBoy"]
@@ -230,6 +251,9 @@ flowchart TB
     Host -- "samples" --> Ring --> Sink
     Host -- "newest frame" --> UI
     UI --> Screen
+    UI -- "game's skin" --> Skins
+    Skins --> SkinCode
+    Skins -- "layout + pictures" --> Screen
     UI -- "play time" --> Library
     UI --> LinkUi
     LinkUi -- "second game / network link" --> Host
@@ -240,7 +264,8 @@ flowchart TB
 
 - **`AcidBoy.Client`** (`src/AcidBoy.Client`) holds what the desktop and mobile apps share: `EmulatorSession`
   (a ROM and its save), `GameLibrary`, `GameDatabase` (names and box art), `EmulatorHost`, `AudioRingBuffer`, `FrameBlender`, `DmgPalettes`
-  and the link cable (`Link/`: `NetworkLink`, `LinkStepping`, `LinkDiscovery`, `PacketStream`).
+  the link cable (`Link/`: `NetworkLink`, `LinkStepping`, `LinkDiscovery`, `PacketStream`) and skin packs
+  (`Skins/`, below).
 - **Link cable:** `EmulatorHost` runs a second game interleaved with the first (`AttachPartner`), or runs with a
   `NetworkLink` (`AttachNetwork`): freely while the cable is idle, in lockstep while both games use it. It calls the
   link only on its emulation thread. Buttons are kept
@@ -258,5 +283,17 @@ flowchart TB
   (`HardwareModels`) live in `AcidBoy.Client`, shared by both.
 - **Drawing:** `PlayPage` redraws a GPU-backed SkiaSharp view (`SKGLView`) when a new frame is ready, scaling the picture with
   nearest-neighbor sampling. `TouchControls` lays out and draws the buttons and turns touch points into buttons.
+  It keeps a list of placed controls (D-pad, buttons, pause, fast-forward), each with a drawn area, a touch area and a
+  shape. Without a skin the list is computed in code (the AcidBoy look). With one, it comes from the skin's layout for the
+  orientation, scaled by `SkinPlacement`. Hit tests and drawing are the same either way, and a control without a picture
+  is drawn with the vector style in the skin's colors.
+- **Skins:**
+  - `SkinManager` lists the skins: the default, the packs in the app package (`Resources/Raw/Skins/<id>/`) and the
+    ones imported into a `SkinStore`. It also resolves a game's skin with `SkinChoice`: the game's, then its
+    console's, then the global one.
+  - `PlayPage` loads the skin when a game opens or a setting changes, and `LoadedSkin` decodes its pictures once on a
+    worker. Nothing is drawn until the first skin is ready, so the default look doesn't flash.
+  - A replaced skin is disposed on the drawing thread at its next frame, never while a frame might still use it.
+  - The pack format and the parser's rules are in [Mobile skins](mobile-skins.md).
 
 To build and run the app, see [Development › Mobile app](../development.md#mobile-app).

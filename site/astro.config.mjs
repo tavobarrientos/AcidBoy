@@ -41,6 +41,7 @@ export default defineConfig({
           items: [
             { label: "Desktop app", slug: "docs/emulator/desktop-app" },
             { label: "Mobile app", slug: "docs/emulator/mobile-app" },
+            { label: "Mobile skins", slug: "docs/emulator/mobile-skins" },
             { label: "Link cable", slug: "docs/emulator/link-cable" },
             { label: "AcidBoy Online", slug: "docs/emulator/online-client" },
             { label: "Win detection", slug: "docs/emulator/win-detection" },
