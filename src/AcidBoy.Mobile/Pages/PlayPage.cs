@@ -45,6 +45,9 @@ public sealed class PlayPage : ContentPage
     private bool _closed;
     private long? _fastForwardTouch; // the touch holding the fast-forward button
     private bool _fastForwarding;
+    private bool _fastForwardLocked; // double-tapped on: runs fast without holding, until double-tapped again
+    private long _lastFastForwardTap = -1; // Stopwatch timestamp of the last press, for spotting a double tap
+    private static readonly TimeSpan DoubleTapTime = TimeSpan.FromMilliseconds(300);
     private readonly System.Diagnostics.Stopwatch _played = new(); // runs while the game does, for the library's play time
     private int _frameWidth, _frameHeight;
     // Settings read once per ApplySettings, not every frame.
@@ -172,7 +175,7 @@ public sealed class PlayPage : ContentPage
 
     private void OnTick()
     {
-        bool fastForward = !_pauseMenu.IsVisible && (_fastForwardTouch is not null || Gamepads.FastForwardHeld);
+        bool fastForward = !_pauseMenu.IsVisible && (_fastForwardTouch is not null || _fastForwardLocked || Gamepads.FastForwardHeld);
         if (fastForward != _fastForwarding)
         {
             _fastForwarding = fastForward;
@@ -269,7 +272,7 @@ public sealed class PlayPage : ContentPage
         {
             _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked);
             DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session.GameBoy.IsColor, highlight: false, density, dark);
-            _controls[0].Draw(canvas, _touchButtons[0], _fastForwarding, opacity, dark);
+            _controls[0].Draw(canvas, _touchButtons[0], _fastForwarding, opacity, dark, _fastForwardLocked);
         }
         else
         {
@@ -365,7 +368,15 @@ public sealed class PlayPage : ContentPage
                 }
                 if (!_host.Linked && _controls[0].HitFastForward(e.Location))
                 {
-                    _fastForwardTouch = e.Id;
+                    _fastForwardTouch = e.Id; // held: fast while the finger stays down
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (_lastFastForwardTap >= 0 && System.Diagnostics.Stopwatch.GetElapsedTime(_lastFastForwardTap, now) <= DoubleTapTime)
+                    {
+                        _fastForwardLocked = !_fastForwardLocked; // a double tap turns it on, or off, without holding
+                        _lastFastForwardTap = -1; // a third tap starts a new double tap
+                        Redraw();
+                    }
+                    else _lastFastForwardTap = now;
                     OnTick();
                     break;
                 }
@@ -437,6 +448,7 @@ public sealed class PlayPage : ContentPage
         _touches.Clear();
         _touchPlayer.Clear();
         _fastForwardTouch = null;
+        _fastForwardLocked = false; // back from the pause menu at normal speed
         _fastForwarding = false;
         _host.FastForward = 1;
         _host.ReleaseAll(InputSource.Touch); // every player
