@@ -61,7 +61,7 @@ Files the emulator can't run are refused with the reason, such as an unsupported
   **Settings > Controls > Directions**. The knob follows your thumb and presses the direction it leans
   toward, diagonals included, with a small dead zone in the middle. Once your thumb is on the stick it keeps
   it until you lift it, even if it slides past the edge.
-- **Fast-forward:** hold the **»** button next to pause (or a controller's right shoulder or trigger). The game
+- **Fast-forward:** hold the **»** button next to pause (or a controller's right shoulder or trigger), or double-tap it to keep it on without holding (a ring shows it is locked; double-tap again or pause to stop). The game
   runs at the **Fast-forward speed** setting, 5x by default; the sound keeps its normal pitch.
 - **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
   home/menu button. The pause menu has **Resume**, **Reset**, **Directions** (D-pad or joystick), **Link cable**, **Settings** and **Quit to library**,

@@ -269,7 +269,8 @@ public sealed class TouchControls
     private static readonly SKColor Lime = SKColor.Parse("#C5F802");
     private static readonly SKColor OnLime = SKColor.Parse("#121212");
 
-    public void Draw(SKCanvas canvas, int pressed, bool fastForward, float opacity, bool dark)
+    /// <param name="fastForwardLocked">Fast-forward stays on without holding (double-tapped): a ring around its button.</param>
+    public void Draw(SKCanvas canvas, int pressed, bool fastForward, float opacity, bool dark, bool fastForwardLocked = false)
     {
         var fill = dark ? SKColor.Parse("#25262B") : SKColor.Parse("#E9E1C9");
         var edge = dark ? SKColor.Parse("#4A4B50") : SKColor.Parse("#BFB699");
@@ -349,6 +350,11 @@ public sealed class TouchControls
             }
             using var arrows = builder.Detach();
             canvas.DrawPath(arrows, fillPaint);
+            if (fastForwardLocked)
+            {
+                using var ring = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.5f * u, Color = Lime };
+                canvas.DrawOval(SKRect.Inflate(FastForward, 4 * u, 4 * u), ring);
+            }
         }
 
         canvas.Restore(); // the layer
