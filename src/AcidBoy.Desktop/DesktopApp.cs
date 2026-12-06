@@ -187,6 +187,9 @@ internal sealed class DesktopApp
             _input.Update();
             _input.ShouldersAreButtons = _session is { } running && Buttons.HasShoulders(running.Emulator.Family);
             _ui.Poll(_input);
+            _toasts.PadHint = _ui.LastInputWasPad
+                ? $"Answer in {_ui.PadName(PadInput.Back)}+{_ui.PadName(PadInput.Start)} > Online"
+                : null;
             if (_menu.IsOpen) _menu.Update(_ui);
             else if (_chat.IsOpen) _chat.Update(_ui);
             else HandleHotkeys();

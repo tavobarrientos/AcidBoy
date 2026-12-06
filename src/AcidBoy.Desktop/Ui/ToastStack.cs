@@ -20,6 +20,12 @@ internal sealed class ToastStack
 
     private readonly List<Toast> _toasts = [];
 
+    /// <summary>
+    /// How to answer with a controller (through the menu, since in-game buttons belong to the game),
+    /// shown instead of the Y / N keys while a controller is in use; null shows the keys.
+    /// </summary>
+    public string? PadHint { get; set; }
+
     public void Show(string text, double seconds = 5)
     {
         _toasts.RemoveAll(t => !t.IsPrompt && t.Text == text); // don't stack duplicates
@@ -70,7 +76,7 @@ internal sealed class ToastStack
         foreach (var toast in _toasts.TakeLast(MaxShown).Reverse())
         {
             var lines = UiText.Wrap(toast.Text, TextSize, maxWidth - Padding * 2);
-            if (toast == newestPrompt) lines.Add("Y: accept     N: decline");
+            if (toast == newestPrompt) lines.Add(PadHint ?? "Y: accept     N: decline");
             int width = Math.Min(maxWidth, lines.Max(l => UiText.Measure(l, TextSize)) + Padding * 2);
             int height = lines.Count * (TextSize + 4) + Padding * 2 - 4;
             int x = screenWidth - width - 12;
