@@ -29,6 +29,9 @@ internal sealed class ChatOverlay
     private readonly Func<string> _keyName;
     private readonly List<(ChatMessageDto Line, double Until)> _peek = [];
     private string _draft = "";
+    private readonly OnScreenKeyboard _keyboard = new();
+    private bool _showKeyboard; // the last input came from a controller
+    private string _padHelp = "";
     private int _scroll; // rendered lines scrolled up from the newest
 
     public ChatOverlay(OnlineClient client, Func<string> keyName)
@@ -83,6 +86,14 @@ internal sealed class ChatOverlay
             return;
         }
 
+        _showKeyboard = input.LastInputWasPad;
+        if (_showKeyboard)
+        {
+            _padHelp = $"{input.PadConfirmName}: key   {input.PadName(Input.PadInput.Start)}: send   {input.PadCancelName}: back to the game";
+            UpdateKeyboard(input);
+            return;
+        }
+
         bool ctrl = Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl)
                     || Raylib.IsKeyDown(KeyboardKey.LeftSuper) || Raylib.IsKeyDown(KeyboardKey.RightSuper);
         string typed = ctrl && Raylib.IsKeyPressed(KeyboardKey.V) ? Raylib.GetClipboardText_() ?? ""
@@ -95,15 +106,7 @@ internal sealed class ChatOverlay
 
         if (Raylib.IsKeyPressed(KeyboardKey.Enter) || Raylib.IsKeyPressed(KeyboardKey.KpEnter))
         {
-            string text = _draft.Trim();
-            if (text.Length == 0)
-            {
-                Close(); // Enter on an empty line goes back to the game
-                return;
-            }
-            _client.SendChat(text);
-            _draft = "";
-            _scroll = 0;
+            if (!Send()) return;
         }
 
         int page = Math.Max(1, VisibleLines(Panel()) - 1);
@@ -114,11 +117,53 @@ internal sealed class ChatOverlay
         _scroll = Math.Max(0, _scroll); // the upper bound is applied when drawing
     }
 
+    /// <summary>Sends the draft. An empty line closes the chat instead; returns false then.</summary>
+    private bool Send()
+    {
+        string text = _draft.Trim();
+        if (text.Length == 0)
+        {
+            Close(); // OK on an empty line goes back to the game
+            return false;
+        }
+        _client.SendChat(text);
+        _draft = "";
+        _scroll = 0;
+        return true;
+    }
+
+    /// <summary>Typing with a controller: the D-pad moves on the on-screen keyboard, shoulders scroll.</summary>
+    private void UpdateKeyboard(UiInput input)
+    {
+        if (input.Left) _keyboard.Move(-1, 0);
+        if (input.Right) _keyboard.Move(+1, 0);
+        if (input.Up) _keyboard.Move(0, -1);
+        if (input.Down) _keyboard.Move(0, +1);
+        if (input.PadNorth) _keyboard.ToggleShift();
+        if (input.Parent) _draft = TextEditing.RemoveLast(_draft);
+
+        bool send = input.PadStart;
+        if (input.Confirm)
+        {
+            _draft = _keyboard.Press(_draft, LobbyLimits.MaxChatLength, out bool done);
+            send |= done;
+        }
+        if (send && !Send()) return;
+
+        int page = Math.Max(1, VisibleLines(Panel()) - 1);
+        if (input.PageUp) _scroll += page;
+        if (input.PageDown) _scroll = Math.Max(0, _scroll - page);
+    }
+
     // ------------------------------------------------------------------ drawing
 
     public void Draw()
     {
-        if (IsOpen) DrawPanel();
+        if (IsOpen)
+        {
+            DrawPanel();
+            if (_showKeyboard) DrawKeyboard();
+        }
         else DrawPeek();
     }
 
@@ -173,10 +218,24 @@ internal sealed class ChatOverlay
         int maxInput = (int)box.Width - 20;
         string shown = UiStyle.FitStart(_draft, TextSize, maxInput - 8);
         if (_draft.Length == 0)
-            UiText.Draw("Type a message.  Enter: send   Esc: back to the game", (int)box.X + 10, (int)box.Y + 6, 15, UiStyle.Disabled);
+            UiText.Draw(_showKeyboard ? _padHelp : "Type a message.  Enter: send   Esc: back to the game", (int)box.X + 10, (int)box.Y + 6, 15, UiStyle.Disabled);
         else
             UiText.Draw(shown, (int)box.X + 10, (int)box.Y + 5, TextSize, UiStyle.Title);
         UiText.Draw(caret, (int)box.X + 10 + (_draft.Length == 0 ? 0 : UiText.Measure(shown, TextSize)) + 1, (int)box.Y + 5, TextSize, UiStyle.Highlight);
+    }
+
+    /// <summary>The on-screen keyboard: right of the chat when there is room, otherwise along the top.</summary>
+    private void DrawKeyboard()
+    {
+        var panel = Panel();
+        int screenWidth = Raylib.GetRenderWidth(), screenHeight = Raylib.GetRenderHeight();
+        int height = OnScreenKeyboard.Height;
+        float right = panel.X + panel.Width + 12;
+        float width = Math.Min(560, screenWidth - right - 12);
+        var area = width >= 360
+            ? new Rectangle(right, screenHeight - height - 12, width, height)
+            : new Rectangle(12, 12, panel.Width, height);
+        _keyboard.Draw(area);
     }
 
     private void DrawPeek()

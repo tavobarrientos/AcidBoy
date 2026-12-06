@@ -46,8 +46,32 @@ internal sealed class UiInput
     public bool Click { get; private set; }
     public bool RightClick { get; private set; }
 
+    /// <summary>The top face button (Y on Xbox layouts) was pressed: Shift on the on-screen keyboard, places in the file browser.</summary>
+    public bool PadNorth { get; private set; }
+
+    /// <summary>Start was pressed on a controller: OK on the on-screen keyboard.</summary>
+    public bool PadStart { get; private set; }
+
+    /// <summary>
+    /// The most recent menu input came from a controller rather than the keyboard or mouse. Screens
+    /// use it to show the on-screen keyboard and controller button names.
+    /// </summary>
+    public bool LastInputWasPad { get; private set; }
+
+    private InputManager? _pads;
+
+    /// <summary>Names a controller button for the controller in use ("A", "Cross", ...).</summary>
+    public string PadName(PadInput input) => _pads?.Describe(input) ?? PadInputs.Describe(input, GamepadKind.Generic);
+
+    /// <summary>The controller's menu confirm and cancel buttons, named for the controller in use.</summary>
+    public string PadConfirmName => PadName(PadInputs.ConfirmButton(PadKind));
+    public string PadCancelName => PadName(PadInputs.CancelButton(PadKind));
+
+    private GamepadKind PadKind => _pads?.LastUsed?.Pad.Kind ?? GamepadKind.Generic;
+
     public void Poll(InputManager pads)
     {
+        _pads = pads;
         bool PadDown(params PadInput[] inputs) => inputs.Any(pads.AnyDown);
 
         Up = Repeat("up", Raylib.IsKeyDown(KeyboardKey.Up) || PadDown(PadInput.DpadUp, PadInput.LeftStickUp));
@@ -82,7 +106,26 @@ internal sealed class UiInput
         Wheel = Raylib.GetMouseWheelMove();
         Click = Raylib.IsMouseButtonPressed(MouseButton.Left);
         RightClick = Raylib.IsMouseButtonPressed(MouseButton.Right);
+
+        PadNorth = pads.AnyPressed(PadInput.North);
+        PadStart = pads.AnyPressed(PadInput.Start);
+        if (pads.FirstPressed() is not null) LastInputWasPad = true;
+        if (KeyboardOrMouseUsed()) LastInputWasPad = false;
     }
+
+    private bool KeyboardOrMouseUsed()
+    {
+        if (TypedUnicode.Length > 0 || Click || RightClick || Wheel != 0) return true;
+        foreach (var key in NavigationKeys)
+            if (Raylib.IsKeyPressed(key)) return true;
+        return false;
+    }
+
+    private static readonly KeyboardKey[] NavigationKeys =
+    [
+        KeyboardKey.Up, KeyboardKey.Down, KeyboardKey.Left, KeyboardKey.Right, KeyboardKey.Enter, KeyboardKey.KpEnter,
+        KeyboardKey.Escape, KeyboardKey.Backspace, KeyboardKey.Delete, KeyboardKey.Tab, KeyboardKey.PageUp, KeyboardKey.PageDown,
+    ];
 
     /// <summary>True on the first frame a control is held, then repeatedly after a delay.</summary>
     private bool Repeat(string id, bool held)

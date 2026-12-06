@@ -178,7 +178,7 @@ internal class MenuScreen
 
     private int VisibleRows() => Math.Max(1, (int)(ListArea().Height / RowHeight));
 
-    public void Draw()
+    public virtual void Draw()
     {
         EnsureVisible();
         var panel = Panel(Items.Count);
