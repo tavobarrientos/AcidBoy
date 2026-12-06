@@ -63,7 +63,12 @@ export default defineConfig({
         },
         {
           label: "Admin",
-          items: [{ label: "Admin dashboard", slug: "docs/admin/dashboard" }],
+          items: [
+            { label: "Admin dashboard", slug: "docs/admin/dashboard" },
+            { label: "Dashboard pages", slug: "docs/admin/pages" },
+            { label: "Moderation", slug: "docs/admin/moderation" },
+            { label: "How it's built", slug: "docs/admin/implementation" },
+          ],
         },
         {
           label: "Contributing",
