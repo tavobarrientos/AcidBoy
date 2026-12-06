@@ -53,12 +53,12 @@ flowchart LR
 | | [Online client](emulator/online-client.md) | Servers, sign-in, lobby, chat, challenges, friends, match history, records and leaderboards in the emulator |
 | | [Win detection](emulator/win-detection.md) | Result trackers for Tetris, Dr. Mario and Pokémon, and how to add a game |
 | Game server | [Server overview](server/overview.md) | Components, configuration, deployment |
-| | [Running your own server](server/self-hosting.md) | Docker with automatic HTTPS, or systemd; sign-in options, the first admin, backups |
 | | [Authentication](server/authentication.md) | OAuth for a desktop app (loopback + PKCE), passwords, tokens, the dev login, bans |
 | | [REST API](server/api.md) | Every HTTP endpoint and its data |
 | | [Lobby hub](server/lobby-hub.md) | The real-time lobby: presence, channels, rooms, chat, challenges |
 | | [Link relay](server/relay.md) | How two emulators' link cables are joined through the server |
 | | [Data model and results](server/data-model.md) | Database tables, match outcomes, records, leaderboards |
+| | [Running your own server](server/self-hosting.md) | Docker with automatic HTTPS, or systemd; sign-in options, the first admin, backups |
 | Admin panel | [Admin dashboard](admin/dashboard.md) | Access, roles, every page, moderation and its effects, security, styling |
 | Contributing | [Development guide](development.md) | Repository layout, tests, conventions and how to extend each part |
 | | [Troubleshooting](troubleshooting.md) | Common problems and how to diagnose them |

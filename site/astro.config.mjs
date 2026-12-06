@@ -53,12 +53,12 @@ export default defineConfig({
           label: "Game server",
           items: [
             { label: "Overview", slug: "docs/server/overview" },
-            { label: "Running your own server", slug: "docs/server/self-hosting" },
             { label: "Authentication", slug: "docs/server/authentication" },
             { label: "REST API", slug: "docs/server/api" },
             { label: "Lobby hub", slug: "docs/server/lobby-hub" },
             { label: "Link relay", slug: "docs/server/relay" },
             { label: "Data model", slug: "docs/server/data-model" },
+            { label: "Running your own server", slug: "docs/server/self-hosting" },
           ],
         },
         {
