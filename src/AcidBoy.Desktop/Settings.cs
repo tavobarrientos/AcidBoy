@@ -284,12 +284,23 @@ internal sealed class Settings
         if (CurrentServer is null) OnlineCurrentServer = OnlineServers.FirstOrDefault()?.Url;
     }
 
-    /// <summary>An http(s) server address ("host", "host:port" or a full URL), or null if invalid.</summary>
+    /// <summary>
+    /// An http(s) server address ("host", "host:port" or a full URL), or null if invalid. Without a
+    /// scheme, a domain gets https (public servers sit behind HTTPS, and a first request over http
+    /// would send passwords in the clear before any redirect); localhost, IP addresses and .local
+    /// names, typical for a server on the local network, get http.
+    /// </summary>
     public static Uri? ParseServerUrl(string? text)
     {
         text = text?.Trim();
         if (string.IsNullOrEmpty(text)) return null;
-        if (!text.Contains("://", StringComparison.Ordinal)) text = "http://" + text;
+        if (!text.Contains("://", StringComparison.Ordinal))
+        {
+            if (!Uri.TryCreate("http://" + text, UriKind.Absolute, out var bare)) return null;
+            bool local = bare.IsLoopback || bare.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
+                || bare.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
+            text = (local ? "http://" : "https://") + text;
+        }
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
             || uri.Host.Length == 0)
             return null;

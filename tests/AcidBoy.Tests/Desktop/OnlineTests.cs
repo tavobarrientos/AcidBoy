@@ -222,7 +222,7 @@ public class OnlineSettingsTests
     public void The_Old_Single_Server_And_Its_Sign_In_Become_The_First_Entry()
     {
         var settings = LoadJson("""
-            { "OnlineServerUrl": "play.example.org", "OnlineRefreshToken": "saved-token" }
+            { "OnlineServerUrl": "http://play.example.org", "OnlineRefreshToken": "saved-token" }
             """);
         var entry = Assert.Single(settings.OnlineServers);
         Assert.Equal("http://play.example.org/", entry.Url);
@@ -248,7 +248,7 @@ public class OnlineSettingsTests
                 { "Url": "https://a.example", "Name": "A", "RefreshToken": "" },
                 { "Url": "https://A.example/" },
                 { "Url": "ftp://bad" },
-                { "Url": "b.example:5280", "Name": " " }
+                { "Url": "http://b.example:5280", "Name": " " }
               ],
               "OnlineCurrentServer": "https://gone.example/"
             }
@@ -303,6 +303,10 @@ public class OnlineSettingsTests
 
     [Theory]
     [InlineData("localhost:5000", "http://localhost:5000/")]
+    [InlineData("192.168.1.20:5280", "http://192.168.1.20:5280/")]
+    [InlineData("gameboy.local", "http://gameboy.local/")]
+    [InlineData("acidboy.example.com", "https://acidboy.example.com/")]
+    [InlineData("http://acidboy.example.com", "http://acidboy.example.com/")]
     [InlineData("https://acidboy.example", "https://acidboy.example/")]
     [InlineData("https://example.com/acidboy", "https://example.com/acidboy/")]
     [InlineData("ftp://example.com", null)]
