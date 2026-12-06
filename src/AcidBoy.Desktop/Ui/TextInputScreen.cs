@@ -14,7 +14,9 @@ internal sealed class TextInputScreen : MenuScreen
     private string _text;
     private string? _error;
 
-    public TextInputScreen(string title, string label, string initial, string hint, Func<string, string?> submit, int maxLength = 100)
+    /// <param name="mask">Shows '*' for each character, for passwords.</param>
+    public TextInputScreen(string title, string label, string initial, string hint, Func<string, string?> submit, int maxLength = 100,
+        bool mask = false)
         : base(title)
     {
         _submit = submit;
@@ -24,7 +26,7 @@ internal sealed class TextInputScreen : MenuScreen
         Items.Add(new MenuItem
         {
             Label = label,
-            Value = () => _text + (Raylib.GetTime() % 1.0 < 0.5 ? "_" : " "),
+            Value = () => (mask ? new string('*', _text.Length) : _text) + (Raylib.GetTime() % 1.0 < 0.5 ? "_" : " "),
         });
     }
 

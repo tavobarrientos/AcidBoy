@@ -15,23 +15,40 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         Status = RootStatus,
         Shown = () =>
         {
-            if (client.State is OnlineState.SignedOut or OnlineState.Offline && client.Providers.Count == 0) client.LoadProviders();
+            if (client.Server is not null && client.State is OnlineState.SignedOut or OnlineState.Offline && client.Providers.Count == 0)
+                client.LoadProviders();
         },
         Closing = () => settings.Save(),
     };
 
-    private string RootStatus() => client.State switch
+    /// <summary>The server's own name when known, else its address.</summary>
+    private string ServerName => client.Info?.Name is { Length: > 0 } name ? name : client.Server?.Authority ?? "";
+
+    private string RootStatus() => client.Server is null ? "Add a server to play online" : client.State switch
     {
-        OnlineState.SignedOut => client.LastError ?? $"Not signed in  ({client.Server.Authority})",
-        OnlineState.SigningIn => "Signing in... finish in your browser",
-        OnlineState.Connecting => $"Connecting to {client.Server.Authority}...",
-        OnlineState.Online => $"Online as {client.Account?.DisplayName}  ({client.Server.Authority})",
+        OnlineState.SignedOut => client.LastError ?? $"Not signed in  ({ServerName})",
+        OnlineState.SigningIn => "Signing in...",
+        OnlineState.Connecting => $"Connecting to {ServerName}...",
+        OnlineState.Online => $"Online as {client.Account?.DisplayName}  ({ServerName})",
         OnlineState.Offline => client.LastError ?? "Offline",
         _ => "",
     };
 
     private void BuildRoot(List<MenuItem> items)
     {
+        if (client.Server is null)
+        {
+            items.Add(new MenuItem
+            {
+                Label = "Add a server...",
+                Hint = "The address of an AcidBoy Online server: a friend's, a community's or your own",
+                Activate = () => menu.Push(CreateAddServerScreen()),
+            });
+            return;
+        }
+        if (client.Info?.Motd is { Length: > 0 } motd)
+            items.Add(new MenuItem { Label = motd, Hint = $"Message from {ServerName}", Enabled = () => false });
+
         switch (client.State)
         {
             case OnlineState.SigningIn or OnlineState.Connecting:
@@ -46,11 +63,20 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
                     var p = provider;
                     items.Add(new MenuItem
                     {
-                        Label = $"Sign in with {p.Name}",
-                        Hint = p.Id == AuthProviders.Dev ? "Development servers only: just pick a name" : "Opens your web browser",
+                        Label = p.Id == AuthProviders.Password ? "Username and password..." : $"Sign in with {p.Name}",
+                        Hint = p.Id switch
+                        {
+                            AuthProviders.Dev => "Development servers only: just pick a name",
+                            AuthProviders.Password => client.Info?.PasswordRegistration == true
+                                ? "Sign in, or create an account on this server"
+                                : "Sign in with the account this server's staff gave you",
+                            _ => "Opens your web browser",
+                        },
                         Activate = () =>
                         {
-                            if (p.Id == AuthProviders.Dev)
+                            if (p.Id == AuthProviders.Password)
+                                menu.Push(CreatePasswordScreen());
+                            else if (p.Id == AuthProviders.Dev)
                                 menu.Push(new TextInputScreen("Sign in", "Name", "", "Any name; the same name signs in to the same account",
                                     name =>
                                     {
@@ -65,23 +91,7 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
                 }
                 if (client.Providers.Count == 0)
                     items.Add(new MenuItem { Label = "Retry", Hint = "Ask the server for its sign-in options again", Activate = client.LoadProviders });
-                items.Add(new MenuItem
-                {
-                    Label = "Server",
-                    Value = () => client.Server.Authority,
-                    Hint = serverOverridden ? "Set with --server for this run" : "The AcidBoy Online server to use",
-                    Enabled = () => !serverOverridden,
-                    Activate = () => menu.Push(new TextInputScreen("Server", "Address", settings.OnlineServerUrl,
-                        "e.g. acidboy.example.com or http://localhost:5280", text =>
-                        {
-                            if (Settings.ParseServerUrl(text) is not { } uri) return "Enter a server address";
-                            settings.OnlineServerUrl = uri.AbsoluteUri;
-                            settings.Save();
-                            client.SetServer(uri);
-                            client.LoadProviders();
-                            return null;
-                        })),
-                });
+                items.Add(ServersItem());
                 return;
         }
 
@@ -140,6 +150,14 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             Hint = "The top players in each game",
             Activate = () => menu.Push(CreateLeaderboardGamesScreen()),
         });
+        if (client.Info?.PasswordSignIn == true)
+            items.Add(new MenuItem
+            {
+                Label = "Change password...",
+                Hint = "For accounts with a username and password on this server",
+                Activate = () => menu.Push(CreateChangePasswordScreen()),
+            });
+        items.Add(ServersItem());
         items.Add(new MenuItem
         {
             Label = "Sign out",
@@ -151,6 +169,221 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             },
         });
     }
+
+    // ------------------------------------------------------------------ servers
+
+    private MenuItem ServersItem() => new()
+    {
+        Label = "Servers...",
+        Value = () => ServerName,
+        Hint = serverOverridden ? "Chosen with --server for this run" : "Switch servers or add one; each keeps its own sign-in",
+        Enabled = () => !serverOverridden,
+        Activate = () => menu.Push(CreateServersScreen()),
+    };
+
+    private MenuScreen CreateServersScreen() => new LiveMenuScreen("Servers", () => client.Version + settings.OnlineServers.Count, items =>
+    {
+        foreach (var server in settings.OnlineServers)
+        {
+            var s = server;
+            var uri = new Uri(s.Url);
+            bool current = client.Server == uri;
+            items.Add(new MenuItem
+            {
+                Label = s.Name is { Length: > 0 } name ? name : uri.Authority,
+                Value = () => current ? "In use" : s.RefreshToken is not null ? "Signed in" : "",
+                Hint = uri.AbsoluteUri,
+                Activate = () => menu.Push(CreateServerScreen(s)),
+            });
+        }
+        items.Add(new MenuItem
+        {
+            Label = "Add a server...",
+            Hint = "The address of an AcidBoy Online server: a friend's, a community's or your own",
+            Activate = () => menu.Push(CreateAddServerScreen()),
+        });
+    })
+    {
+        Status = () => "Anyone can run an AcidBoy Online server; add the ones you play on",
+        Closing = () => settings.Save(),
+    };
+
+    private MenuScreen CreateServerScreen(SavedServer server)
+    {
+        var uri = new Uri(server.Url);
+        var screen = new MenuScreen(server.Name ?? uri.Authority) { Status = () => uri.AbsoluteUri };
+        screen.Items.Add(new MenuItem
+        {
+            Label = "Use this server",
+            Enabled = () => client.Server != uri,
+            Activate = () =>
+            {
+                SwitchTo(server);
+                menu.Pop();
+            },
+        });
+        screen.Items.Add(new MenuItem
+        {
+            Label = "Sign out",
+            Hint = "Forget this server's sign-in",
+            Enabled = () => server.RefreshToken is not null || (client.Server == uri && client.Account is not null),
+            Activate = () =>
+            {
+                if (client.Server == uri)
+                {
+                    client.SignOut();
+                    client.LoadProviders();
+                }
+                server.RefreshToken = null; // not the current server: forgetting it is all we can do
+                settings.Save();
+                showMessage($"Signed out of {screen.Title}");
+            },
+        });
+        screen.Items.Add(new MenuItem
+        {
+            Label = "Remove",
+            Hint = "Remove the server and its sign-in from this list",
+            Activate = () =>
+            {
+                if (client.Server == uri) client.SignOut();
+                settings.RemoveServer(uri);
+                if (client.Server == uri)
+                {
+                    if (settings.CurrentServer is { } next) SwitchTo(next);
+                    else client.SetServer(null);
+                }
+                settings.Save();
+                showMessage($"Removed {screen.Title}");
+                menu.Pop();
+            },
+        });
+        return screen;
+    }
+
+    /// <summary>Makes a saved server the current one, signing in with its saved sign-in if it has one.</summary>
+    private void SwitchTo(SavedServer server)
+    {
+        settings.OnlineCurrentServer = server.Url;
+        settings.Save();
+        client.SetServer(new Uri(server.Url), SecretProtector.Unprotect(server.RefreshToken));
+    }
+
+    /// <summary>Asks for an address, checks that an AcidBoy server of a compatible version answers there, then adds it.</summary>
+    private MenuScreen CreateAddServerScreen() => new TextInputScreen("Add a server", "Address", "",
+        "e.g. acidboy.example.com or https://play.example.org", text =>
+        {
+            if (Settings.ParseServerUrl(text) is not { } uri) return "Enter a server address";
+            menu.Pop();
+            menu.Push(CreateProbeScreen(uri));
+            return "";
+        }, maxLength: 200);
+
+    private MenuScreen CreateProbeScreen(Uri uri)
+    {
+        ServerInfoDto? info = null;
+        string? error = null;
+        bool done = false;
+        int version = 0;
+        client.Probe(uri, (result, problem) =>
+        {
+            (info, error, done) = (result, problem, true);
+            version++;
+        });
+        return new LiveMenuScreen("Add a server", () => version, items =>
+        {
+            if (!done)
+            {
+                items.Add(new MenuItem { Label = "Cancel", Activate = menu.Pop });
+                return;
+            }
+            if (info is not null)
+            {
+                items.Add(new MenuItem
+                {
+                    Label = $"Add {info.Name}",
+                    Hint = info.Motd ?? $"AcidBoy server {info.ServerVersion}",
+                    Activate = () =>
+                    {
+                        var entry = settings.AddServer(uri, info.Name);
+                        SwitchTo(entry);
+                        menu.Pop();
+                        showMessage($"Added {info.Name}");
+                    },
+                });
+            }
+            items.Add(new MenuItem { Label = "Back", Activate = menu.Pop });
+        })
+        {
+            Status = () => !done ? $"Checking {uri.Authority}..."
+                : error ?? $"{info!.Name}  ·  {uri.AbsoluteUri}",
+        };
+    }
+
+    // ------------------------------------------------------------------ passwords
+
+    private MenuScreen CreatePasswordScreen()
+    {
+        var screen = new MenuScreen("Username and password") { Status = () => ServerName };
+        screen.Items.Add(new MenuItem { Label = "Sign in...", Activate = () => AskCredentials(create: false) });
+        if (client.Info?.PasswordRegistration == true)
+            screen.Items.Add(new MenuItem
+            {
+                Label = "Create an account...",
+                Hint = "A new account on this server, with a username and password",
+                Activate = () => AskCredentials(create: true),
+            });
+        return screen;
+    }
+
+    private string PasswordHint(string normal) =>
+        client.Server is { } server && OnlineClient.IsInsecure(server)
+            ? "Warning: this server doesn't use https; the password is sent unencrypted"
+            : normal;
+
+    /// <summary>Username, then password (twice for a new account), then signs in or creates the account.</summary>
+    private void AskCredentials(bool create)
+    {
+        menu.Push(new TextInputScreen(create ? "Create an account" : "Sign in", "Username", "",
+            create ? "3-24 letters, digits, '.', '-' or '_'" : "Your username on this server", userName =>
+            {
+                if (userName.Length < 3) return "At least 3 characters";
+                menu.Pop();
+                menu.Push(new TextInputScreen(create ? "Create an account" : "Sign in", "Password", "",
+                    PasswordHint(create ? "At least 8 characters" : $"For {userName}"), password =>
+                    {
+                        if (!create)
+                        {
+                            client.SignInPassword(userName, password);
+                            menu.Pop(); // this screen; returning null then closes the sign-in choice too
+                            return null;
+                        }
+                        if (password.Length < 8) return "At least 8 characters";
+                        menu.Pop();
+                        menu.Push(new TextInputScreen("Create an account", "Repeat password", "", "Type the password again", repeat =>
+                        {
+                            if (repeat != password) return "The passwords don't match";
+                            client.Register(userName, password);
+                            menu.Pop();
+                            return null;
+                        }, maxLength: 128, mask: true));
+                        return "";
+                    }, maxLength: 128, mask: true));
+                return "";
+            }, maxLength: 24));
+    }
+
+    private MenuScreen CreateChangePasswordScreen() => new TextInputScreen("Change password", "Current password", "",
+        PasswordHint("Your password now"), current =>
+        {
+            menu.Pop();
+            menu.Push(new TextInputScreen("Change password", "New password", "", PasswordHint("At least 8 characters"), replacement =>
+            {
+                if (replacement.Length < 8) return "At least 8 characters";
+                client.ChangePassword(current, replacement, error => showMessage(error ?? "Password changed"));
+                return null; // closes this screen, back to the Online menu
+            }, maxLength: 128, mask: true));
+            return "";
+        }, maxLength: 128, mask: true);
 
     private string FriendsSummary()
     {

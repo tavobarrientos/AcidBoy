@@ -23,7 +23,8 @@ public enum InputAction
 internal sealed class Settings
 {
     public const int MaxRecentRoms = 10;
-    public const string DefaultOnlineServer = "http://localhost:5280/";
+    /// <summary>What older versions shipped as the server; migrated only if the player signed in to it.</summary>
+    private const string OldDefaultOnlineServer = "http://localhost:5280/";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -58,9 +59,16 @@ internal sealed class Settings
     public string LinkAddress { get; set; } = "";
     /// <summary>Let linked consoles drift further apart, for high-latency (internet) connections.</summary>
     public bool LinkInternetSync { get; set; }
-    /// <summary>The AcidBoy Online server (lobby, accounts and link relay).</summary>
-    public string OnlineServerUrl { get; set; } = DefaultOnlineServer;
-    /// <summary>Keeps the player signed in to <see cref="OnlineServerUrl"/>; see <see cref="Online.SecretProtector"/>.</summary>
+    /// <summary>AcidBoy Online servers the player added (anyone can run one), each with its own sign-in.</summary>
+    public List<SavedServer> OnlineServers { get; set; } = [];
+    /// <summary>URL of the server in use, one of <see cref="OnlineServers"/>; null until one is added.</summary>
+    public string? OnlineCurrentServer { get; set; }
+
+    /// <summary>Before the server list: the one server. Read once by <see cref="Normalize"/>, then dropped.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OnlineServerUrl { get; set; }
+    /// <summary>Before the server list: the sign-in for <see cref="OnlineServerUrl"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OnlineRefreshToken { get; set; }
     public List<string> RecentRoms { get; set; } = [];
     public string? LastRomDirectory { get; set; }
@@ -210,11 +218,70 @@ internal sealed class Settings
         StickThreshold = Math.Clamp(StickThreshold, 20, 90);
         if (LinkPort is < 1 or > 65535) LinkPort = NetworkLink.DefaultPort;
         LinkAddress ??= "";
-        if (ParseServerUrl(OnlineServerUrl) is not { } server) OnlineServerUrl = DefaultOnlineServer;
-        else OnlineServerUrl = server.AbsoluteUri;
-        if (string.IsNullOrWhiteSpace(OnlineRefreshToken)) OnlineRefreshToken = null;
+        NormalizeServers();
         ControllerPlayers ??= [];
         RecentRoms ??= [];
+    }
+
+    private void NormalizeServers()
+    {
+        OnlineServers ??= [];
+        // One server and its sign-in from before the list: keep it unless it is the old default
+        // nobody signed in to.
+        if (ParseServerUrl(OnlineServerUrl) is { } legacy
+            && (legacy.AbsoluteUri != OldDefaultOnlineServer || !string.IsNullOrWhiteSpace(OnlineRefreshToken))
+            && FindServer(legacy) is null)
+        {
+            OnlineServers.Insert(0, new SavedServer { Url = legacy.AbsoluteUri, RefreshToken = OnlineRefreshToken });
+            OnlineCurrentServer ??= legacy.AbsoluteUri;
+        }
+        OnlineServerUrl = null;
+        OnlineRefreshToken = null;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        OnlineServers = OnlineServers
+            .Where(s => s is not null && ParseServerUrl(s.Url) is not null)
+            .Select(s =>
+            {
+                s.Url = ParseServerUrl(s.Url)!.AbsoluteUri;
+                if (string.IsNullOrWhiteSpace(s.RefreshToken)) s.RefreshToken = null;
+                if (string.IsNullOrWhiteSpace(s.Name)) s.Name = null;
+                return s;
+            })
+            .Where(s => seen.Add(s.Url))
+            .ToList();
+        OnlineCurrentServer = ParseServerUrl(OnlineCurrentServer) is { } current && FindServer(current) is { } entry
+            ? entry.Url
+            : OnlineServers.FirstOrDefault()?.Url;
+    }
+
+    /// <summary>The saved server with this address, if any.</summary>
+    public SavedServer? FindServer(Uri server) =>
+        OnlineServers.FirstOrDefault(s => string.Equals(s.Url, server.AbsoluteUri, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The server in use, if one was added.</summary>
+    public SavedServer? CurrentServer =>
+        ParseServerUrl(OnlineCurrentServer) is { } current ? FindServer(current) : null;
+
+    /// <summary>Adds a server (or updates its name) and makes it the current one.</summary>
+    public SavedServer AddServer(Uri server, string? name)
+    {
+        var entry = FindServer(server);
+        if (entry is null)
+        {
+            entry = new SavedServer { Url = server.AbsoluteUri };
+            OnlineServers.Add(entry);
+        }
+        if (!string.IsNullOrWhiteSpace(name)) entry.Name = name;
+        OnlineCurrentServer = entry.Url;
+        return entry;
+    }
+
+    /// <summary>Forgets a server and its sign-in; another one becomes current if it was.</summary>
+    public void RemoveServer(Uri server)
+    {
+        OnlineServers.RemoveAll(s => string.Equals(s.Url, server.AbsoluteUri, StringComparison.OrdinalIgnoreCase));
+        if (CurrentServer is null) OnlineCurrentServer = OnlineServers.FirstOrDefault()?.Url;
     }
 
     /// <summary>An http(s) server address ("host", "host:port" or a full URL), or null if invalid.</summary>
@@ -237,4 +304,17 @@ internal sealed class Settings
             : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); // %APPDATA% or ~/.config
         return Path.Combine(root, "AcidBoy");
     }
+}
+
+/// <summary>An AcidBoy Online server in the player's list.</summary>
+internal sealed class SavedServer
+{
+    /// <summary>Canonical base URL (see <see cref="Settings.ParseServerUrl"/>).</summary>
+    public string Url { get; set; } = "";
+
+    /// <summary>The server's own name from its <c>/info</c>, for the list.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Keeps the player signed in to this server; see <see cref="Online.SecretProtector"/>.</summary>
+    public string? RefreshToken { get; set; }
 }

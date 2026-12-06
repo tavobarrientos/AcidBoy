@@ -36,11 +36,11 @@ internal sealed class OnlineClient : IDisposable
     private string? _roomPassword;
     private GameInfo? _game;
 
-    /// <param name="server">Base URL of the AcidBoy server.</param>
+    /// <param name="server">Base URL of the AcidBoy server; null until the player adds one.</param>
     /// <param name="handlerFactory">Test hook: HTTP handler for every request (e.g. an in-memory server).</param>
     /// <param name="relayConnector">Test hook: opens the relay WebSocket.</param>
     /// <param name="hubOptions">Test hook: adjusts the hub transport.</param>
-    public OnlineClient(Uri server, Func<HttpMessageHandler>? handlerFactory = null,
+    public OnlineClient(Uri? server, Func<HttpMessageHandler>? handlerFactory = null,
         Func<Uri, CancellationToken, Task<WebSocket>>? relayConnector = null, Action<HttpConnectionOptionsShim>? hubOptions = null)
     {
         Server = server;
@@ -50,7 +50,11 @@ internal sealed class OnlineClient : IDisposable
         _http = CreateHttp();
     }
 
-    public Uri Server { get; private set; }
+    /// <summary>The server in use; null until the player adds one.</summary>
+    public Uri? Server { get; private set; }
+
+    /// <summary>What the server said about itself (<c>/info</c>), once checked.</summary>
+    public ServerInfoDto? Info { get; private set; }
     public OnlineState State { get; private set; } = OnlineState.SignedOut;
     public AccountDto? Account { get; private set; }
     /// <summary>Why the last sign-in or connection failed.</summary>
@@ -85,8 +89,8 @@ internal sealed class OnlineClient : IDisposable
     public event Action<RoomInviteDto>? RoomInviteReceived;
     /// <summary>Both players agreed to link: connect to the relay now.</summary>
     public event Action<MatchReadyDto>? MatchReady;
-    /// <summary>The refresh token changed (null after signing out): save it.</summary>
-    public event Action<string?>? RefreshTokenChanged;
+    /// <summary>The refresh token for a server changed (null after signing out): save it with that server.</summary>
+    public event Action<Uri, string?>? RefreshTokenChanged;
 
     /// <summary>Runs the work that background tasks posted. Call every frame, even in menus.</summary>
     public void Poll()
@@ -100,28 +104,139 @@ internal sealed class OnlineClient : IDisposable
 
     // ------------------------------------------------------------------ sign-in
 
-    /// <summary>Points the client at another server (signs out first).</summary>
-    public void SetServer(Uri server)
+    /// <summary>
+    /// Switches to another server (or to none). The current sign-in is left alone, not revoked: it
+    /// stays saved with its server for switching back. With <paramref name="refreshToken"/>, signs
+    /// in to the new server with it; otherwise loads its sign-in options.
+    /// </summary>
+    public void SetServer(Uri? server, string? refreshToken = null)
     {
-        if (server == Server) return;
-        SignOut();
-        Server = server;
-        _http.Dispose();
-        _http = CreateHttp();
-        Providers = [];
-        Changed();
+        if (server != Server)
+        {
+            Disconnect();
+            Server = server;
+            _http.Dispose();
+            _http = CreateHttp();
+            Info = null;
+            Providers = [];
+            LastError = null;
+            Changed();
+        }
+        if (server is null) return;
+        if (refreshToken is not null) Resume(refreshToken);
+        else if (State is OnlineState.SignedOut or OnlineState.Offline) LoadProviders();
     }
 
-    /// <summary>Fetches the sign-in options the server offers.</summary>
-    public void LoadProviders() => Run(async ct =>
+    /// <summary>Checks the server (<see cref="CheckServerAsync"/>) and fetches the sign-in options it offers.</summary>
+    public void LoadProviders()
     {
-        var providers = await _http.GetFromJsonAsync<List<ProviderDto>>("auth/providers", ct) ?? [];
+        if (Server is null) return;
+        Run(async ct =>
+        {
+            await CheckServerAsync(ct);
+            var providers = await _http.GetFromJsonAsync<List<ProviderDto>>("auth/providers", ct) ?? [];
+            Post(() =>
+            {
+                Providers = providers;
+                Changed();
+            });
+        }, failed: error => FailSignIn(error));
+    }
+
+    /// <summary>
+    /// Asks a server who it is, without switching to it: the "Add server" check. Reports the server's
+    /// info, or why it can't be used, on the main thread.
+    /// </summary>
+    public void Probe(Uri server, Action<ServerInfoDto?, string?> done) => _ = Task.Run(async () =>
+    {
+        ServerInfoDto? info = null;
+        string? error;
+        try
+        {
+            using var http = CreateHttp(server);
+            info = await FetchInfoAsync(http, CancellationToken.None);
+            error = CompatibilityProblem(info);
+        }
+        catch (Exception ex)
+        {
+            error = DescribeProbeFailure(ex);
+        }
         Post(() =>
         {
-            Providers = providers;
+            done(error is null ? info : null, error);
             Changed();
         });
-    }, "Could not reach the server");
+    });
+
+    /// <summary>Why this app can't use a server, or null when the versions match.</summary>
+    public static string? CompatibilityProblem(ServerInfoDto info)
+    {
+        if (info.ProtocolVersion == OnlineProtocol.Version) return null;
+        return info.ProtocolVersion < OnlineProtocol.Version
+            ? $"This server is older than this app (AcidBoy Online version {info.ProtocolVersion}, this app {OnlineProtocol.Version}); it needs updating"
+            : $"This server is newer than this app (AcidBoy Online version {info.ProtocolVersion}, this app {OnlineProtocol.Version}); update AcidBoy";
+    }
+
+    private static async Task<ServerInfoDto> FetchInfoAsync(HttpClient http, CancellationToken ct)
+    {
+        using var response = await http.GetAsync(OnlineProtocol.InfoPath.TrimStart('/'), ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) throw new NotAnAcidBoyServerException();
+        response.EnsureSuccessStatusCode();
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<ServerInfoDto>(ct) is { Name: not null } info ? info : throw new NotAnAcidBoyServerException();
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or NotSupportedException)
+        {
+            throw new NotAnAcidBoyServerException();
+        }
+    }
+
+    /// <summary>Fetches <see cref="Info"/> and refuses a server this app can't talk to.</summary>
+    private async Task CheckServerAsync(CancellationToken ct)
+    {
+        ServerInfoDto info;
+        try
+        {
+            info = await FetchInfoAsync(_http, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(DescribeProbeFailure(ex), ex);
+        }
+        Post(() =>
+        {
+            Info = info;
+            Changed();
+        });
+        if (CompatibilityProblem(info) is { } problem) throw new InvalidOperationException(problem);
+    }
+
+    private static string DescribeProbeFailure(Exception ex) => ex switch
+    {
+        NotAnAcidBoyServerException => "No AcidBoy server answers at this address (or it is older than this app)",
+        TaskCanceledException => "The server did not answer",
+        HttpRequestException { StatusCode: { } status } => $"The server answered with an error ({(int)status})",
+        HttpRequestException { InnerException: { } inner } => $"Could not reach the server: {inner.Message}",
+        _ => $"Could not reach the server: {ex.Message}",
+    };
+
+    private sealed class NotAnAcidBoyServerException : Exception;
+
+    /// <summary>
+    /// Whether a password sent to this server would travel unencrypted over the internet: plain
+    /// http to anything but this computer or the local network.
+    /// </summary>
+    public static bool IsInsecure(Uri server)
+    {
+        if (server.Scheme == Uri.UriSchemeHttps || server.IsLoopback) return false;
+        if (server.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!IPAddress.TryParse(server.Host.Trim('[', ']'), out var address)) return true;
+        if (address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal) return false;
+        byte[] b = address.MapToIPv4().GetAddressBytes();
+        return address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !address.IsIPv4MappedToIPv6
+            || !(b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254));
+    }
 
     /// <summary>Signs in through the browser with an OAuth provider.</summary>
     public void SignIn(string provider, OAuthLoopback loopback)
@@ -134,7 +249,8 @@ internal sealed class OnlineClient : IDisposable
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromMinutes(5));
-                var result = await loopback.SignInAsync(Server, provider, timeout.Token);
+                await CheckServerAsync(timeout.Token);
+                var result = await loopback.SignInAsync(RequireServer(), provider, timeout.Token);
                 var response = await _http.PostAsJsonAsync("auth/token", new TokenRequest(result.Code, result.CodeVerifier), timeout.Token);
                 await CompleteSignInAsync(response, ct);
             }
@@ -155,6 +271,7 @@ internal sealed class OnlineClient : IDisposable
         {
             try
             {
+                await CheckServerAsync(ct);
                 await CompleteSignInAsync(await _http.PostAsJsonAsync("auth/dev", new DevLoginRequest(name), ct), ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -165,8 +282,13 @@ internal sealed class OnlineClient : IDisposable
         }, ct);
     }
 
-    /// <summary>Signs in again with a saved refresh token (at startup).</summary>
-    public void Resume(string refreshToken)
+    /// <summary>Signs in with a username and password kept by the server.</summary>
+    public void SignInPassword(string userName, string password) => PasswordSignIn("auth/password/login", userName, password);
+
+    /// <summary>Creates a password account on the server and signs in to it.</summary>
+    public void Register(string userName, string password) => PasswordSignIn("auth/password/register", userName, password);
+
+    private void PasswordSignIn(string path, string userName, string password)
     {
         BeginSignIn();
         var ct = _session.Token;
@@ -174,6 +296,45 @@ internal sealed class OnlineClient : IDisposable
         {
             try
             {
+                await CheckServerAsync(ct);
+                var response = await _http.PostAsJsonAsync(path, new PasswordSignInRequest(userName, password), ct);
+                if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.NotFound)
+                    throw new HttpRequestException(await ErrorMessageAsync(response, ct)); // wrong password, name taken, ...
+                await CompleteSignInAsync(response, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                FailSignIn(Describe(ex));
+            }
+            catch (Exception) { }
+        }, ct);
+    }
+
+    /// <summary>Changes the signed-in player's password; reports null on success or the server's reason.</summary>
+    public void ChangePassword(string current, string replacement, Action<string?> done) => Run(async ct =>
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "auth/password/change")
+        {
+            Content = JsonContent.Create(new PasswordChangeRequest(current, replacement)),
+        };
+        using var response = await SendAsync(request, ct);
+        string? error = response.IsSuccessStatusCode ? null
+            : response.StatusCode == HttpStatusCode.NotFound ? "This server has no password accounts"
+            : await ErrorMessageAsync(response, ct);
+        Post(() => done(error));
+    }, failed: error => done(error));
+
+    /// <summary>Signs in again with a saved refresh token (at startup).</summary>
+    public void Resume(string refreshToken)
+    {
+        BeginSignIn();
+        var ct = _session.Token;
+        var server = RequireServer();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await CheckServerAsync(ct);
                 var response = await _http.PostAsJsonAsync("auth/refresh", new RefreshRequest(refreshToken), ct);
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 {
@@ -184,7 +345,7 @@ internal sealed class OnlineClient : IDisposable
                         State = OnlineState.SignedOut;
                         LastError = error;
                         if (response.StatusCode == HttpStatusCode.Forbidden) Message?.Invoke(error);
-                        RefreshTokenChanged?.Invoke(null);
+                        RefreshTokenChanged?.Invoke(server, null);
                         Changed();
                     });
                     return;
@@ -214,7 +375,33 @@ internal sealed class OnlineClient : IDisposable
         if (State is OnlineState.SigningIn or OnlineState.Connecting) SignOut(revoke: false);
     }
 
+    /// <summary>Signs out of the current server: the saved sign-in is forgotten and, with <paramref name="revoke"/>, ended on the server.</summary>
     public void SignOut(bool revoke = true)
+    {
+        bool wasSignedIn = Account is not null;
+        string? refresh = Disconnect();
+        if (revoke && refresh is not null && Server is { } server)
+        {
+            // Its own client: switching servers disposes _http while this is still on its way.
+            var http = CreateHttp(server);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await http.PostAsJsonAsync("auth/logout", new RefreshRequest(refresh));
+                }
+                catch (Exception) { } // the token expires on its own
+                finally
+                {
+                    http.Dispose();
+                }
+            });
+        }
+        if ((wasSignedIn || refresh is not null) && Server is { } current) RefreshTokenChanged?.Invoke(current, null);
+    }
+
+    /// <summary>Drops the connection and tokens without forgetting the saved sign-in; returns the refresh token it had.</summary>
+    private string? Disconnect()
     {
         string? refresh;
         lock (_tokenLock)
@@ -227,31 +414,18 @@ internal sealed class OnlineClient : IDisposable
         var hub = _hub;
         _hub = null;
         if (hub is not null) _ = hub.DisposeAsync().AsTask();
-        if (revoke && refresh is not null)
-        {
-            var http = _http;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await http.PostAsJsonAsync("auth/logout", new RefreshRequest(refresh));
-                }
-                catch (Exception) { } // the token expires on its own
-            });
-        }
-        bool wasSignedIn = Account is not null;
         State = OnlineState.SignedOut;
         Account = null;
         ClearLobbyState();
         Friends.Clear();
         History = [];
-        if (wasSignedIn || refresh is not null) RefreshTokenChanged?.Invoke(null);
         Changed();
+        return refresh;
     }
 
     private void BeginSignIn()
     {
-        SignOut(revoke: false);
+        Disconnect();
         State = OnlineState.SigningIn;
         LastError = null;
         Changed();
@@ -304,7 +478,8 @@ internal sealed class OnlineClient : IDisposable
             _accessExpires = tokens.AccessTokenExpires;
             _refreshToken = tokens.RefreshToken;
         }
-        Post(() => RefreshTokenChanged?.Invoke(tokens.RefreshToken));
+        var server = Server;
+        if (server is not null) Post(() => RefreshTokenChanged?.Invoke(server, tokens.RefreshToken));
     }
 
     /// <summary>A valid access token, refreshed when it is about to expire.</summary>
@@ -360,7 +535,7 @@ internal sealed class OnlineClient : IDisposable
     private async Task ConnectHubAsync(CancellationToken ct)
     {
         var hub = new HubConnectionBuilder()
-            .WithUrl(new Uri(Server, LobbyServer.Path.TrimStart('/')), o =>
+            .WithUrl(new Uri(RequireServer(), LobbyServer.Path.TrimStart('/')), o =>
             {
                 o.AccessTokenProvider = async () => await AccessTokenAsync(CancellationToken.None);
                 if (_handlerFactory is not null) o.HttpMessageHandlerFactory = _ => _handlerFactory();
@@ -730,7 +905,7 @@ internal sealed class OnlineClient : IDisposable
     /// <summary>Opens the relayed link-cable connection for a match (used by <see cref="NetworkLink.Connect"/>).</summary>
     public async Task<Stream> OpenRelayAsync(MatchReadyDto ready, CancellationToken ct)
     {
-        var builder = new UriBuilder(new Uri(Server, $"relay/{ready.MatchId}"))
+        var builder = new UriBuilder(new Uri(RequireServer(), $"relay/{ready.MatchId}"))
         {
             Query = "ticket=" + Uri.EscapeDataString(ready.RelayTicket),
         };
@@ -761,12 +936,14 @@ internal sealed class OnlineClient : IDisposable
 
     // ------------------------------------------------------------------ plumbing
 
-    private HttpClient CreateHttp() =>
+    private HttpClient CreateHttp(Uri? server = null) =>
         new(_handlerFactory?.Invoke() ?? new SocketsHttpHandler(), disposeHandler: true)
         {
-            BaseAddress = Server,
+            BaseAddress = server ?? Server,
             Timeout = TimeSpan.FromSeconds(20),
         };
+
+    private Uri RequireServer() => Server ?? throw new InvalidOperationException("Add a server first (Online > Servers)");
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, CancellationToken ct)
     {

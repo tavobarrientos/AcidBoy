@@ -1115,8 +1115,11 @@ internal sealed class DesktopApp
 
     private void SetUpOnline()
     {
+        // --server picks a server for this run. If it is one of the saved servers, its sign-in is
+        // used and kept up to date; otherwise nothing about it is saved.
         bool overridden = _options.Server is not null;
-        _online = new OnlineClient(_options.Server ?? Settings.ParseServerUrl(_settings.OnlineServerUrl)!);
+        var saved = _options.Server is { } chosen ? _settings.FindServer(chosen) : _settings.CurrentServer;
+        _online = new OnlineClient(_options.Server ?? (saved is not null ? new Uri(saved.Url) : null));
         _onlineMenus = new OnlineMenus(_online, _menu, _settings, overridden, ShowMessage, () =>
         {
             _menu.CloseAll();
@@ -1128,10 +1131,10 @@ internal sealed class DesktopApp
         });
         _chat = new ChatOverlay(_online, () => KeyName(InputAction.Chat));
         _online.Message += message => _toasts.Show(message);
-        _online.RefreshTokenChanged += token =>
+        _online.RefreshTokenChanged += (server, token) =>
         {
-            if (overridden) return; // the saved sign-in belongs to the saved server
-            _settings.OnlineRefreshToken = token is null ? null : SecretProtector.Protect(token);
+            if (_settings.FindServer(server) is not { } entry) return; // a --server run's unsaved server
+            entry.RefreshToken = token is null ? null : SecretProtector.Protect(token);
             _settings.Save();
         };
         // Challenges and invites are answered from a notification (Y / N) without leaving the game;
@@ -1150,7 +1153,7 @@ internal sealed class DesktopApp
                 () => _onlineMenus.JoinRoom(invite.InviteCode, null), () => { }, () => true, 30);
         _online.MatchReady += StartOnlineMatch;
         _online.SetGame(CurrentGame);
-        if (!overridden && SecretProtector.Unprotect(_settings.OnlineRefreshToken) is { } refresh)
+        if (SecretProtector.Unprotect(saved?.RefreshToken) is { } refresh)
             _online.Resume(refresh);
     }
 
