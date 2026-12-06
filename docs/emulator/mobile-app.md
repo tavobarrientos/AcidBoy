@@ -9,12 +9,13 @@ Bluetooth with another phone. AcidBoy Online is not in the mobile app yet.
 
 | Platform | How |
 |---|---|
-| Android 8.0 or newer | Download `acidboy-android` from the latest successful **Mobile app** run in the repository's Actions tab, unzip it and open `io.barrientos.acidboy-Signed.apk` on the phone. Android asks you to allow installing apps from that source once. Or build it yourself (below) |
-| iOS 15 or newer | There is no download yet. Build it on a Mac with Xcode and your own signing identity (below) |
+| Android 8.0 or newer | Download `AcidBoy-<version>-android.apk` from the [releases](https://github.com/tavobarrientos/AcidBoy/releases) and open it on the phone. Android asks you to allow installing apps from that source once. Or build it yourself (below) |
+| iOS 15 or newer | Download `AcidBoy-<version>-ios-unsigned.ipa` from the [releases](https://github.com/tavobarrientos/AcidBoy/releases) and install it with a sideloading tool such as [AltStore](https://altstore.io/) or [Sideloadly](https://sideloadly.io/), which signs it with your Apple ID. With a free Apple ID the app has to be refreshed every 7 days. Or build it on a Mac with Xcode and your own signing identity (below) |
 
-The APK is signed with the .NET SDK's debug key. That's fine for installing it yourself, but it can't be
-published to a store, and a future APK signed with another key has to replace it with an uninstall first
-(which deletes the app's games and saves, so back them up first).
+Release APKs are signed with the project's release key, so each release installs over the last and keeps your
+games and saves. APKs from before the first release, or from the **Mobile app** CI artifact, are signed with the
+.NET SDK's debug key instead: replacing one with a release APK needs an uninstall first, which deletes the app's
+games and saves, so back them up first.
 
 ## Adding games
 

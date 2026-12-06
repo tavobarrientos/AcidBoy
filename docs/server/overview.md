@@ -110,8 +110,8 @@ The two setups use different volumes, so their data is separate.
 
 [Running your own server](self-hosting.md) is the step-by-step guide: the Docker image with
 PostgreSQL and Caddy (`deploy/docker`), or the release archives with systemd (`deploy/systemd`).
-`.github/workflows/server.yml` publishes the image to `ghcr.io/tavobarrientos/acidboy-server` and the
-archives to the releases. In short:
+`.github/workflows/server.yml` publishes the image to `ghcr.io/tavobarrientos/acidboy-server` (`edge` from
+`main`), and the release workflow calls it to add the versioned image and the archives to each release. In short:
 
 1. **Put it behind HTTPS.** A reverse proxy (Caddy, nginx, a cloud load balancer) is fine:
    - `X-Forwarded-For` and `X-Forwarded-Proto` are honored from this machine, or from the proxies in

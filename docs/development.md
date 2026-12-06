@@ -176,7 +176,51 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   ```
 - **CI:** `.github/workflows/mobile.yml` runs when the app, `AcidBoy.Client` or `AcidBoy.Core` changes. It builds
   the Android APK on Linux and uploads it as the `acidboy-android` artifact, and builds the iOS app for the
-  simulator on macOS. Neither is signed for a store.
+  simulator on macOS. Neither is signed for a store. Release builds come from `release.yml` (below).
+
+## Releasing
+
+`.github/workflows/release.yml` builds every app and the server, then publishes a GitHub release. Start it from
+**Actions > Release > Run workflow** with a version (`1.2.0`, or `1.2.0-rc.1` for a prerelease) and the branch or
+commit to release (default `main`). The workflow:
+
+1. Checks the version (no leading `v`; minor and patch below 100) and that tag `v<version>` doesn't exist yet,
+   and pins the commit, so later pushes don't change what is built.
+2. Writes the notes with `.github/scripts/release-notes.sh`: the commits since the previous `v*` tag, grouped
+   by their `Area: ` subject prefix (so keep using prefixes such as `Desktop:`, `Mobile:`, `Server:`), then a
+   table of downloads. Preview them locally with `bash .github/scripts/release-notes.sh 1.2.0`.
+3. Builds, in parallel:
+
+   | File | Built by |
+   |---|---|
+   | `AcidBoy-<v>-windows-x64.zip`, `-linux-x64.tar.gz` | `dotnet publish --self-contained` |
+   | `AcidBoy-<v>-macos-arm64.zip`, `-macos-x64.zip` | the same, wrapped in `AcidBoy.app` (`packaging/macos/Info.plist`, ad-hoc signed, not notarized) |
+   | `AcidBoy-<v>-x86_64.AppImage` | the Linux build with `packaging/linux/` and a pinned `appimagetool` (SteamOS, Steam Deck, any x64 distribution) |
+   | `AcidBoy-<v>-android.apk` | signed with the release keystore |
+   | `AcidBoy-<v>-ios-unsigned.ipa` | a Release device build with code signing off, for sideloading tools that sign it |
+   | `acidboy-server-<v>-*` and `ghcr.io/<owner>/acidboy-server:<v>` | `server.yml`, called with the version: the image is also tagged `<major>.<minor>` and `latest` (not for prereleases) |
+
+4. Only when every build has passed, creates the release with `SHA256SUMS.txt`, which makes the tag `v<version>`
+   on the pinned commit.
+
+The app versions come from the release: `-p:Version` for the desktop app and the server, and for the mobile app
+`ApplicationDisplayVersion` (iOS shows only `X.Y.Z`) and `ApplicationVersion` = `major * 10000 + minor * 100 + patch`,
+which Android needs to grow with every release.
+
+**Android signing secrets.** Make the keystore once and keep it (and its passwords) somewhere safe: a lost key
+means users must uninstall the app, and their saves, to install a newer one.
+
+```sh
+keytool -genkeypair -v -keystore acidboy.keystore -alias acidboy -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 acidboy.keystore      # macOS: base64 -i acidboy.keystore
+```
+
+Then add these under **Settings > Secrets and variables > Actions**: `ANDROID_KEYSTORE_BASE64` (the base64
+text), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`acidboy` above) and `ANDROID_KEY_PASSWORD` (the same
+as the store password unless you chose another). The Android job stops with a list of whichever are missing.
+
+A failed run creates no tag and no release, so run it again with the same version. The server image may already
+have been pushed by then; the rerun replaces it.
 
 ## Website
 
