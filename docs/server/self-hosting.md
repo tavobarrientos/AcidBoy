@@ -147,6 +147,13 @@ first Admin, set `ADMIN_BOOTSTRAP` (`Admin:Bootstrap:0`):
 
 Bootstrap identities are always Admins. Make other players Moderators or Admins from the dashboard.
 
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/admin-login.png" alt="Staff sign-in page with username and password, and Sign in with GitHub" width="400"><br><sub>Staff sign-in at <code>/admin</code></sub></td>
+    <td align="center"><img src="../../public/screenshots/admin-overview.png" alt="Admin dashboard overview" width="400"><br><sub>The dashboard once you are in</sub></td>
+  </tr>
+</table>
+
 ## Telling players
 
 Give players the address. `acidboy.example.com` is enough: without a scheme the emulator uses

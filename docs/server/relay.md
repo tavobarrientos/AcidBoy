@@ -50,6 +50,10 @@ players available again in the lobby. Each end is logged, for example:
 Match 01a233d6-… ended: Clean by 01a23303-… (unplugged), 4030050 bytes relayed
 ```
 
+The dashboard's Matches page shows how each match ended, and a match's page its timeline, length and the bytes relayed:
+
+<img src="../../public/screenshots/admin-matches.png" alt="Admin dashboard matches list: players, game, score, when, length and how each match ended" width="720">
+
 ## Moderation and live view
 
 - `LinkRelay.EndMatchesFor(accountId)` cancels every session an account takes part in. It's used by bans.
