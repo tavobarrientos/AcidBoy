@@ -87,6 +87,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/build-push-action@v7
+        env:
+          # No build record artifact: release.yml attaches every artifact of its run to the release.
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: .
           file: src/server/Dockerfile

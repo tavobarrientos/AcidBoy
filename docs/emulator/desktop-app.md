@@ -165,9 +165,9 @@ so they don't need .NET. The macOS app isn't notarized: the first time, right-cl
 build one yourself:
 
 ```sh
-dotnet publish src/AcidBoy.Desktop -c Release -r win-x64   --self-contained
-dotnet publish src/AcidBoy.Desktop -c Release -r linux-x64 --self-contained
-dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64 --self-contained   # or osx-x64
+dotnet publish src/AcidBoy.Desktop -c Release -r win-x64   --self-contained -p:PublishSingleFile=true
+dotnet publish src/AcidBoy.Desktop -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true
+dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64 --self-contained -p:PublishSingleFile=true   # or osx-x64
 ```
 
 Raylib-cs ships native libraries for x64 Windows and Linux and both Macs, but not for ARM Windows or ARM Linux,

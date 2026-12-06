@@ -89,9 +89,9 @@ The frontend uses [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) for the wi
 [SDL3](https://github.com/ppy/SDL3-CS) for controllers. Both ship native libraries for x64 Windows and Linux and for both Macs (Raylib-cs has none for ARM Windows or Linux):
 
 ```sh
-dotnet publish src/AcidBoy.Desktop -c Release -r win-x64     --self-contained
-dotnet publish src/AcidBoy.Desktop -c Release -r linux-x64   --self-contained
-dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained   # or osx-x64
+dotnet publish src/AcidBoy.Desktop -c Release -r win-x64     --self-contained -p:PublishSingleFile=true
+dotnet publish src/AcidBoy.Desktop -c Release -r linux-x64   --self-contained -p:PublishSingleFile=true
+dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p:PublishSingleFile=true   # or osx-x64
 ```
 
 </details>

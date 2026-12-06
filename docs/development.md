@@ -193,7 +193,7 @@ commit to release (default `main`). The workflow:
 
    | File | Built by |
    |---|---|
-   | `AcidBoy-<v>-windows-x64.zip`, `-linux-x64.tar.gz` | `dotnet publish --self-contained` |
+   | `AcidBoy-<v>-windows-x64.zip`, `-linux-x64.tar.gz` | `dotnet publish --self-contained -p:PublishSingleFile=true`: one `acidboy` executable next to the raylib and SDL3 libraries |
    | `AcidBoy-<v>-macos-arm64.zip`, `-macos-x64.zip` | the same, wrapped in `AcidBoy.app` (`packaging/macos/Info.plist`, ad-hoc signed, not notarized) |
    | `AcidBoy-<v>-x86_64.AppImage` | the Linux build with `packaging/linux/` and a pinned `appimagetool` (SteamOS, Steam Deck, any x64 distribution) |
    | `AcidBoy-<v>-android.apk` | signed with the release keystore |
