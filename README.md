@@ -255,8 +255,10 @@ A permanent indicator in the bottom-right corner shows the link state. Fast forw
 ## AcidBoy Online
 
 Choose **Online...** in the main menu to find other players without swapping IP addresses or forwarding
-ports. You need an AcidBoy server (see [Running the server](docs/server/overview.md)). The default is
-`http://localhost:5280`. Change it under **Online > Server**, or use `--server` for one run.
+ports. Anyone can run an AcidBoy server, so the emulator has none built in: add the ones you play on
+under **Online > Servers**, each with its own sign-in (or use `--server` for one run). The emulator
+checks that an address is an AcidBoy server of the same online version before adding it. To run
+your own, see [Running your own server](docs/server/self-hosting.md).
 
 | | |
 |---|---|
@@ -312,7 +314,12 @@ See [Win detection](docs/emulator/win-detection.md) for the full guide.
 
 ## Running the server
 
-The server (`src/server/AcidBoy.Server`) is ASP.NET Core with PostgreSQL:
+To host a server for your friends or community, follow [Running your own server](docs/server/self-hosting.md):
+a Docker image (`ghcr.io/tavobarrientos/acidboy-server`) with PostgreSQL and Caddy for automatic HTTPS
+(`deploy/docker`), or self-contained release archives with a systemd unit (`deploy/systemd`). Players
+can sign in with a username and password, so no OAuth app is needed.
+
+For development, the server (`src/server/AcidBoy.Server`) is ASP.NET Core with PostgreSQL:
 
 ```sh
 docker compose -f src/server/docker-compose.yml up -d     # PostgreSQL for development
@@ -342,11 +349,16 @@ dotnet user-secrets set "Auth:SigningKey" "<base64 of 32 random bytes>"   # requ
 | `ConnectionStrings:AcidBoy` | PostgreSQL connection string |
 | `Auth:SigningKey` | Base64 key (32+ bytes) that signs access tokens and relay tickets |
 | `Auth:EnableDevLogin` | Allow the name-only developer sign-in (Development only) |
+| `Auth:Passwords:Enabled` / `Registration` | Username and password accounts; `Open` or `Closed` registration |
+| `Server:Name` / `Server:Motd` | How the server introduces itself in the emulator (`/info`) |
+| `ReverseProxy:KnownProxies` / `KnownNetworks` / `TrustAll` | Which proxies' `X-Forwarded-*` headers to trust |
+| `DataProtection:KeysPath` | Keep the admin cookie and OAuth keys across restarts |
 | `Auth:Providers:<github/discord/google>` | OAuth `ClientId` / `ClientSecret`; providers without both are hidden |
 | `Relay:WaitForPartner` / `Relay:IdleTimeout` | How long the relay waits for the second player / for any traffic |
 | `Database:MigrateOnStartup` | Apply EF Core migrations at startup (default on) |
 
-Put the server behind HTTPS. A reverse proxy is fine; `X-Forwarded-*` headers are honored.
+Put the server behind HTTPS. A reverse proxy is fine; `X-Forwarded-*` headers are honored from
+this machine and from the proxies in `ReverseProxy`. `/health` reports the server and its database.
 
 Lobby state (who is in which channel, chat, rooms and challenges) lives in memory, so run a single
 instance. Accounts, friendships, matches and results are stored in PostgreSQL.
@@ -402,6 +414,9 @@ In each case the player sees the reason in the emulator.
 <details>
 <summary><b>Setting up the dashboard</b></summary>
 
+With password accounts, set `Admin:Bootstrap:0` to `local:<username>`, create that account in the
+emulator and sign in to `/admin` with it. With GitHub:
+
 1. Create a GitHub OAuth app (GitHub > Settings > Developer settings > OAuth Apps). Use
    `http://localhost:5280/auth/callback/github` as the callback for local testing, or
    `https://<your server>/auth/callback/github` in production.
@@ -416,7 +431,7 @@ In each case the player sees the reason in the emulator.
    ```
 
 3. Open `/admin` and sign in with GitHub. Bootstrap identities are always Admins. Add more staff
-   from **Roles**; they must have signed in with GitHub once, either in AcidBoy or on the dashboard.
+   from **Roles**; they must have signed in once, either in AcidBoy or on the dashboard.
 
 **Styling:** the dashboard uses Tailwind CSS v4.
 - The build downloads the standalone Tailwind CLI (pinned version and SHA-256) into `obj/tailwind/` and compiles `Admin/Styles/admin.css`. No Node or CDN is needed.
@@ -536,6 +551,8 @@ src/server
                        WebSocket link relay, EF Core / PostgreSQL (Data/Migrations)
     Admin/             Staff dashboard: Blazor Server components, Tailwind CSS v4 styles, AdminService
   docker-compose.yml   Development database
+  Dockerfile           Server image (built from the repository root)
+deploy/                Self-hosting: docker/ (compose with PostgreSQL and Caddy, .env.example), systemd/
 docs/                  User and developer documentation
 public/                Logo, README banners, screenshots and the GitHub social preview
 site/                  Website: landing page and these docs (Astro + Starlight; docs/ is copied in at build time)
@@ -543,6 +560,7 @@ tools/                 make_builtin_skins.py: draws the mobile app's built-in sk
 .github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
                        tests.yml: on pull requests, runs the core, desktop and/or server tests for the code changed
                        mobile.yml: builds the mobile app (Android APK artifact, iOS for the simulator)
+                       server.yml: server image to GHCR (amd64 + arm64) and release archives
 tests/AcidBoy.Tests    xUnit tests, in Core/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
                        sessions, game library, skin packs and the emulation thread shared with the mobile app)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;

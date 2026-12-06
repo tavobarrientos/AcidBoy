@@ -49,10 +49,11 @@ flowchart LR
 | | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, saves, how it's built |
 | | [Mobile skins](emulator/mobile-skins.md) | Choosing and importing skins for the play screen, and the skin pack format |
 | | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 5) |
-| | [Online client](emulator/online-client.md) | Sign-in, lobby, chat, challenges, friends, match history, records and leaderboards in the emulator |
+| | [Online client](emulator/online-client.md) | Servers, sign-in, lobby, chat, challenges, friends, match history, records and leaderboards in the emulator |
 | | [Win detection](emulator/win-detection.md) | Result trackers for Tetris, Dr. Mario and Pokémon, and how to add a game |
-| Game server | [Server overview](server/overview.md) | Components, configuration, deployment |
-| | [Authentication](server/authentication.md) | OAuth for a desktop app (loopback + PKCE), tokens, the dev login, bans |
+| Game server | [Running your own server](server/self-hosting.md) | Docker with automatic HTTPS, or systemd; sign-in options, the first admin, backups |
+| | [Server overview](server/overview.md) | Components, configuration, deployment |
+| | [Authentication](server/authentication.md) | OAuth for a desktop app (loopback + PKCE), passwords, tokens, the dev login, bans |
 | | [REST API](server/api.md) | Every HTTP endpoint and its data |
 | | [Lobby hub](server/lobby-hub.md) | The real-time lobby: presence, channels, rooms, chat, challenges |
 | | [Link relay](server/relay.md) | How two emulators' link cables are joined through the server |

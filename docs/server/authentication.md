@@ -56,6 +56,23 @@ lists the enabled ones.
   parameter, because WebSocket clients can't send headers. This is accepted only on `/hubs/lobby`.
 - **Relay tickets** are separate, single-use tokens; see [Link relay](relay.md).
 
+## Username and password
+
+With `Auth:Passwords:Enabled` (off by default, on in the [Docker setup](self-hosting.md)), the server
+keeps its own accounts, so it needs no OAuth app. The emulator signs in with
+`POST /auth/password/login` and gets the same tokens as any other sign-in.
+
+| Rule | Detail |
+|---|---|
+| Usernames | 3-24 characters: lowercase letters, digits, `.`, `-`, `_`; case is ignored. The identity is `local:<username>`, and the display name starts as the username |
+| Passwords | 8-128 characters, hashed with ASP.NET Core Identity's `PasswordHasher` (PBKDF2), rehashed when the format improves |
+| Registration | `Auth:Passwords:Registration`: `Open`, anyone can create an account (`/auth/password/register`); `Closed`, staff create accounts in the [admin dashboard](../admin/dashboard.md), except names listed in `Admin:Bootstrap` as `local:<name>`, so the owner can create the first admin |
+| Wrong passwords | One generic error, whether the username exists or not. After `MaxFailedAttempts` (5) failures the account is locked for `LockoutDuration` (5 min) |
+| Rate limit | `RequestsPerMinute` (10) per IP address for all `/auth/password` requests |
+| Forgotten passwords | An Admin resets it in the dashboard, which signs the player out everywhere and shows a temporary password once |
+
+Players change their password in the emulator (Online > Change password, `/auth/password/change`).
+
 ## Developer sign-in
 
 `POST /auth/dev {"name": "..."}` signs in with just a name, which maps to the identity `dev:<name>`.
@@ -80,5 +97,6 @@ other endpoint are refused as above.
 
 ## Admin dashboard sign-in
 
-The dashboard has its own GitHub-only sign-in and cookie, separate from the game's tokens. See
+The dashboard has its own sign-in (GitHub, or a staff member's username and password) and cookie,
+separate from the game's tokens. See
 [Admin dashboard › Access](../admin/dashboard.md#access).

@@ -1,19 +1,41 @@
 # AcidBoy Online in the emulator
 
-Main menu → **Online...** connects to an AcidBoy server (default `http://localhost:5280`, changeable
-under Online → Server or with `--server`). Everything here uses the server's
-[REST API](../server/api.md), its [lobby hub](../server/lobby-hub.md) and its [link relay](../server/relay.md).
+Main menu → **Online...** connects to an AcidBoy server. Anyone can run one
+([Running your own server](../server/self-hosting.md)), so there is no built-in server: the first time,
+Online asks for one. Everything here uses the server's [REST API](../server/api.md), its
+[lobby hub](../server/lobby-hub.md) and its [link relay](../server/relay.md).
+
+## Servers
+
+**Online > Servers...** lists the servers you added, each with its own sign-in.
+
+- **Add a server...** asks for the address (`acidboy.example.com`, `https://play.example.org`,
+  `192.168.1.20:8080`). Without a scheme, a domain gets `https://`; localhost, IP addresses and `.local`
+  names get `http://`. The emulator asks the server's `/info` first and adds it only if it is an
+  AcidBoy server speaking the same online version (`OnlineProtocol.Version`); otherwise it says which
+  side needs updating. Then it shows the server's name and message of the day.
+- **Selecting a server** offers *Use this server*, *Sign out* (forgets its sign-in) and *Remove*.
+  Switching keeps every server's sign-in, so switching back signs in again without asking.
+- **The Online menu** shows the server's name in its status line and its message of the day at the top.
+- **`--server url`** picks a server for one run. If it is in the list, that server's sign-in is used and
+  kept up to date; otherwise nothing is saved, and Servers... is disabled.
+
+Settings from before the server list carry over: the old server and its sign-in become the first entry
+(the old `localhost` default only if you had signed in to it).
 
 ## Signing in
 
 | Option | How it works |
 |---|---|
 | GitHub, Discord, Google | AcidBoy opens your browser at the server's sign-in page, waits on a loopback port, and receives a one-time code (OAuth with PKCE, see [Authentication](../server/authentication.md)) |
+| Username and password | Servers with password accounts: *Sign in*, or *Create an account* where the server allows it. The password is entered twice for a new account and shown as `*` |
 | Developer | Development servers only: just a name, no password |
 
-- **Staying signed in:** the sign-in is remembered as a refresh token in `settings.json`, encrypted with DPAPI on Windows
-  and in a user-only file elsewhere, until you choose **Sign out**.
-- **`--server` runs:** with `--server`, the sign-in is not saved, because it belongs to that server.
+- **Staying signed in:** each server's sign-in is remembered as a refresh token in `settings.json`, encrypted with DPAPI
+  on Windows and in a user-only file elsewhere, until you choose **Sign out**.
+- **Unencrypted servers:** before you type a password for a plain `http://` server outside the local network,
+  the emulator warns that it would travel unencrypted.
+- **Browser sign-in on a Steam Deck:** do it once from Desktop Mode; Gaming Mode then stays signed in.
 - **Banned accounts:** sign-in is refused with the reason and the end date.
 
 <img src="../../public/screenshots/online-sign-in.png" alt="Online menu before signing in: GitHub and Developer sign-in, and the server" width="400">
@@ -31,6 +53,8 @@ under Online → Server or with `--server`). Everything here uses the server's
 | Match history... | Every match with a W/L/D badge and the score |
 | My records... | Your wins, losses and draws per game |
 | Leaderboards... | The top players per game, ranked by verified match wins |
+| Change password... | Servers with password accounts |
+| Servers... | Switch servers or add one (see [Servers](#servers)) |
 | Sign out | |
 
 <table>
@@ -108,7 +132,7 @@ for how a winner is decided.
 
 | Type | Role |
 |---|---|
-| `OnlineClient` | Sign-in, token refresh, REST calls, the SignalR hub connection; mirrors the lobby for the menus. Used from the main thread only; background work posts results through `Poll()`. `Version` counts changes for `LiveMenuScreen`s |
+| `OnlineClient` | Sign-in, token refresh, REST calls, the SignalR hub connection; mirrors the lobby for the menus. Used from the main thread only; background work posts results through `Poll()`. `Version` counts changes for `LiveMenuScreen`s. `Probe` and every sign-in check `/info` (`CompatibilityProblem`); `SetServer` switches servers without revoking the old sign-in; `RefreshTokenChanged` says which server a token belongs to |
 | `OAuthLoopback` | Browser sign-in: loopback TCP listener, PKCE verifier/challenge, state check |
 | `SecretProtector` | DPAPI protection of the saved refresh token |
 | `OnlineMenus` | All Online screens |

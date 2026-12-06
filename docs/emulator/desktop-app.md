@@ -152,7 +152,7 @@ acidboy --ram-diff a.ram b.ram
 | `--no-border`, `--gray`, `--scale`, `--filter`, `--mute` | Display and sound for this run |
 | `--link-local <rom>` | Link a second game side by side in this window |
 | `--link-host [port]`, `--link-join <addr>` | Direct network link (default port 5738) |
-| `--server <url>` | AcidBoy Online server for this run (its sign-in is not saved) |
+| `--server <url>` | AcidBoy Online server for this run. Its sign-in is saved only if the server is in your list (Online > Servers) |
 | `--headless` | No window; prints serial output, stops early on Blargg `Passed`/`Failed` or the Mooneye success signature |
 | `--seconds`, `--screenshot` | Headless: maximum emulated seconds; save the last frame as an image |
 | `--ram-diff <a> <b>` | Compare two RAM dumps ([Win detection](win-detection.md#adding-a-game)) |

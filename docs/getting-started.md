@@ -64,7 +64,8 @@ Both link cables now go through the server. Use the games' Cable Club as on real
 Afterwards, **Online → Match history** shows the match and any trade or battle result.
 
 > Both windows share one settings file, so the window that signs in last is the account remembered
-> for next time. `--server` keeps the sign-in from being saved at all.
+> for next time. `--server` keeps the sign-in from being saved at all, unless that server is also in
+> your list under **Online > Servers**.
 
 ### 3. GitHub sign-in and the admin dashboard (optional)
 

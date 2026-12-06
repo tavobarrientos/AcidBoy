@@ -51,6 +51,7 @@ export default defineConfig({
         {
           label: "Game server",
           items: [
+            { label: "Running your own server", slug: "docs/server/self-hosting" },
             { label: "Overview", slug: "docs/server/overview" },
             { label: "Authentication", slug: "docs/server/authentication" },
             { label: "REST API", slug: "docs/server/api" },

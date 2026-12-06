@@ -2,7 +2,8 @@
 
 JSON over HTTP. Field names are camelCase, and the types live in `AcidBoy.Online.Contracts`
 (`Dtos.cs`). Endpoints marked 🔒 need `Authorization: Bearer <access token>`; without one they
-answer 401, and for a banned account 401 as well.
+answer 401, and for a banned account 401 as well. The `/auth/password` endpoints are rate limited per
+IP address (`Auth:Passwords:RequestsPerMinute`, 429 beyond it).
 
 ## Authentication
 
@@ -14,6 +15,9 @@ answer 401, and for a banned account 401 as well.
 | `GET /auth/complete` | — | Redirect to the loopback URI with `code` and `state` |
 | `POST /auth/token` | `TokenRequest` (`code`, `codeVerifier`) | `TokenResponse`; 401 bad code or verifier; 403 banned |
 | `POST /auth/dev` | `DevLoginRequest` (`name`) | `TokenResponse`; 404 when disabled; 403 banned |
+| `POST /auth/password/register` | `PasswordSignInRequest` (`userName`, `password`) | `TokenResponse`; 400 invalid name or password; 403 registration closed; 409 name taken; 404 when passwords are off |
+| `POST /auth/password/login` | `PasswordSignInRequest` | `TokenResponse`; 401 wrong username or password; 429 locked after repeated failures; 403 banned; 404 when off |
+| `POST /auth/password/change` 🔒 | `PasswordChangeRequest` (`currentPassword`, `newPassword`) | 204; 400 with the reason; 404 when off |
 | `POST /auth/refresh` | `RefreshRequest` (`refreshToken`) | `TokenResponse` with a new refresh token; 401 invalid or expired; 403 banned |
 | `POST /auth/logout` | `RefreshRequest` | 204 |
 | 🔒 `GET /me` | — | `AccountDto` (`id`, `displayName`, `avatarUrl`) |
@@ -71,7 +75,10 @@ Friend changes are also pushed through the [lobby hub](lobby-hub.md) (`FriendUpd
 
 | Path | |
 |---|---|
-| `GET /` | `AcidBoy server` (health check) |
+| `GET /` | `AcidBoy server` |
+| `GET /info` | `ServerInfoDto`: `name`, `motd`, `serverVersion`, `protocolVersion` (`OnlineProtocol.Version`), `passwordSignIn`, `passwordRegistration`. The emulator asks this before adding a server and before signing in, and refuses a different protocol version |
+| `GET /health` | `Healthy` or `Unhealthy` (the server and its database), for monitoring and load balancers |
+| `GET /alive` | `Healthy` while the process runs, without checking the database |
 | `/hubs/lobby` | [Lobby hub](lobby-hub.md) |
 | `/relay/{matchId}?ticket=` | [Link relay](relay.md) |
 | `/admin/...` | [Admin dashboard](../admin/dashboard.md) |
