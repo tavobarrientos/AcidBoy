@@ -93,4 +93,23 @@ public sealed class OptionsTests
         Assert.Contains("--gba-bios", Options.Usage);
         Assert.Contains("--benchmark", Options.Usage);
     }
+
+    [Fact]
+    public void Fullscreen_Is_Unset_By_Default() => Assert.Null(Options.Parse(["game.gb"]).Fullscreen);
+
+    [Fact]
+    public void Fullscreen_And_Windowed_Override_For_One_Run()
+    {
+        Assert.True(Options.Parse(["--fullscreen", "game.gb"]).Fullscreen);
+        Assert.False(Options.Parse(["game.gb", "--windowed"]).Fullscreen);
+        Assert.False(Options.Parse(["--fullscreen", "--windowed"]).Fullscreen); // the last one wins
+        Assert.Equal("game.gb", Options.Parse(["--fullscreen", "game.gb"]).RomPath);
+    }
+
+    [Fact]
+    public void The_Help_Lists_The_Fullscreen_Options()
+    {
+        Assert.Contains("--fullscreen", Options.Usage);
+        Assert.Contains("--windowed", Options.Usage);
+    }
 }

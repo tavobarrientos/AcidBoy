@@ -8,6 +8,8 @@ using AcidBoy.GB.Link;
 using AcidBoy.Desktop.Input;
 using AcidBoy.Desktop.Online;
 using AcidBoy.Desktop.Online.Games;
+using AcidBoy.Desktop.Platform;
+using System.Runtime.InteropServices;
 using AcidBoy.Online;
 using AcidBoy.Online.Games;
 using AcidBoy.Desktop.Ui;
@@ -46,12 +48,16 @@ internal sealed class DesktopApp
     private string? _biosMessage;
     private string? _biosWarnedFor;
 
+    /// <summary>Fullscreen for this run only (--fullscreen/--windowed, or SteamOS Gaming Mode); not saved.</summary>
+    private bool? _fullscreenOverride;
+    private readonly List<PosixSignalRegistration> _signals = [];
+
     private EmulatorSession? _session;
     private readonly GameView _view = new();
     private string? _message;
     private double _messageUntil;
     private bool _paused;
-    private bool _quit;
+    private volatile bool _quit;
     private InputManager _input = null!;
     private bool _waitForInputRelease;
     private int _framesSinceSave;
@@ -100,6 +106,9 @@ internal sealed class DesktopApp
         _filterOverride = options.Filter;
         _muteOverride = options.Mute;
         _biosOverride = options.GbaBiosPath;
+        // Gaming Mode (gamescope) shows one window over the whole screen: start fullscreen there
+        // without changing the saved setting that Desktop Mode uses.
+        _fullscreenOverride = options.Fullscreen ?? (SteamOs.Current.IsGamingMode ? true : null);
 
         _menu.Closed += () =>
         {
@@ -144,7 +153,8 @@ internal sealed class DesktopApp
         _effects.Load();
         UiText.Load();
         _view.Ensure(DefaultScreenWidth, DefaultScreenHeight, CurrentTextureFilter);
-        if (_settings.Fullscreen) Raylib.ToggleBorderlessWindowed();
+        if (_fullscreenOverride ?? _settings.Fullscreen) Raylib.ToggleBorderlessWindowed();
+        HandleTerminationSignals();
 
         if (!AudioOutput.Initialize())
             Raylib.SetTargetFPS((int)Math.Round(DefaultFramesPerSecond)); // no audio to pace us
@@ -189,6 +199,7 @@ internal sealed class DesktopApp
         WriteAutoState();
         _session?.SaveIfDirty(force: true);
         _partner?.SaveIfDirty(force: true);
+        foreach (var signal in _signals) signal.Dispose();
         _net?.Dispose();
         _online.Dispose();
         _settings.Save();
@@ -622,8 +633,31 @@ internal sealed class DesktopApp
     private void ToggleFullscreen()
     {
         Raylib.ToggleBorderlessWindowed();
-        _settings.Fullscreen = Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
+        bool fullscreen = Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
+        if (_fullscreenOverride is not null)
+        {
+            _fullscreenOverride = fullscreen; // chosen for this run: leave the saved setting alone
+            return;
+        }
+        _settings.Fullscreen = fullscreen;
         _settings.Save();
+    }
+
+    /// <summary>
+    /// Turns SIGTERM (Steam's "Exit game", a shutdown), SIGINT and SIGHUP into a normal quit, so the
+    /// game's battery save and the settings are written before the process ends.
+    /// </summary>
+    private void HandleTerminationSignals()
+    {
+        if (OperatingSystem.IsWindows()) return; // the window's close button covers Windows
+        foreach (var signal in new[] { PosixSignal.SIGTERM, PosixSignal.SIGINT, PosixSignal.SIGHUP })
+        {
+            _signals.Add(PosixSignalRegistration.Create(signal, context =>
+            {
+                context.Cancel = true; // keep running until the main loop has saved
+                _quit = true;
+            }));
+        }
     }
 
     private void SetBorder(bool enabled)
@@ -884,6 +918,7 @@ internal sealed class DesktopApp
                 _muteOverride = false;
                 _biosOverride = null;
                 if (fullscreen) Raylib.ToggleBorderlessWindowed();
+                if (_fullscreenOverride is not null) _fullscreenOverride = false;
                 ApplyPalette();
                 SetBorder(_settings.SgbBorder);
                 FitWindow();

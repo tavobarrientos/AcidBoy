@@ -97,6 +97,7 @@ internal sealed class RaylibGamepad(int index) : IGamepad
     internal static GamepadKind KindFromName(string name)
     {
         string n = name.ToLowerInvariant();
+        if (n.Contains("steam")) return GamepadKind.Steam; // Steam Deck, Steam Controller, Steam Input's virtual pads
         if (n.Contains("xbox") || n.Contains("xinput")) return GamepadKind.Xbox;
         if (n.Contains("ps3") || n.Contains("ps4") || n.Contains("ps5") || n.Contains("dualshock")
             || n.Contains("dualsense") || n.Contains("playstation")) return GamepadKind.PlayStation;
