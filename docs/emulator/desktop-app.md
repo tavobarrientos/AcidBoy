@@ -159,10 +159,16 @@ acidboy --ram-diff a.ram b.ram
 
 ## Standalone builds
 
+Every [release](https://github.com/tavobarrientos/AcidBoy/releases) has ready-made builds: a zip for Windows,
+`AcidBoy.app` for macOS (Apple Silicon and Intel), a tar.gz and an AppImage for Linux. They are self-contained,
+so they don't need .NET. The macOS app isn't notarized: the first time, right-click it and choose **Open**. To
+build one yourself:
+
 ```sh
 dotnet publish src/AcidBoy.Desktop -c Release -r win-x64   --self-contained
 dotnet publish src/AcidBoy.Desktop -c Release -r linux-x64 --self-contained
 dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64 --self-contained   # or osx-x64
 ```
 
-Both Raylib-cs and SDL3 ship native libraries for every target.
+Raylib-cs ships native libraries for x64 Windows and Linux and both Macs, but not for ARM Windows or ARM Linux,
+so those aren't built.

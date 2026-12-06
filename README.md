@@ -65,7 +65,11 @@ Load your games, link up with a friend across the room or across the world, and 
 
 ## Quick start
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+**Download:** every [release](https://github.com/tavobarrientos/AcidBoy/releases) has ready-made apps for
+Windows, macOS, Linux (including an AppImage for SteamOS and the Steam Deck), Android and iOS (unsigned, for
+sideloading), plus the server.
+
+**From source:** you need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```sh
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb
@@ -76,13 +80,13 @@ Or start it with no arguments and pick a ROM from the menu. You can also drag a 
 > [!TIP]
 > Press **Esc** (or **Guide**, or **Select + Start** on a controller) at any time to open the menu.
 
-On Android or iOS? See the [Mobile app](docs/emulator/mobile-app.md) for the APK and how to build it.
+On Android or iOS? See the [Mobile app](docs/emulator/mobile-app.md) for installing and building it.
 
 <details>
 <summary><b>Building a standalone app</b></summary>
 
 The frontend uses [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) for the window, graphics and audio and
-[SDL3](https://github.com/ppy/SDL3-CS) for controllers. Both packages ship native libraries for every target:
+[SDL3](https://github.com/ppy/SDL3-CS) for controllers. Both ship native libraries for x64 Windows and Linux and for both Macs (Raylib-cs has none for ARM Windows or Linux):
 
 ```sh
 dotnet publish src/AcidBoy.Desktop -c Release -r win-x64     --self-contained
@@ -562,11 +566,14 @@ deploy/                Self-hosting: docker/ (compose with PostgreSQL and Caddy,
 docs/                  User and developer documentation
 public/                Logo, README banners, screenshots and the GitHub social preview
 site/                  Website: landing page and these docs (Astro + Starlight; docs/ is copied in at build time)
+packaging/             Release packaging: macos/Info.plist (AcidBoy.app), linux/ (AppImage AppRun and .desktop)
 tools/                 make_builtin_skins.py: draws the mobile app's built-in skins (Python + Pillow)
 .github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
                        tests.yml: on pull requests, runs the core, desktop and/or server tests for the code changed
                        mobile.yml: builds the mobile app (Android APK artifact, iOS for the simulator)
                        server.yml: server image to GHCR (amd64 + arm64) and release archives
+                       release.yml: run by hand with a version; builds every app and the server, tags vX.Y.Z,
+                       publishes the GitHub release with notes (scripts/release-notes.sh)
 tests/AcidBoy.Tests    xUnit tests, in Core/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
                        sessions, game library, skin packs and the emulation thread shared with the mobile app)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
@@ -591,7 +598,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
-- The mobile app has no AcidBoy Online, button remapping or save import/export yet, and iOS builds need your own Mac and signing.
+- The mobile app has no AcidBoy Online, button remapping or save import/export yet, and the iOS release is unsigned: install it with a sideloading tool (AltStore, Sideloadly) or build and sign it on your own Mac.
 - On iPhone, finding Wi-Fi players needs a multicast entitlement Apple grants on request; without it, join by address. iOS suspends apps in the background, so a phone link closes about 20 s after leaving the app.
 
 ## Documentation
