@@ -76,8 +76,19 @@ internal sealed class OAuthLoopback : IOAuthBrowser
 
     private static void DefaultOpenBrowser(string url)
     {
-        if (OperatingSystem.IsWindows()) Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        else if (OperatingSystem.IsMacOS()) Process.Start("open", url);
-        else Process.Start("xdg-open", url);
+        try
+        {
+            if (OperatingSystem.IsWindows()) Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            else if (OperatingSystem.IsMacOS()) Process.Start("open", url);
+            else Process.Start("xdg-open", url);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // No browser to open, as can happen in SteamOS Gaming Mode: say what to do instead of
+            // showing the system's error.
+            throw new InvalidOperationException(Platform.SteamOs.Current.IsGamingMode
+                ? "Could not open a web browser. Sign in once from Desktop Mode; Gaming Mode then signs in by itself"
+                : "Could not open a web browser to sign in", ex);
+        }
     }
 }

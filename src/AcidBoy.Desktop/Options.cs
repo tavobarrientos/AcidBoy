@@ -23,6 +23,8 @@ internal sealed class Options
                               (or in Settings) the built-in BIOS runs
           --gray              Use a grayscale palette for DMG games
           --scale <n>         Window scale
+          --fullscreen        Start fullscreen (the default in SteamOS Gaming Mode)
+          --windowed          Start in a window
           --filter <name>     Video filter: none, scanlines, lcd, crt, smooth
           --mute              Mute audio
           --link-host [port]  Host a network link-cable game (default port 5738)
@@ -73,6 +75,8 @@ internal sealed class Options
     /// <summary>The Game Boy Advance BIOS file for this run (--gba-bios), instead of the saved setting.</summary>
     public string? GbaBiosPath { get; private set; }
     public int? Scale { get; private set; }
+    /// <summary>--fullscreen (true) or --windowed (false); null keeps the saved setting.</summary>
+    public bool? Fullscreen { get; private set; }
     public VideoFilter? Filter { get; private set; }
     public bool Mute { get; private set; }
     public bool Headless { get; private set; }
@@ -139,6 +143,8 @@ internal sealed class Options
                 case "--no-border": options.NoBorder = true; break;
                 case "--gba-bios": options.GbaBiosPath = Next(args, ref i); break;
                 case "--mute": options.Mute = true; break;
+                case "--fullscreen": options.Fullscreen = true; break;
+                case "--windowed": options.Fullscreen = false; break;
                 case "--headless": options.Headless = true; break;
                 case "--benchmark": options.Benchmark = options.Headless = true; break;
                 case "--experimental-gba": // accepted so old scripts keep working
