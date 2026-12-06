@@ -1,0 +1,375 @@
+name: Release
+
+# Builds every AcidBoy app and the server, then publishes a GitHub release (docs/development.md, "Releasing").
+# Start it from the Actions tab with a version. The tag vX.Y.Z is made on the chosen commit only after
+# every build has passed, and the notes list the commits since the previous v* tag.
+#
+#   desktop   Windows x64 (zip), Linux x64 (tar.gz), macOS arm64 and x64 (AcidBoy.app, zipped)
+#   appimage  Linux x64 AppImage, for SteamOS / Steam Deck and other distributions
+#   android   APK signed with the release keystore (secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+#             ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)
+#   ios       unsigned IPA, for sideloading tools that sign it
+#   server    server.yml: the ghcr.io image (version, major.minor, latest) and the server archives
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, without the v (1.2.0, or 1.2.0-rc.1 for a prerelease)"
+        required: true
+        type: string
+      ref:
+        description: "Branch, tag or commit to release"
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DESKTOP: src/AcidBoy.Desktop/AcidBoy.Desktop.csproj
+  MOBILE: src/AcidBoy.Mobile/AcidBoy.Mobile.csproj
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      short_version: ${{ steps.version.outputs.short_version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a version like 1.2.0 or 1.2.0-rc.1 (no leading v)."
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+          if (( minor > 99 || patch > 99 )); then
+            echo "::error::Minor and patch must stay below 100 (they make up the Android versionCode)."
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::Tag v$VERSION already exists."
+            exit 1
+          fi
+          {
+            echo "version=$VERSION"
+            echo "short_version=$major.$minor.$patch"
+            # Android needs an ever-growing integer: 1.2.3 is 10203.
+            echo "version_code=$(( major * 10000 + minor * 100 + patch ))"
+            echo "prerelease=$([[ "$VERSION" == *-* ]] && echo true || echo false)"
+            echo "sha=$(git rev-parse HEAD)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Release notes
+        run: |
+          bash .github/scripts/release-notes.sh "${{ steps.version.outputs.version }}" HEAD "$GITHUB_REPOSITORY" > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: notes.md
+
+  desktop:
+    name: Desktop (${{ matrix.rid }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest, name: windows-x64 }
+          - { rid: linux-x64, os: ubuntu-latest, name: linux-x64 }
+          - { rid: osx-arm64, os: macos-latest, name: macos-arm64 }
+          - { rid: osx-x64, os: macos-latest, name: macos-x64 }
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SHORT_VERSION: ${{ needs.prepare.outputs.short_version }}
+      PACKAGE: AcidBoy-${{ needs.prepare.outputs.version }}-${{ matrix.name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish
+        run: >
+          dotnet publish "$DESKTOP" -c Release -r ${{ matrix.rid }} --self-contained
+          -p:Version="$VERSION" -p:DebugType=None -o "publish/$PACKAGE"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "publish/$env:PACKAGE" -DestinationPath "dist/$env:PACKAGE.zip"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          chmod +x "publish/$PACKAGE/acidboy"
+          tar -czf "dist/$PACKAGE.tar.gz" -C publish "$PACKAGE"
+
+      - name: Package (macOS app)
+        if: runner.os == 'macOS'
+        run: |
+          app="bundle/AcidBoy.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
+          cp -R "publish/$PACKAGE/." "$app/Contents/MacOS/"
+          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHORT_VERSION@/$SHORT_VERSION/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+
+          iconset="$RUNNER_TEMP/AcidBoy.iconset"
+          mkdir -p "$iconset"
+          for size in 16 32 128 256 512; do
+            sips -z $size $size src/AcidBoy.Desktop/Assets/icon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+            sips -z $((size * 2)) $((size * 2)) src/AcidBoy.Desktop/Assets/icon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/AcidBoy.icns"
+
+          # Not notarized; an ad-hoc signature keeps Apple Silicon from refusing the bundle outright.
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --keepParent "$app" "dist/$PACKAGE.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  appimage:
+    name: AppImage (SteamOS)
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      # Pinned like the Tailwind CLI: change the versions and hashes together.
+      APPIMAGETOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+      APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+      RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+      RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the AppDir
+        run: |
+          appdir=AcidBoy.AppDir
+          dotnet publish "$DESKTOP" -c Release -r linux-x64 --self-contained \
+            -p:Version="$VERSION" -p:DebugType=None -o "$appdir/usr/bin"
+          chmod +x "$appdir/usr/bin/acidboy"
+          install -m 755 packaging/linux/AppRun "$appdir/AppRun"
+          install -m 644 packaging/linux/acidboy.desktop "$appdir/acidboy.desktop"
+          install -m 644 src/AcidBoy.Desktop/Assets/icon.png "$appdir/acidboy.png"
+          install -Dm 644 packaging/linux/acidboy.desktop "$appdir/usr/share/applications/acidboy.desktop"
+          install -Dm 644 src/AcidBoy.Desktop/Assets/icon.png "$appdir/usr/share/icons/hicolor/256x256/apps/acidboy.png"
+
+      - name: Pack
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL"
+          curl -fsSL -o "$RUNNER_TEMP/runtime" "$RUNTIME_URL"
+          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          echo "$RUNTIME_SHA256  $RUNNER_TEMP/runtime" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          mkdir -p dist
+          # The runner has no FUSE, so the tool runs extracted.
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$RUNNER_TEMP/appimagetool" --no-appstream \
+            --runtime-file "$RUNNER_TEMP/runtime" AcidBoy.AppDir "dist/AcidBoy-$VERSION-x86_64.AppImage"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    name: Android
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Check the signing secrets
+        run: |
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing repository secrets: ${missing[*]} (docs/development.md, Releasing)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - id: dotnet
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch
+
+      - run: dotnet workload install maui-android
+
+      - name: Install the Android SDK parts the build needs
+        run: >
+          dotnet build "$MOBILE" -t:InstallAndroidDependencies -f net10.0-android
+          -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -p:AcceptAndroidSDKLicenses=True
+
+      - name: Publish (signed with the release key)
+        run: |
+          keystore="$RUNNER_TEMP/acidboy.keystore"
+          base64 -d <<< "$ANDROID_KEYSTORE_BASE64" > "$keystore"
+          dotnet publish "$MOBILE" -f net10.0-android -c Release -o out \
+            -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" \
+            -p:AndroidKeyStore=true \
+            -p:AndroidSigningKeyStore="$keystore" \
+            -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" \
+            -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD \
+            -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD \
+            -p:ApplicationDisplayVersion="$VERSION" \
+            -p:ApplicationVersion="$VERSION_CODE"
+          rm -f "$keystore"
+          mkdir -p dist
+          cp out/*-Signed.apk "dist/AcidBoy-$VERSION-android.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+
+  ios:
+    name: iOS (unsigned IPA)
+    needs: prepare
+    runs-on: macos-26
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SHORT_VERSION: ${{ needs.prepare.outputs.short_version }}
+      VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - id: dotnet
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}" --roll-forward latestPatch
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      # Keep in step with mobile.yml: newer workload sets need a newer Xcode than the runner has.
+      - run: dotnet workload install maui-ios --version 10.0.401
+
+      # A device build with code signing off; sideloading tools (AltStore, Sideloadly) sign it with the user's ID.
+      # iOS wants a numeric CFBundleShortVersionString, so prereleases show their X.Y.Z.
+      - name: Build
+        run: >
+          dotnet build "$MOBILE" -f net10.0-ios -c Release -r ios-arm64 -p:AcidBoyIosOnly=true
+          -p:ValidateXcodeVersion=false -p:EnableCodeSigning=false
+          -p:ApplicationDisplayVersion="$SHORT_VERSION" -p:ApplicationVersion="$VERSION_CODE"
+
+      - name: Package the IPA
+        run: |
+          app="$(find src/AcidBoy.Mobile/bin/Release/net10.0-ios/ios-arm64 -maxdepth 1 -name '*.app' -type d | head -n 1)"
+          if [[ -z "$app" ]]; then echo "::error::No .app bundle was built."; exit 1; fi
+          mkdir -p ipa/Payload dist
+          cp -R "$app" ipa/Payload/
+          (cd ipa && zip -qry "../dist/AcidBoy-$VERSION-ios-unsigned.ipa" Payload)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios
+          path: dist/*
+          if-no-files-found: error
+
+  server:
+    name: Server
+    needs: prepare
+    uses: ./.github/workflows/server.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  release:
+    name: Publish the release
+    needs: [prepare, desktop, appimage, android, ios, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Collect the files
+        run: |
+          mkdir -p dist
+          find artifacts -type f ! -name notes.md ! -name 'SHA256SUMS*' -exec cp {} dist/ \;
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -l dist
+
+      - name: Create the release and the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prerelease=()
+          [[ "${{ needs.prepare.outputs.prerelease }}" == true ]] && prerelease=(--prerelease)
+          # --target makes the tag v$VERSION on the exact commit that was built.
+          gh release create "v$VERSION" dist/* \
+            --target "${{ needs.prepare.outputs.sha }}" \
+            --title "AcidBoy $VERSION" \
+            --notes-file artifacts/release-notes/notes.md \
+            "${prerelease[@]}"

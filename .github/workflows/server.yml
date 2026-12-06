@@ -4,13 +4,13 @@ name: Server
 #
 #   image     ghcr.io/<owner>/acidboy-server for linux/amd64 and linux/arm64. Pushed as "edge"
 #             from main, and as "latest" plus the version (1.2.3, 1.2) from v* tags. Pull requests
-#             only build it.
-#   binaries  self-contained linux-x64, linux-arm64 and win-x64 archives with the systemd files,
-#             attached to the GitHub release on v* tags (manual runs keep them as artifacts).
+#             only build it. Releases (release.yml calls this workflow with a version) push "latest"
+#             plus the version (1.2.3, 1.2); prereleases push only their version.
+#   binaries  self-contained linux-x64, linux-arm64 and win-x64 archives with the systemd files, kept as an
+#             artifact on releases and manual runs; release.yml attaches them to the GitHub release.
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths:
       - src/server/AcidBoy.Server/**
       - src/server/AcidBoy.Online.Contracts/**
@@ -31,12 +31,22 @@ on:
       - Directory.Build.props
       - .github/workflows/server.yml
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version (1.2.3 or 1.2.3-rc.1)
+        required: true
+        type: string
+      ref:
+        description: Commit to build
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: server-${{ github.ref }}
+  group: server-${{ inputs.version && format('release-{0}', inputs.version) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -52,6 +62,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: docker/setup-buildx-action@v4
 
@@ -59,10 +71,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/acidboy-server
+          flavor: latest=false
           tags: |
-            type=edge,branch=main
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=edge,branch=main,enable=${{ inputs.version == '' }}
+            type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=raw,value=latest,enable=${{ inputs.version != '' && !contains(inputs.version, '-') }}
             type=ref,event=pr
 
       - if: github.event_name != 'pull_request'
@@ -78,7 +92,7 @@ jobs:
           file: src/server/Dockerfile
           platforms: linux/amd64,linux/arm64
           # -p:Version needs a version number, not "edge" or "pr-12".
-          build-args: VERSION=${{ startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.version || format('0.0.0-dev.{0}', github.run_number) }}
+          build-args: VERSION=${{ inputs.version || format('0.0.0-dev.{0}', github.run_number) }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -87,20 +101,24 @@ jobs:
 
   binaries:
     name: Binaries
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: inputs.version != '' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 
       - name: Publish
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; else version="0.0.0-${GITHUB_SHA::7}"; fi
+          version="${RELEASE_VERSION:-0.0.0-${GITHUB_SHA::7}}"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           mkdir -p dist
           for rid in linux-x64 linux-arm64 win-x64; do
@@ -120,13 +138,3 @@ jobs:
         with:
           name: acidboy-server-${{ env.VERSION }}
           path: dist/
-
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Another workflow may be creating the same release.
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes || true
-          mv dist/SHA256SUMS.txt dist/acidboy-server-SHA256SUMS.txt
-          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- AcidBoy.app for the release workflow (.github/workflows/release.yml), which replaces @VERSION@ and
+     @SHORT_VERSION@. The self-contained build goes in Contents/MacOS, the icon in Contents/Resources. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>AcidBoy</string>
+  <key>CFBundleDisplayName</key>
+  <string>AcidBoy</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.barrientos.acidboy.desktop</string>
+  <key>CFBundleExecutable</key>
+  <string>acidboy</string>
+  <key>CFBundleIconFile</key>
+  <string>AcidBoy</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@SHORT_VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.games</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>

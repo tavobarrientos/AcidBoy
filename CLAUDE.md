@@ -101,6 +101,11 @@ desktop's settings, except window, remapping and online ones; a setting added to
   `Platforms/iOS` (`AcidBoy.Mobile.Apple`): `AVAudioEngine` source node, GameController, `AppleBleLink` (CoreBluetooth;
   only builds on macOS, so check it in CI).
 - `.github/workflows/mobile.yml` builds the APK (artifact) on Linux and the iOS simulator app on macOS.
+- `.github/workflows/release.yml` (manual, with a version input) builds every app (desktop zips/tar.gz, `AcidBoy.app`
+  from `packaging/macos`, the AppImage from `packaging/linux`, the APK signed from the `ANDROID_*` secrets, an unsigned
+  IPA), calls `server.yml` (`workflow_call`) for the image and archives, then `gh release create --target` makes the
+  tag and the release with notes from `.github/scripts/release-notes.sh` (commits since the last `v*` tag, grouped by
+  subject prefix). Guide: `docs/development.md`, "Releasing".
 
 ### Desktop (`src/AcidBoy.Desktop`)
 
@@ -156,7 +161,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 - **`AcidBoy.Server`** is ASP.NET Core:
   - **Auth:** `TokenService` issues a JWT (15 min) plus a rotating hashed refresh token. `OAuthSetup` runs the providers, `/auth/{provider}/start`, `/auth/complete` and `/auth/token`. `/auth/dev` works only with `Auth:EnableDevLogin`.
   - **Passwords:** `Auth/PasswordAuth.cs` (`PasswordAccounts`, `PasswordCredential` entity, identity `local:<name>`) behind `Auth:Passwords:Enabled`: `/auth/password/register`, `/login`, `/change`, rate limited per IP, with lockout. The admin login page posts to `/admin/login/password`.
-  - **Self-hosting:** `SelfHosting.cs` maps `/info`, `/health` and `/alive`, and reads `Server`, `ReverseProxy` and `DataProtection:KeysPath`. `src/server/Dockerfile` (built from the repo root), `deploy/docker` (compose with Caddy), `deploy/systemd`; `.github/workflows/server.yml` publishes the GHCR image and release archives. Guide: `docs/server/self-hosting.md`.
+  - **Self-hosting:** `SelfHosting.cs` maps `/info`, `/health` and `/alive`, and reads `Server`, `ReverseProxy` and `DataProtection:KeysPath`. `src/server/Dockerfile` (built from the repo root), `deploy/docker` (compose with Caddy), `deploy/systemd`; `.github/workflows/server.yml` publishes the GHCR image (`edge` from main) and, called by `release.yml`, the versioned image and release archives. Guide: `docs/server/self-hosting.md`.
   - **`LobbyState`:** a singleton holding in-memory presence, channels, rooms, chat and challenges, behind one lock. Hub messages are sent after the lock is released.
   - **`LobbyHub`:** SignalR at `/hubs/lobby`. Users are identified by the JWT `sub` claim.
   - **`LinkRelay`:** `/relay/{matchId}?ticket=` pairs two WebSockets and copies frames unchanged.

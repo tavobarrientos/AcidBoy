@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AcidBoy
+GenericName=Game Boy emulator
+Comment=Game Boy, Game Boy Color and Super Game Boy emulator
+Exec=acidboy %f
+Icon=acidboy
+Terminal=false
+Categories=Game;Emulator;
+Keywords=gameboy;emulator;gbc;sgb;
+MimeType=application/x-gameboy-rom;application/x-gameboy-color-rom;
