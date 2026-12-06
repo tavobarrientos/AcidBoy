@@ -1,0 +1,42 @@
+# AcidBoy Online server without Docker. Install (see docs/server/self-hosting.md):
+#   sudo useradd --system --home /opt/acidboy-server --shell /usr/sbin/nologin acidboy
+#   sudo mkdir -p /opt/acidboy-server
+#   sudo tar -xzf acidboy-server-<version>-linux-x64.tar.gz -C /opt/acidboy-server
+#   sudo install -D -m 600 server.env.example /etc/acidboy/server.env   # then edit it
+#   sudo cp acidboy-server.service /etc/systemd/system/
+#   sudo systemctl enable --now acidboy-server
+# Put a reverse proxy with HTTPS (Caddy, nginx) in front; the server listens on 127.0.0.1:5280.
+
+[Unit]
+Description=AcidBoy Online server
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=acidboy
+Group=acidboy
+WorkingDirectory=/opt/acidboy-server
+ExecStart=/opt/acidboy-server/AcidBoy.Server
+EnvironmentFile=/etc/acidboy/server.env
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5280
+# Data Protection keys in /var/lib/acidboy-server/keys: admin sign-ins survive restarts.
+StateDirectory=acidboy-server
+Environment=DataProtection__KeysPath=/var/lib/acidboy-server/keys
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the server only needs its state directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

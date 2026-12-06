@@ -1,0 +1,10 @@
+# Only the server is built into an image (src/server/Dockerfile); keep the build context small.
+**
+!Directory.Build.props
+!src/server/AcidBoy.Online.Contracts/**
+!src/server/AcidBoy.Server/**
+**/bin/
+**/obj/
+**/node_modules/
+src/server/AcidBoy.Server/wwwroot/admin.css
+src/server/AcidBoy.Server/appsettings.Development.json

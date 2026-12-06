@@ -1,0 +1,7 @@
+# Caddy gets and renews the HTTPS certificate for the domain by itself; the domain's DNS must point
+# at this machine and ports 80 and 443 must be open. WebSockets (the lobby and the link relay) pass
+# through without extra settings. With ACIDBOY_DOMAIN=localhost, Caddy uses its own local certificate.
+{$ACIDBOY_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy server:8080
+}

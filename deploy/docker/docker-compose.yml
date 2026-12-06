@@ -1,0 +1,73 @@
+# AcidBoy Online on your own server: the server, PostgreSQL and Caddy (automatic HTTPS).
+#
+#   cp .env.example .env     # then fill it in: domain, passwords, signing key
+#   docker compose up -d
+#
+# Players add https://<your domain> under Online > Servers. See docs/server/self-hosting.md.
+name: acidboy
+
+services:
+  server:
+    image: ghcr.io/tavobarrientos/acidboy-server:${ACIDBOY_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__AcidBoy: Host=postgres;Database=acidboy;Username=acidboy;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env};GSS Encryption Mode=Disable
+      Auth__SigningKey: ${ACIDBOY_SIGNING_KEY:?set ACIDBOY_SIGNING_KEY in .env (openssl rand -base64 32)}
+      Server__Name: ${ACIDBOY_NAME:-}
+      Server__Motd: ${ACIDBOY_MOTD:-}
+      Auth__Passwords__Enabled: ${ACIDBOY_PASSWORDS:-true}
+      Auth__Passwords__Registration: ${ACIDBOY_REGISTRATION:-Open}
+      Admin__Bootstrap__0: ${ADMIN_BOOTSTRAP:-}
+      Auth__Providers__github__ClientId: ${GITHUB_CLIENT_ID:-}
+      Auth__Providers__github__ClientSecret: ${GITHUB_CLIENT_SECRET:-}
+      Auth__Providers__discord__ClientId: ${DISCORD_CLIENT_ID:-}
+      Auth__Providers__discord__ClientSecret: ${DISCORD_CLIENT_SECRET:-}
+      Auth__Providers__google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      Auth__Providers__google__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
+      # Only Caddy can reach the server (it publishes no port), so its forwarded headers are trusted.
+      ReverseProxy__TrustAll: "true"
+    volumes:
+      - server-data:/data  # Data Protection keys: admin sign-ins and OAuth survive restarts
+    # To reach the server without Caddy (e.g. testing on this machine), uncomment:
+    # ports:
+    #   - "8080:8080"
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: acidboy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: acidboy
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acidboy -d acidboy"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      ACIDBOY_DOMAIN: ${ACIDBOY_DOMAIN:?set ACIDBOY_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  server-data:
+  postgres-data:
+  caddy-data:
+  caddy-config:
