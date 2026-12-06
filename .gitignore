@@ -8,3 +8,6 @@ obj/
 *.gbc
 TestResults/
 src/server/AcidBoy.Server/wwwroot/admin.css
+
+# Self-hosting secrets (deploy/docker/.env.example is the template)
+deploy/docker/.env

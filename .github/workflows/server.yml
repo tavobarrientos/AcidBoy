@@ -1,0 +1,130 @@
+name: Server
+
+# Packages the AcidBoy Online server for people who run their own (docs/server/self-hosting.md):
+#
+#   image     ghcr.io/<owner>/acidboy-server for linux/amd64 and linux/arm64. Pushed as "edge"
+#             from main, and as "latest" plus the version (1.2.3, 1.2) from v* tags. Pull requests
+#             only build it.
+#   binaries  self-contained linux-x64, linux-arm64 and win-x64 archives with the systemd files,
+#             attached to the GitHub release on v* tags (manual runs keep them as artifacts).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - src/server/AcidBoy.Server/**
+      - src/server/AcidBoy.Online.Contracts/**
+      - src/server/Dockerfile
+      - deploy/**
+      - .dockerignore
+      - Directory.Build.props
+      - .github/workflows/server.yml
+  pull_request:
+    paths:
+      - src/server/AcidBoy.Server/**
+      - src/server/AcidBoy.Online.Contracts/**
+      - src/server/Dockerfile
+      - deploy/**
+      - .dockerignore
+      - Directory.Build.props
+      - .github/workflows/server.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/acidboy-server
+          tags: |
+            type=edge,branch=main
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=ref,event=pr
+
+      - if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: src/server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          # -p:Version needs a version number, not "edge" or "pr-12".
+          build-args: VERSION=${{ startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.version || format('0.0.0-dev.{0}', github.run_number) }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  binaries:
+    name: Binaries
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; else version="0.0.0-${GITHUB_SHA::7}"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p dist
+          for rid in linux-x64 linux-arm64 win-x64; do
+            out="publish/acidboy-server-$version-$rid"
+            dotnet publish src/server/AcidBoy.Server -c Release -r "$rid" --self-contained -p:Version="$version" -o "$out"
+            cp deploy/systemd/server.env.example "$out/"
+            if [[ "$rid" == win-* ]]; then
+              (cd publish && zip -qr "../dist/acidboy-server-$version-$rid.zip" "acidboy-server-$version-$rid")
+            else
+              cp deploy/systemd/acidboy-server.service "$out/"
+              tar -czf "dist/acidboy-server-$version-$rid.tar.gz" -C "$out" .
+            fi
+          done
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: acidboy-server-${{ env.VERSION }}
+          path: dist/
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Another workflow may be creating the same release.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes || true
+          mv dist/SHA256SUMS.txt dist/acidboy-server-SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
