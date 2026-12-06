@@ -9,6 +9,8 @@ An ASP.NET Core (.NET 10) application with PostgreSQL. It serves four things fro
 | Link relay | `/relay/{matchId}` | WebSockets | [Link relay](relay.md) |
 | Admin dashboard | `/admin` | Blazor Server, Tailwind CSS v4, cookie auth | [Admin dashboard](../admin/dashboard.md) |
 
+<img src="../../public/screenshots/admin-overview.png" alt="Admin dashboard overview: players online, accounts, matches per day, how matches ended and the most played games" width="720">
+
 ```mermaid
 flowchart TB
     subgraph Server["AcidBoy.Server"]
@@ -88,6 +90,8 @@ dotnet run --project src/server/AcidBoy.AppHost          # dashboard on http://l
 | `postgres` | PostgreSQL 17 container, volume `acidboy-aspire-db`, kept between runs (persistent lifetime) |
 | `acidboy` | The database; passed to the server as `ConnectionStrings:AcidBoy` |
 | `server` | `AcidBoy.Server` on http://localhost:5280 (its launch profile), started once the database is up. Links to the server and `/admin` |
+
+<img src="../../public/screenshots/aspire-dashboard.png" alt="Aspire dashboard: the postgres container, the acidboy database and the server, all running, with links to the server and the admin dashboard" width="720">
 
 The PostgreSQL password is generated on the first run and kept in the AppHost's user secrets
 (`dotnet user-secrets list --project src/server/AcidBoy.AppHost`). The server's other settings come
