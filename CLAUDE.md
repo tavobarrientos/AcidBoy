@@ -132,6 +132,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 
 - **`Online/`** is the AcidBoy Online client:
   - `OnlineClient` handles sign-in, tokens, the SignalR lobby hub and REST calls. It mirrors the lobby for the menus and is used from the main thread only.
+  - Servers: `Settings.OnlineServers` (`SavedServer`: URL, name, protected refresh token) and `OnlineCurrentServer`; there is no default server. `SetServer` switches without revoking, and `RefreshTokenChanged` carries the server's `Uri`. `--server` saves only if it matches a saved server.
   - Background work posts results through `Poll()`, which runs every frame next to `PollNetworkLink`.
   - `Version` counts changes, and `LiveMenuScreen` rebuilds its items when it changes.
   - Test hooks in the constructor take an HTTP handler, a relay connector and hub transport options.
@@ -150,8 +151,11 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 
 - **`AcidBoy.Online.Contracts`** holds the DTOs and the `LobbyServer`/`LobbyClient` hub method names.
   - The desktop references it, so wire changes affect both sides.
+  - `OnlineProtocol.Version`: the emulator checks it against `GET /info` (`ServerInfoDto`) before adding a server and before every sign-in. Bump it when the online wire format changes.
 - **`AcidBoy.Server`** is ASP.NET Core:
   - **Auth:** `TokenService` issues a JWT (15 min) plus a rotating hashed refresh token. `OAuthSetup` runs the providers, `/auth/{provider}/start`, `/auth/complete` and `/auth/token`. `/auth/dev` works only with `Auth:EnableDevLogin`.
+  - **Passwords:** `Auth/PasswordAuth.cs` (`PasswordAccounts`, `PasswordCredential` entity, identity `local:<name>`) behind `Auth:Passwords:Enabled`: `/auth/password/register`, `/login`, `/change`, rate limited per IP, with lockout. The admin login page posts to `/admin/login/password`.
+  - **Self-hosting:** `SelfHosting.cs` maps `/info`, `/health` and `/alive`, and reads `Server`, `ReverseProxy` and `DataProtection:KeysPath`. `src/server/Dockerfile` (built from the repo root), `deploy/docker` (compose with Caddy), `deploy/systemd`; `.github/workflows/server.yml` publishes the GHCR image and release archives. Guide: `docs/server/self-hosting.md`.
   - **`LobbyState`:** a singleton holding in-memory presence, channels, rooms, chat and challenges, behind one lock. Hub messages are sent after the lock is released.
   - **`LobbyHub`:** SignalR at `/hubs/lobby`. Users are identified by the JWT `sub` claim.
   - **`LinkRelay`:** `/relay/{matchId}?ticket=` pairs two WebSockets and copies frames unchanged.

@@ -59,8 +59,16 @@ Development) and environment variables (`Auth__SigningKey` and so on).
 | `Auth:AccessTokenLifetime` | `00:15:00` | |
 | `Auth:RefreshTokenLifetime` | `60.00:00:00` | |
 | `Auth:EnableDevLogin` | `true` in Development | Name-only sign-in. **Never enable on a public server** |
+| `Auth:Passwords:Enabled` | `false` | Username and password accounts; see [Authentication](authentication.md#username-and-password) |
+| `Auth:Passwords:Registration` | `Open` | `Open` (players create accounts) or `Closed` (staff do, in the dashboard) |
+| `Auth:Passwords:MaxFailedAttempts`, `LockoutDuration`, `RequestsPerMinute` | `5`, `00:05:00`, `10` | Lockout after wrong passwords, and the per-IP rate limit |
 | `Auth:Providers:{github,discord,google}:ClientId/ClientSecret` | empty | OAuth apps; a provider without both is hidden |
-| `Admin:Bootstrap` | empty | Identities that are always Admins, e.g. `["github:580551"]` |
+| `Admin:Bootstrap` | empty | Identities that are always Admins, e.g. `["github:580551", "local:owner"]` |
+| `Server:Name` | the host name | How the server introduces itself in the emulator (`/info`) |
+| `Server:Motd` | empty | Message of the day, shown in the emulator's Online menu |
+| `ReverseProxy:KnownProxies`, `KnownNetworks` | empty | Proxies (addresses, or networks in CIDR) whose `X-Forwarded-For`/`-Proto` are trusted, besides this machine |
+| `ReverseProxy:TrustAll` | `false` | Trust forwarded headers from anyone; only when nothing but the proxy can reach the server (the Docker setup) |
+| `DataProtection:KeysPath` | empty (in memory) | Folder for the keys behind the admin cookie and OAuth state, so they survive restarts. `/data/keys` in the Docker image |
 | `Relay:WaitForPartner` | `00:00:30` | How long the first player waits for the second at the relay |
 | `Relay:IdleTimeout` | `00:10:00` | A relayed match with no traffic for this long ends |
 
@@ -76,18 +84,29 @@ dotnet run --project src/server/AcidBoy.Server           # http://localhost:5280
 
 ## Deploying
 
-1. **Put it behind HTTPS.** A reverse proxy (nginx, Caddy, a cloud load balancer) is fine:
-   - `X-Forwarded-For` and `X-Forwarded-Proto` are honored;
-   - the proxy must pass WebSockets through for `/hubs/lobby`, `/relay/*` and `/admin/_blazor`.
+[Running your own server](self-hosting.md) is the step-by-step guide: the Docker image with
+PostgreSQL and Caddy (`deploy/docker`), or the release archives with systemd (`deploy/systemd`).
+`.github/workflows/server.yml` publishes the image to `ghcr.io/tavobarrientos/acidboy-server` and the
+archives to the releases. In short:
+
+1. **Put it behind HTTPS.** A reverse proxy (Caddy, nginx, a cloud load balancer) is fine:
+   - `X-Forwarded-For` and `X-Forwarded-Proto` are honored from this machine, or from the proxies in
+     `ReverseProxy`;
+   - the proxy must pass WebSockets through for `/hubs/lobby`, `/relay/*` and `/admin/_blazor`;
+   - use a whole (sub)domain: the server can't run under a path.
 2. **Set production configuration:**
-   - `ASPNETCORE_ENVIRONMENT=Production`;
+   - `ASPNETCORE_ENVIRONMENT=Production` (the default outside `dotnet run`);
    - a real `Auth:SigningKey`;
    - the connection string;
-   - OAuth credentials whose callbacks point at `https://<host>/auth/callback/<provider>`;
-   - `Admin:Bootstrap`.
-3. **Leave `Auth:EnableDevLogin` off**, which is its default outside Development.
+   - a sign-in: `Auth:Passwords:Enabled`, or OAuth credentials whose callbacks point at
+     `https://<host>/auth/callback/<provider>`;
+   - `Admin:Bootstrap`;
+   - `DataProtection:KeysPath`.
+3. **Leave `Auth:EnableDevLogin` off**, which is its default outside Development. The server logs a
+   warning if it is on.
 4. **Run one instance**; see above.
-5. **Building the server** needs network access once per Tailwind version, to download the CLI (or
+5. **Monitor** `/health` (server and database) or `/alive` (process only).
+6. **Building the server** needs network access once per Tailwind version, to download the CLI (or
    build with `-p:AcidBoySkipTailwind=true` and ship a previously generated `wwwroot/admin.css`).
 
 WebSocket keep-alives ping every 10 s and drop a peer that hasn't answered for 20 s more, so a

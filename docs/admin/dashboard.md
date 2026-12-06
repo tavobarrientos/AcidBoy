@@ -7,7 +7,8 @@ A web dashboard at **`/admin`** for the people who run an AcidBoy server. It is 
 
 | Rule | How it is enforced |
 |---|---|
-| Staff sign in with **GitHub only** | `/admin/login/github` starts the shared GitHub OAuth handler and marks the round trip as an admin sign-in (in the encrypted OAuth state). `/admin/signin-complete` accepts only that, from the GitHub handler (issuer `GitHub`) |
+| Staff sign in with **GitHub** | `/admin/login/github` starts the shared GitHub OAuth handler and marks the round trip as an admin sign-in (in the encrypted OAuth state). `/admin/signin-complete` accepts only that, from the GitHub handler (issuer `GitHub`) |
+| ... or with a **username and password** | When password accounts are on, the login page has a form posting to `/admin/login/password` (antiforgery token, the same lockout and rate limit as the game's sign-in) |
 | Only staff get in | A player who signs in is sent to *Access denied* and gets no dashboard cookie |
 | Game tokens never work here | The dashboard runs in its own `/admin` pipeline branch that only reads its own cookie; JWTs are not looked at |
 | The developer name-only sign-in never works here | It produces game tokens only |
@@ -16,6 +17,12 @@ A web dashboard at **`/admin`** for the people who run an AcidBoy server. It is 
 | Changes are protected | Forms carry an antiforgery token (logout is a POST); actions are limited to 30 per staff member per minute; every change is written to the audit log in the same transaction |
 
 ### Setting up the first admin
+
+With password accounts (the [Docker setup](../server/self-hosting.md#becoming-admin)): set
+`Admin:Bootstrap:0` to `local:<username>`, create that account in the emulator (allowed even with
+closed registration), then sign in to `/admin` with it.
+
+With GitHub:
 
 1. Create a GitHub OAuth app with the callback `https://<host>/auth/callback/github` (or
    `http://localhost:5280/auth/callback/github` locally).
@@ -30,7 +37,17 @@ A web dashboard at **`/admin`** for the people who run an AcidBoy server. It is 
 3. Open `/admin` and sign in with GitHub.
 
 Bootstrap identities are always Admins: they are promoted at startup and on sign-in. Add more staff
-from the **Roles** page. They need a GitHub sign-in on record, from the emulator or the dashboard.
+from the **Roles** page. They need a sign-in on record (GitHub or a password account), from the emulator or the dashboard.
+
+### Password accounts
+
+When `Auth:Passwords:Enabled` is on, Admins manage password accounts on the **Players** pages:
+- **New password account** (Players) creates an account and shows its temporary password once. With
+  closed registration this is how players get accounts.
+- **Reset password** (a player with a `local:` login) replaces the password with a temporary one,
+  shown once, and signs the player out everywhere.
+
+Both are written to the audit log (`PasswordCreate`, `PasswordReset`).
 
 ## Roles
 

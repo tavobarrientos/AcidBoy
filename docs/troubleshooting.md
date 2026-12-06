@@ -24,7 +24,10 @@
 
 | Symptom | Likely cause and fix |
 |---|---|
-| Only "Sign in with Developer" is offered | No OAuth provider is configured on the server (`Auth:Providers:*`), or the server isn't in Development for the developer option |
+| Online only offers "Add a server..." | No server is in your list yet; add one (see [Online client › Servers](emulator/online-client.md#servers)) |
+| "No AcidBoy server answers at this address" | Wrong address or scheme (`http://` vs `https://`), or the server predates `/info`; `curl <server>/info` should print JSON |
+| "This server is older/newer than this app" | The server and the emulator speak different AcidBoy Online versions; update the side that is behind |
+| Only "Sign in with Developer" is offered | No OAuth provider or password accounts are configured on the server (`Auth:Providers:*`, `Auth:Passwords:Enabled`), or the server isn't in Development for the developer option |
 | "Sign-in failed or expired. Start again from AcidBoy." | The browser step took too long or was opened twice; start again |
 | GitHub says the redirect URI doesn't match | The OAuth app's callback must be exactly `<server>/auth/callback/github` |
 | "This account is banned until …" | A moderator banned the account; it can sign in again when the ban ends or is lifted |
