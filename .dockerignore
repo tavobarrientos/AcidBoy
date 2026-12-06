@@ -2,6 +2,7 @@
 **
 !Directory.Build.props
 !src/server/AcidBoy.Online.Contracts/**
+!src/server/AcidBoy.ServiceDefaults/**
 !src/server/AcidBoy.Server/**
 **/bin/
 **/obj/

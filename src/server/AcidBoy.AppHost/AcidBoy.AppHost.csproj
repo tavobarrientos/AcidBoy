@@ -1,0 +1,19 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+
+  <!-- Development orchestration: PostgreSQL, the server (game API, lobby, relay, /admin) and the Aspire dashboard. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UserSecretsId>acidboy-apphost</UserSecretsId>
+    <!-- The dashboard and orchestrator come from NuGet, so plain dotnet run works without the Aspire CLI. -->
+    <NoWarn>$(NoWarn);ASPIRE010</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="13.6.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AcidBoy.Server\AcidBoy.Server.csproj" />
+  </ItemGroup>
+
+</Project>

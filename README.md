@@ -322,10 +322,14 @@ can sign in with a username and password, so no OAuth app is needed.
 For development, the server (`src/server/AcidBoy.Server`) is ASP.NET Core with PostgreSQL:
 
 ```sh
-docker compose -f src/server/docker-compose.yml up -d     # PostgreSQL for development
-dotnet run --project src/server/AcidBoy.Server             # http://localhost:5280, applies migrations
+dotnet run --project src/server/AcidBoy.AppHost            # .NET Aspire: PostgreSQL + server on :5280 + dashboard
 dotnet run --project src/AcidBoy.Desktop -c Release -- --server http://localhost:5280
 ```
+
+The Aspire AppHost needs Docker. It starts PostgreSQL, runs the server once the database is up (it
+applies migrations), and opens the Aspire dashboard with logs, traces, metrics and links to the server
+and its `/admin` dashboard. Without Aspire, `docker compose -f src/server/docker-compose.yml up -d`
+starts PostgreSQL and `dotnet run --project src/server/AcidBoy.Server` the server.
 
 > [!NOTE]
 > In Development, the server enables **Sign in with Developer** (a name, no password), so you can test without OAuth apps.
@@ -550,7 +554,9 @@ src/server
   AcidBoy.Server       ASP.NET Core server: auth (JWT + refresh tokens, OAuth), SignalR lobby hub,
                        WebSocket link relay, EF Core / PostgreSQL (Data/Migrations)
     Admin/             Staff dashboard: Blazor Server components, Tailwind CSS v4 styles, AdminService
-  docker-compose.yml   Development database
+  AcidBoy.AppHost      .NET Aspire AppHost: PostgreSQL, the server and the Aspire dashboard for development
+  AcidBoy.ServiceDefaults  OpenTelemetry and service discovery for the server
+  docker-compose.yml   Development database (without Aspire)
   Dockerfile           Server image (built from the repository root)
 deploy/                Self-hosting: docker/ (compose with PostgreSQL and Caddy, .env.example), systemd/
 docs/                  User and developer documentation

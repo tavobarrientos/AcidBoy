@@ -19,7 +19,8 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestN
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windowed (no ROM: opens the menu)
 dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
 dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app alone; -c Release -t:Run to deploy (Debug runs too slowly on a phone), net10.0-ios on macOS
-docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # server on :5280
+dotnet run --project src/server/AcidBoy.AppHost                          # Aspire: PostgreSQL + server on :5280 + dashboard on :15280 (needs Docker)
+docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # same, without Aspire
 cd site && npm install && npm run dev                                     # website (landing + docs) on :4321
 dotnet ef migrations add <Name> --project src/server/AcidBoy.Server --output-dir Data/Migrations          # local tool (dotnet tool restore)
 ```
@@ -175,6 +176,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - **Enforcement:** bans go through `ModerationCache` (checked in JwtBearer `OnTokenValidated`), `TokenService.RevokeAllAsync`, `LinkRelay.EndMatchesFor` (`MatchEndReason.Moderated`) and `LobbyState.DisconnectAccountAsync`. Mutes and kicks also live in `LobbyState`. Players see `LobbyClient.Notice` messages.
   - **Pages** derive from `AdminPage`, which wraps actions in `RunAsync` and runs timer refreshes in `RefreshAsync`, one database operation at a time.
   - **Styles:** Tailwind v4 through the standalone CLI in the `AcidBoyTailwind` MSBuild target. The version and SHA-256 are pinned in the csproj, and the output `wwwroot/admin.css` is gitignored. Skip the step with `-p:AcidBoySkipTailwind=true`.
+- **Aspire:** `AcidBoy.AppHost` (Aspire 13.6, the release line on net10) runs a persistent PostgreSQL 17 container (volume `acidboy-aspire-db`, generated password in the AppHost's user secrets) and the server, passing the database as `ConnectionStrings:AcidBoy`. `AcidBoy.ServiceDefaults` adds OpenTelemetry (exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set) and service discovery; health checks stay in `SelfHosting`. `Program.cs` calls `AddServiceDefaults` and `EnrichNpgsqlDbContext` (retries and its health check off: the services use their own transactions, and `DatabaseHealthCheck` covers the database). The `Dockerfile` copies the ServiceDefaults project too.
 - Server tests use `ServerFixture`: a Testcontainers Postgres plus `WebApplicationFactory`, with SignalR over long polling. `[DockerFact]` skips them without Docker.
 - `LiveServerTests` run only when `ACIDBOY_SERVER_URL` is set.
 

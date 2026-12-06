@@ -14,6 +14,7 @@ on:
     paths:
       - src/server/AcidBoy.Server/**
       - src/server/AcidBoy.Online.Contracts/**
+      - src/server/AcidBoy.ServiceDefaults/**
       - src/server/Dockerfile
       - deploy/**
       - .dockerignore
@@ -23,6 +24,7 @@ on:
     paths:
       - src/server/AcidBoy.Server/**
       - src/server/AcidBoy.Online.Contracts/**
+      - src/server/AcidBoy.ServiceDefaults/**
       - src/server/Dockerfile
       - deploy/**
       - .dockerignore

@@ -48,7 +48,8 @@
 | Symptom | Likely cause and fix |
 |---|---|
 | Won't start: "Auth:SigningKey must be …" | Set a base64 key of 32+ bytes |
-| Can't connect to the database | Start PostgreSQL (`docker compose -f src/server/docker-compose.yml up -d`) and check `ConnectionStrings:AcidBoy` |
+| Can't connect to the database | Start PostgreSQL (`dotnet run --project src/server/AcidBoy.AppHost`, or `docker compose -f src/server/docker-compose.yml up -d`) and check `ConnectionStrings:AcidBoy` |
+| Aspire AppHost: `postgres` never starts | Start Docker. If you deleted the AppHost's user secrets, the new password no longer matches the kept volume: remove the `acidboy-aspire-db` volume and the `postgres-*` container |
 | Port 5280 (or 5000) already in use | Another app uses it; change `applicationUrl` in `Properties/launchSettings.json` or `--urls` |
 | `dotnet build` can't copy files: "used by another process" | The server is running from that build; stop it first |
 | "Failed executing DbCommand" once on a new database | EF probing for its migrations table; harmless |

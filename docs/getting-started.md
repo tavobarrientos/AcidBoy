@@ -41,6 +41,18 @@ dotnet test tests/AcidBoy.Server.Tests     # server tests; need Docker (skipped 
 ### 1. Database and server
 
 ```sh
+dotnet run --project src/server/AcidBoy.AppHost          # Aspire: PostgreSQL + server, dashboard opens in the browser
+```
+
+The [.NET Aspire](https://aspire.dev) AppHost starts PostgreSQL in Docker, waits for it, and runs the
+server on <http://localhost:5280>. The Aspire dashboard (<http://localhost:15280>, or the login link
+printed in the console) shows each resource's state, logs, traces and metrics, with links to the server
+and its admin dashboard at `/admin`. Stopping the AppHost stops the server; the PostgreSQL container
+and its volume (`acidboy-aspire-db`) are kept for the next run.
+
+Without Aspire, run the database and server yourself:
+
+```sh
 docker compose -f src/server/docker-compose.yml up -d    # PostgreSQL on localhost:5432
 dotnet run --project src/server/AcidBoy.Server           # http://localhost:5280
 ```

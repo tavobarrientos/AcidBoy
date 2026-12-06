@@ -13,10 +13,12 @@ WORKDIR /src
 # Restore first, so the package layer is reused while only the code changes.
 COPY Directory.Build.props ./
 COPY src/server/AcidBoy.Online.Contracts/AcidBoy.Online.Contracts.csproj src/server/AcidBoy.Online.Contracts/
+COPY src/server/AcidBoy.ServiceDefaults/AcidBoy.ServiceDefaults.csproj src/server/AcidBoy.ServiceDefaults/
 COPY src/server/AcidBoy.Server/AcidBoy.Server.csproj src/server/AcidBoy.Server/
 RUN dotnet restore src/server/AcidBoy.Server -a $TARGETARCH
 
 COPY src/server/AcidBoy.Online.Contracts/ src/server/AcidBoy.Online.Contracts/
+COPY src/server/AcidBoy.ServiceDefaults/ src/server/AcidBoy.ServiceDefaults/
 COPY src/server/AcidBoy.Server/ src/server/AcidBoy.Server/
 RUN dotnet publish src/server/AcidBoy.Server -c Release -a $TARGETARCH --no-restore --no-self-contained \
         -p:Version=$VERSION -o /app \
