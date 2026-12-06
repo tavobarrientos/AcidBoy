@@ -54,9 +54,12 @@ public sealed class ServerFixture : IAsyncLifetime
 {
     /// <summary>Promoted to Admin by configuration (Admin:Bootstrap).</summary>
     public const string BootstrapIdentity = "github:bootstrap-test-1";
+    /// <summary>A password account name that is a bootstrap Admin (it may register even when registration is closed).</summary>
+    public const string BootstrapUserName = "bootstrap-boss";
     public const string SigningKey = "dGVzdC1zaWduaW5nLWtleS10ZXN0LXNpZ25pbmcta2V5LTEyMzQ1Njc4OTA=";
     private PostgreSqlContainer? _db;
     private WebApplicationFactory<Program>? _factory;
+    private WebApplicationFactory<Program>? _passwords, _closedPasswords;
 
     public WebApplicationFactory<Program> Factory => _factory ?? throw new InvalidOperationException("Docker is not available");
 
@@ -73,13 +76,28 @@ public sealed class ServerFixture : IAsyncLifetime
             web.UseSetting("Auth:EnableDevLogin", "true");
             web.UseSetting("Relay:WaitForPartner", "00:00:03");
             web.UseSetting("Admin:Bootstrap:0", BootstrapIdentity);
+            web.UseSetting("Admin:Bootstrap:1", $"local:{BootstrapUserName}");
+            web.UseSetting("Auth:Passwords:RequestsPerMinute", "100000"); // every test request comes from one address
             web.ConfigureTestServices(TestAdminHandler.Register);
         });
         _factory.CreateClient().Dispose(); // starts the server and runs the migrations
     }
 
+    /// <summary>The same server and database with password accounts on and open registration.</summary>
+    public WebApplicationFactory<Program> PasswordServer => _passwords ??= Factory.WithWebHostBuilder(web =>
+        web.UseSetting("Auth:Passwords:Enabled", "true"));
+
+    /// <summary>Password accounts on, registration closed (staff create accounts).</summary>
+    public WebApplicationFactory<Program> ClosedPasswordServer => _closedPasswords ??= Factory.WithWebHostBuilder(web =>
+    {
+        web.UseSetting("Auth:Passwords:Enabled", "true");
+        web.UseSetting("Auth:Passwords:Registration", "Closed");
+    });
+
     public async Task DisposeAsync()
     {
+        if (_passwords is not null) await _passwords.DisposeAsync();
+        if (_closedPasswords is not null) await _closedPasswords.DisposeAsync();
         if (_factory is not null) await _factory.DisposeAsync();
         if (_db is not null) await _db.DisposeAsync();
     }

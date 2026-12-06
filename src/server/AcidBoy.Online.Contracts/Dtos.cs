@@ -73,7 +73,15 @@ public static class AuthProviders
     public const string Google = "google";
     /// <summary>Name-only login without a password, for development servers only.</summary>
     public const string Dev = "dev";
+    /// <summary>Username and password accounts kept by the server (<c>/auth/password/*</c>).</summary>
+    public const string Password = "password";
 }
+
+/// <summary><c>POST /auth/password/login</c> and <c>/auth/password/register</c>.</summary>
+public sealed record PasswordSignInRequest(string UserName, string Password);
+
+/// <summary><c>POST /auth/password/change</c>, signed in.</summary>
+public sealed record PasswordChangeRequest(string CurrentPassword, string NewPassword);
 
 public sealed record AccountDto(Guid Id, string DisplayName, string? AvatarUrl);
 

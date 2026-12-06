@@ -58,6 +58,30 @@ public sealed class ExternalLogin
     public Account? Account { get; set; }
 }
 
+/// <summary>
+/// A username and password account's credentials. The account also has an <see cref="ExternalLogin"/>
+/// with provider "local" and the username, so bootstrap Admins and lookups work as for OAuth.
+/// </summary>
+public sealed class PasswordCredential
+{
+    public Guid AccountId { get; set; }
+    public Account? Account { get; set; }
+
+    /// <summary>Lowercase; unique.</summary>
+    public required string UserName { get; set; }
+
+    /// <summary>ASP.NET Core Identity's PasswordHasher format (PBKDF2 with a salt).</summary>
+    public required string PasswordHash { get; set; }
+
+    /// <summary>Wrong passwords since the last success or lockout.</summary>
+    public int FailedAttempts { get; set; }
+
+    /// <summary>Sign-in is refused until this time after too many wrong passwords.</summary>
+    public DateTimeOffset? LockedUntil { get; set; }
+
+    public DateTimeOffset ChangedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class RefreshToken
 {
     public long Id { get; set; }

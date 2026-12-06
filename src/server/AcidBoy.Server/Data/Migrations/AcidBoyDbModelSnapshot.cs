@@ -342,6 +342,38 @@ namespace AcidBoy.Server.Data.Migrations
                     b.ToTable("MatchResults");
                 });
 
+            modelBuilder.Entity("AcidBoy.Server.Data.PasswordCredential", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("AccountId");
+
+                    b.HasIndex("UserName")
+                        .IsUnique();
+
+                    b.ToTable("PasswordCredentials");
+                });
+
             modelBuilder.Entity("AcidBoy.Server.Data.PlayerGameRecord", b =>
                 {
                     b.Property<Guid>("AccountId")
@@ -484,6 +516,17 @@ namespace AcidBoy.Server.Data.Migrations
                         .HasForeignKey("MatchId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("AcidBoy.Server.Data.PasswordCredential", b =>
+                {
+                    b.HasOne("AcidBoy.Server.Data.Account", "Account")
+                        .WithOne()
+                        .HasForeignKey("AcidBoy.Server.Data.PasswordCredential", "AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Account");
                 });
 
             modelBuilder.Entity("AcidBoy.Server.Data.PlayerGameRecord", b =>
