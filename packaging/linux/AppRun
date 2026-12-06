@@ -1,0 +1,4 @@
+#!/bin/sh
+# Entry point of the AcidBoy AppImage: the self-contained desktop build lives in usr/bin.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/bin/acidboy" "$@"
