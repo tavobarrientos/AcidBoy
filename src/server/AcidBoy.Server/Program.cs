@@ -11,12 +11,20 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults(); // telemetry and service discovery; exported to the Aspire dashboard under the AppHost
 builder.AddSelfHosting(); // /info, health checks, trusted proxies, persistent Data Protection keys
 
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.Section));
 builder.Services.Configure<RelayOptions>(builder.Configuration.GetSection(RelayOptions.Section));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDbContext<AcidBoyDb>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("AcidBoy")));
+// Database traces and metrics. No retrying execution strategy: the services use their own transactions.
+// No health check either: SelfHosting has DatabaseHealthCheck.
+builder.EnrichNpgsqlDbContext<AcidBoyDb>(settings =>
+{
+    settings.DisableRetry = true;
+    settings.DisableHealthChecks = true;
+});
 
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AccountService>();

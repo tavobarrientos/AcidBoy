@@ -142,6 +142,8 @@ jobs:
       - name: Check Docker
         run: docker info --format 'Docker {{.ServerVersion}}'
       - run: dotnet test tests/AcidBoy.Server.Tests --logger "console;verbosity=normal"
+      # The Aspire AppHost has no tests; check that it still builds.
+      - run: dotnet build src/server/AcidBoy.AppHost
 
   result:
     name: Tests

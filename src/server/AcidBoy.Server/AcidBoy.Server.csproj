@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.6.5" />
     <PackageReference Include="AspNet.Security.OAuth.Discord" Version="10.1.0" />
     <PackageReference Include="AspNet.Security.OAuth.GitHub" Version="10.1.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.15" />
@@ -18,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AcidBoy.Online.Contracts\AcidBoy.Online.Contracts.csproj" />
+    <ProjectReference Include="..\AcidBoy.ServiceDefaults\AcidBoy.ServiceDefaults.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -77,10 +77,34 @@ secrets in user-secrets or environment variables, never in `appsettings.json`.
 
 ## Running
 
+With [.NET Aspire](https://aspire.dev), one command runs everything (needs Docker):
+
+```sh
+dotnet run --project src/server/AcidBoy.AppHost          # dashboard on http://localhost:15280
+```
+
+| Resource | What it is |
+|---|---|
+| `postgres` | PostgreSQL 17 container, volume `acidboy-aspire-db`, kept between runs (persistent lifetime) |
+| `acidboy` | The database; passed to the server as `ConnectionStrings:AcidBoy` |
+| `server` | `AcidBoy.Server` on http://localhost:5280 (its launch profile), started once the database is up. Links to the server and `/admin` |
+
+The PostgreSQL password is generated on the first run and kept in the AppHost's user secrets
+(`dotnet user-secrets list --project src/server/AcidBoy.AppHost`). The server's other settings come
+from its own `appsettings.Development.json` and user secrets, as without Aspire.
+
+`AcidBoy.ServiceDefaults` adds OpenTelemetry (ASP.NET Core, HttpClient, runtime and EF Core/Npgsql)
+and service discovery to the server. Telemetry is exported only when `OTEL_EXPORTER_OTLP_ENDPOINT`
+is set, which the AppHost does. The AppHost watches the server's own `/health`.
+
+Without Aspire:
+
 ```sh
 docker compose -f src/server/docker-compose.yml up -d    # PostgreSQL 17, volume acidboy-db
 dotnet run --project src/server/AcidBoy.Server           # http://localhost:5280 (launchSettings)
 ```
+
+The two setups use different volumes, so their data is separate.
 
 ## Deploying
 

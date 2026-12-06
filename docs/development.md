@@ -48,7 +48,9 @@ AcidBoy/
 │   │   └── Platforms/                Android (activity, AudioTrack, BLE) and iOS (AVAudioEngine, GameController, CoreBluetooth)
 │   │
 │   └── server/
-│       ├── docker-compose.yml        PostgreSQL for development
+│       ├── docker-compose.yml        PostgreSQL for development (without Aspire)
+│       ├── AcidBoy.AppHost/          .NET Aspire AppHost: PostgreSQL + server + dashboard for development
+│       ├── AcidBoy.ServiceDefaults/  OpenTelemetry and service discovery for the server
 │       ├── AcidBoy.Online.Contracts/ DTOs, hub method names, GameKeys (shared with the emulator)
 │       └── AcidBoy.Server/           ASP.NET Core
 │           ├── Program.cs            Startup and wiring
