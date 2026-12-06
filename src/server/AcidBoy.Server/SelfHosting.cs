@@ -45,7 +45,7 @@ public sealed class ReverseProxyOptions
 /// <summary>What a server run by anyone needs: trusted proxies, persistent keys, health checks and <c>/info</c>.</summary>
 public static class SelfHosting
 {
-    public const string InfoPath = "/info";
+    public const string InfoPath = OnlineProtocol.InfoPath;
     public const string HealthPath = "/health";
     public const string AlivePath = "/alive";
 

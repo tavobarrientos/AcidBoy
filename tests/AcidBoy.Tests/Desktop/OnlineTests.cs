@@ -196,6 +196,111 @@ public class OAuthLoopbackTests
 
 public class OnlineSettingsTests
 {
+    private static Settings LoadJson(string json)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"acidboy-settings-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, json);
+        try
+        {
+            return Settings.Load(path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void There_Is_No_Server_Until_The_Player_Adds_One()
+    {
+        var settings = LoadJson("{}");
+        Assert.Empty(settings.OnlineServers);
+        Assert.Null(settings.CurrentServer);
+    }
+
+    [Fact]
+    public void The_Old_Single_Server_And_Its_Sign_In_Become_The_First_Entry()
+    {
+        var settings = LoadJson("""
+            { "OnlineServerUrl": "play.example.org", "OnlineRefreshToken": "saved-token" }
+            """);
+        var entry = Assert.Single(settings.OnlineServers);
+        Assert.Equal("http://play.example.org/", entry.Url);
+        Assert.Equal("saved-token", entry.RefreshToken);
+        Assert.Same(entry, settings.CurrentServer);
+        Assert.Null(settings.OnlineServerUrl); // not written back
+        Assert.Null(settings.OnlineRefreshToken);
+    }
+
+    [Fact]
+    public void The_Old_Default_Nobody_Signed_In_To_Is_Dropped()
+    {
+        Assert.Empty(LoadJson("""{ "OnlineServerUrl": "http://localhost:5280/" }""").OnlineServers);
+        Assert.Single(LoadJson("""{ "OnlineServerUrl": "http://localhost:5280/", "OnlineRefreshToken": "t" }""").OnlineServers);
+    }
+
+    [Fact]
+    public void Server_Lists_Are_Cleaned_Up()
+    {
+        var settings = LoadJson("""
+            {
+              "OnlineServers": [
+                { "Url": "https://a.example", "Name": "A", "RefreshToken": "" },
+                { "Url": "https://A.example/" },
+                { "Url": "ftp://bad" },
+                { "Url": "b.example:5280", "Name": " " }
+              ],
+              "OnlineCurrentServer": "https://gone.example/"
+            }
+            """);
+        Assert.Equal(["https://a.example/", "http://b.example:5280/"], settings.OnlineServers.Select(s => s.Url));
+        Assert.Null(settings.OnlineServers[0].RefreshToken);
+        Assert.Null(settings.OnlineServers[1].Name);
+        Assert.Equal("https://a.example/", settings.CurrentServer!.Url); // a missing current server falls back to the first
+    }
+
+    [Fact]
+    public void Servers_Are_Added_Found_And_Removed()
+    {
+        var settings = LoadJson("{}");
+        var a = settings.AddServer(new Uri("https://a.example/"), "A");
+        var b = settings.AddServer(new Uri("https://b.example/"), "B");
+        Assert.Same(b, settings.CurrentServer);
+        Assert.Same(a, settings.AddServer(new Uri("https://A.EXAMPLE/"), null)); // the same server; its name stays
+        Assert.Equal("A", a.Name);
+        Assert.Same(a, settings.FindServer(new Uri("https://a.example/")));
+
+        settings.RemoveServer(new Uri("https://a.example/"));
+        Assert.Same(b, settings.CurrentServer);
+        settings.RemoveServer(new Uri("https://b.example/"));
+        Assert.Null(settings.CurrentServer);
+    }
+
+    [Theory]
+    [InlineData(OnlineProtocol.Version, null)]
+    [InlineData(OnlineProtocol.Version - 1, "This server is older")]
+    [InlineData(OnlineProtocol.Version + 1, "This server is newer")]
+    public void Servers_With_Another_Protocol_Version_Are_Refused(int version, string? problem)
+    {
+        string? found = OnlineClient.CompatibilityProblem(new ServerInfoDto("S", null, "1.0", version, false, false));
+        if (problem is null) Assert.Null(found);
+        else Assert.StartsWith(problem, found);
+    }
+
+    [Theory]
+    [InlineData("https://play.example.org/", false)]
+    [InlineData("http://localhost:5280/", false)]
+    [InlineData("http://127.0.0.1:5280/", false)]
+    [InlineData("http://192.168.1.20:5280/", false)]
+    [InlineData("http://10.0.0.7/", false)]
+    [InlineData("http://172.20.0.2/", false)]
+    [InlineData("http://gameboy.local/", false)]
+    [InlineData("http://play.example.org/", true)]
+    [InlineData("http://203.0.113.9/", true)]
+    [InlineData("http://172.32.0.1/", true)]
+    public void Passwords_To_Plain_Http_On_The_Internet_Are_Flagged(string server, bool insecure) =>
+        Assert.Equal(insecure, OnlineClient.IsInsecure(new Uri(server)));
+
     [Theory]
     [InlineData("localhost:5000", "http://localhost:5000/")]
     [InlineData("https://acidboy.example", "https://acidboy.example/")]

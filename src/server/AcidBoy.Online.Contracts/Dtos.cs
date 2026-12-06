@@ -92,6 +92,9 @@ public sealed record AccountDto(Guid Id, string DisplayName, string? AvatarUrl);
 public static class OnlineProtocol
 {
     public const int Version = 1;
+
+    /// <summary>Anonymous <see cref="ServerInfoDto"/>: the first thing a client asks a server.</summary>
+    public const string InfoPath = "/info";
 }
 
 /// <summary>

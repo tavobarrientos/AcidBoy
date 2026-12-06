@@ -10,9 +10,11 @@ namespace AcidBoy.Server.Tests;
 [Collection(ServerCollection.Name)]
 public class OnlineClientTests(ServerFixture server)
 {
-    private OnlineClient Create() => new(server.Factory.Server.BaseAddress,
-        handlerFactory: () => server.Factory.Server.CreateHandler(),
-        relayConnector: (uri, ct) => server.Factory.Server.CreateWebSocketClient().ConnectAsync(uri, ct),
+    private OnlineClient Create() => Create(server.Factory);
+
+    private static OnlineClient Create(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory) => new(factory.Server.BaseAddress,
+        handlerFactory: () => factory.Server.CreateHandler(),
+        relayConnector: (uri, ct) => factory.Server.CreateWebSocketClient().ConnectAsync(uri, ct),
         hubOptions: o => o.Options.Transports = HttpTransportType.LongPolling);
 
     private static void WaitFor(Func<bool> condition, params OnlineClient[] clients)
@@ -32,7 +34,7 @@ public class OnlineClientTests(ServerFixture server)
         using var red = Create();
         using var blue = Create();
         string? redToken = null;
-        red.RefreshTokenChanged += t => redToken = t;
+        red.RefreshTokenChanged += (_, t) => redToken = t;
         MatchReadyDto? redReady = null, blueReady = null;
         red.MatchReady += r => redReady = r;
         blue.MatchReady += r => blueReady = r;
@@ -90,7 +92,7 @@ public class OnlineClientTests(ServerFixture server)
         string name = "resume-" + Guid.NewGuid().ToString("N")[..8];
         using (var first = Create())
         {
-            first.RefreshTokenChanged += t => token = t;
+            first.RefreshTokenChanged += (_, t) => token = t;
             first.SignInDev(name);
             WaitFor(() => first.IsOnline, first);
         }
@@ -98,7 +100,7 @@ public class OnlineClientTests(ServerFixture server)
 
         using var second = Create();
         string? latest = token;
-        second.RefreshTokenChanged += t => latest = t;
+        second.RefreshTokenChanged += (_, t) => latest = t;
         second.Resume(token!);
         WaitFor(() => second.IsOnline, second);
         Assert.Equal(name, second.Account!.DisplayName);
@@ -111,6 +113,88 @@ public class OnlineClientTests(ServerFixture server)
         using var third = Create();
         third.Resume(token!); // the first token was already rotated away
         WaitFor(() => third.State == OnlineState.SignedOut && third.LastError is not null, third);
+    }
+
+    [DockerFact]
+    public void Adding_A_Server_Checks_That_It_Is_A_Compatible_AcidBoy_Server()
+    {
+        using var client = new OnlineClient(null, handlerFactory: () => server.Factory.Server.CreateHandler());
+        Assert.Null(client.Server);
+
+        ServerInfoDto? info = null;
+        string? error = "pending";
+        client.Probe(server.Factory.Server.BaseAddress, (i, e) => (info, error) = (i, e));
+        WaitFor(() => error != "pending", client);
+        Assert.Null(error);
+        Assert.Equal(OnlineProtocol.Version, info!.ProtocolVersion);
+
+        // Something else answers at this path: no /info there.
+        error = "pending";
+        client.Probe(new Uri(server.Factory.Server.BaseAddress, "not-acidboy/"), (i, e) => (info, error) = (i, e));
+        WaitFor(() => error != "pending", client);
+        Assert.StartsWith("No AcidBoy server answers", error);
+        Assert.Null(info);
+    }
+
+    [DockerFact]
+    public void Signing_In_Checks_The_Server_First()
+    {
+        using var client = Create();
+        client.SetServer(new Uri(server.Factory.Server.BaseAddress, "not-acidboy/"));
+        WaitFor(() => client.LastError is not null, client);
+        Assert.StartsWith("No AcidBoy server answers", client.LastError);
+
+        client.SetServer(server.Factory.Server.BaseAddress);
+        WaitFor(() => client.Providers.Count > 0, client);
+        Assert.Equal(OnlineProtocol.Version, client.Info!.ProtocolVersion);
+        Assert.Null(client.LastError);
+    }
+
+    [DockerFact]
+    public void Players_Create_A_Password_Account_And_Sign_In_From_The_Emulator()
+    {
+        string name = "emu-" + Guid.NewGuid().ToString("N")[..8];
+        using (var first = Create(server.PasswordServer))
+        {
+            first.Register(name, "a long password");
+            WaitFor(() => first.IsOnline, first);
+            Assert.True(first.Info!.PasswordSignIn);
+        }
+
+        using var second = Create(server.PasswordServer);
+        second.SignInPassword(name, "wrong password");
+        WaitFor(() => second.State == OnlineState.SignedOut && second.LastError is not null, second);
+        Assert.Equal("Wrong username or password.", second.LastError);
+
+        second.SignInPassword(name, "a long password");
+        WaitFor(() => second.IsOnline, second);
+        Assert.Equal(name, second.Account!.DisplayName);
+
+        string? changeError = "pending";
+        second.ChangePassword("a long password", "another long password", e => changeError = e);
+        WaitFor(() => changeError != "pending", second);
+        Assert.Null(changeError);
+    }
+
+    [DockerFact]
+    public void Switching_Servers_Keeps_Each_Sign_In()
+    {
+        using var client = Create();
+        var events = new List<(Uri Server, string? Token)>();
+        client.RefreshTokenChanged += (s, t) => events.Add((s, t));
+        client.SignInDev("switch-" + Guid.NewGuid().ToString("N")[..8]);
+        WaitFor(() => client.IsOnline, client);
+        var home = server.Factory.Server.BaseAddress;
+        string token = events.Last(e => e.Server == home).Token!;
+
+        // Away to another server and back: the sign-in was neither forgotten nor revoked.
+        client.SetServer(new Uri(home, "elsewhere/"));
+        Assert.DoesNotContain(events, e => e.Token is null);
+        Assert.Equal(OnlineState.SignedOut, client.State);
+
+        client.SetServer(home, token);
+        WaitFor(() => client.IsOnline, client);
+        Assert.All(events, e => Assert.Equal(home, e.Server));
     }
 
     [DockerFact]
