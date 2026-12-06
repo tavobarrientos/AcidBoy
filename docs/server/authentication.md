@@ -100,3 +100,5 @@ other endpoint are refused as above.
 The dashboard has its own sign-in (GitHub, or a staff member's username and password) and cookie,
 separate from the game's tokens. See
 [Admin dashboard › Access](../admin/dashboard.md#access).
+
+<img src="../../public/screenshots/admin-login.png" alt="Staff sign-in page: username and password, or Sign in with GitHub" width="400">

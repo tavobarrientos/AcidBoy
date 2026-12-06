@@ -13,6 +13,13 @@ constants in `AcidBoy.Online.Contracts` (`LobbyServer`, `LobbyClient`).
 - **Presence** is `Online` or `InMatch`, and friends are told when it changes.
 - **Live state is in memory** (`LobbyState`, one lock; messages are sent after releasing it).
 
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/online-lobby.png" alt="A channel in the emulator: the players in it and the games they have loaded" width="400"><br><sub>A channel, as the emulator shows it</sub></td>
+    <td align="center"><img src="../../public/screenshots/online-chat.png" alt="Lobby chat open over a running game" width="400"><br><sub>Lobby chat over the game</sub></td>
+  </tr>
+</table>
+
 ## Client → server
 
 | Method | Arguments → result | Notes |
@@ -73,6 +80,13 @@ sequenceDiagram
 
 Both players are marked `InMatch` until the relay session ends. If neither reaches the relay, the
 match ends as `NeverConnected` after twice the relay's wait time.
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/online-challenge.png" alt="A challenge pop-up over the game: Y to accept, N to decline" width="400"><br><sub><code>ChallengeReceived</code>: the pop-up player B sees</sub></td>
+    <td align="center"><img src="../../public/screenshots/online-linked.png" alt="The game running with the linked indicator in the corner" width="400"><br><sub>After <code>MatchReady</code>: linked through the relay</sub></td>
+  </tr>
+</table>
 
 ## Connection lifecycle
 

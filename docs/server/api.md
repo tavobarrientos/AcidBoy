@@ -27,6 +27,15 @@ reason use `ErrorResponse` (`error`).
 
 ## Matches and results
 
+The emulator's match history and match pages are drawn from `GET /me/matches` and `GET /me/matches/{id}`:
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/match-history.png" alt="Match history in the emulator" width="400"><br><sub><code>GET /me/matches</code></sub></td>
+    <td align="center"><img src="../../public/screenshots/match-detail.png" alt="A match in the emulator, with its rounds" width="400"><br><sub><code>GET /me/matches/{id}</code></sub></td>
+  </tr>
+</table>
+
 | Method and path | Body | Answer |
 |---|---|---|
 | 🔒 `GET /me/matches?page=0` | — | `[MatchSummaryDto]`, 20 per page, newest first |

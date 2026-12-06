@@ -46,6 +46,15 @@ Results come from the players' emulators ([Win detection](../emulator/win-detect
    from all their decided matches. Duplicate or late reports therefore never double-count. Each game's
    leaderboard cache is invalidated at the same time.
 
+A match in the admin dashboard. Round 1 counts for nothing because the two emulators disagreed; round 2 is
+verified, so lena wins 0-1 when the match ends:
+
+<img src="../../public/screenshots/admin-match.png" alt="A match page: the result, both players with their ROMs, the timeline, and two results, one marked Reports differ and one Verified" width="720">
+
+A player's records, rebuilt from their decided matches:
+
+<img src="../../public/screenshots/admin-player.png" alt="A player page: account, moderation, records per game and recent matches" width="720">
+
 Old payloads without a `game` field get it from the host's cartridge title. At startup, finished
 matches with results but no outcome are decided.
 
@@ -56,6 +65,8 @@ matches with results but no outcome are decided.
   from 5 decided matches), then to the most recent player.
 - **Size:** up to 100 entries.
 - **Caching:** results are cached for 60 s, with a version per game so a new result appears at once.
+
+<img src="../../public/screenshots/admin-leaderboards.png" alt="The Tetris leaderboard in the admin dashboard: rank, player, wins, losses, draws, win rate and rounds won" width="720">
 
 ## Migrations
 
