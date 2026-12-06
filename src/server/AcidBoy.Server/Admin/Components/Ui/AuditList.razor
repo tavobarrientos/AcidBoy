@@ -11,7 +11,8 @@ else
                 <div class="flex items-center justify-between gap-3">
                     <span>
                         <PlayerLink Id="r.ActorId" Name="@r.ActorName" />
-                        <span class="text-zinc-500">@Verb(r.Action)</span>
+                        @* Blazor drops the whitespace between elements, so the spaces around the verb are part of it. *@
+                        <span class="text-zinc-500">@($" {Verb(r.Action)} ")</span>
                         @if (r.TargetAccountId is { } target)
                         {
                             <PlayerLink Id="target" Name="@r.Target" />
