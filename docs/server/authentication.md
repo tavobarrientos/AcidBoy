@@ -87,7 +87,7 @@ A banned account:
 - **is refused at once:** every authenticated request checks the ban (`ModerationCache`, refreshed
   within 30 s and cleared the moment a moderator acts), so live access tokens stop working immediately;
 - **loses its sessions:** a ban revokes all of the account's refresh tokens, disconnects its lobby
-  connections and ends its relayed links. See [Admin dashboard › Moderation](../admin/dashboard.md#moderation).
+  connections and ends its relayed links. See [Moderation](../admin/moderation.md).
 
 The ban message is sent over the lobby connection, which closes one second later (`LobbyState.NoticeGrace`).
 A long-polling client fetches messages with a new request each time, so in that second its "receive"

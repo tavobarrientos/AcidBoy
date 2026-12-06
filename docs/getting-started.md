@@ -10,7 +10,7 @@
 
 The first build of the server downloads the Tailwind CSS CLI (about 110 MB, once per version) for
 the admin dashboard's styles. Offline, add `-p:AcidBoySkipTailwind=true` (see
-[Admin dashboard › Styling](admin/dashboard.md#styling)).
+[How the dashboard is built › Styling](admin/implementation.md#styling)).
 
 ## Play a game
 
