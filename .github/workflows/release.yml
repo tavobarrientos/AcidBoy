@@ -116,9 +116,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # One executable holding the app and the .NET runtime, next to the native raylib and SDL3 libraries.
       - name: Publish
         run: >
-          dotnet publish "$DESKTOP" -c Release -r ${{ matrix.rid }} --self-contained
+          dotnet publish "$DESKTOP" -c Release -r ${{ matrix.rid }} --self-contained -p:PublishSingleFile=true
           -p:Version="$VERSION" -p:DebugType=None -o "publish/$PACKAGE"
 
       - name: Package (Windows)
@@ -184,7 +185,7 @@ jobs:
       - name: Build the AppDir
         run: |
           appdir=AcidBoy.AppDir
-          dotnet publish "$DESKTOP" -c Release -r linux-x64 --self-contained \
+          dotnet publish "$DESKTOP" -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true \
             -p:Version="$VERSION" -p:DebugType=None -o "$appdir/usr/bin"
           chmod +x "$appdir/usr/bin/acidboy"
           install -m 755 packaging/linux/AppRun "$appdir/AppRun"
@@ -356,7 +357,8 @@ jobs:
       - name: Collect the files
         run: |
           mkdir -p dist
-          find artifacts -type f ! -name notes.md ! -name 'SHA256SUMS*' -exec cp {} dist/ \;
+          # Only the release files: not the notes, the server's own checksums or a Docker build record.
+          find artifacts -type f ! -name notes.md ! -name 'SHA256SUMS*' ! -name '*.dockerbuild' -exec cp {} dist/ \;
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -l dist
 
