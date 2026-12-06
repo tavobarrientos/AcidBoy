@@ -3,8 +3,9 @@ namespace AcidBoy.Desktop.Ui;
 /// <summary>
 /// Cross-platform file picker: lists folders and ROMs (.gb, .gbc, .sgb, .gba), files of given extensions (save states),
 /// or every file (the GBA BIOS); or, made with <see cref="ChooseFolder"/>, only folders, with a "Use this folder" item.
-/// On Windows, going up from a drive root shows the list of drives. Type a letter to jump to matching entries;
-/// Backspace goes to the parent folder.
+/// Going up from the top shows the drives on Windows, and places (home, SD cards and other mounts) elsewhere. Type a
+/// letter to jump to matching entries; Backspace (controller: X) goes to the parent folder, and the controller's Y goes
+/// straight to the drives or places.
 /// </summary>
 internal sealed class FileBrowserScreen : MenuScreen
 {
@@ -17,8 +18,10 @@ internal sealed class FileBrowserScreen : MenuScreen
     private readonly IReadOnlyList<string>? _extensions; // null = every file
     private readonly string _emptyLabel;
     private readonly Action<string>? _onFolderChosen; // folder mode: no files listed
-    private string? _directory; // null = drive list (Windows)
+    private string? _directory; // null = drive list (Windows) or places (elsewhere)
     private string? _error;
+    private bool _padHelp;
+    private string _padHelpText = "";
 
     /// <param name="everyFile">Lists every file instead of only ROMs.</param>
     public FileBrowserScreen(string? startDirectory, Action<string> onFileChosen, string title = "Open ROM", bool everyFile = false)
@@ -50,16 +53,18 @@ internal sealed class FileBrowserScreen : MenuScreen
 
     /// <summary>
     /// A folder picker: folders only, each opened with "Use this folder" first (selected), which calls
-    /// <paramref name="onFolderChosen"/> with the folder shown. The drive list has no such item.
+    /// <paramref name="onFolderChosen"/> with the folder shown. The list of drives or places has no such item.
     /// </summary>
     public static FileBrowserScreen ChooseFolder(string? startDirectory, Action<string> onFolderChosen, string title) =>
         new(startDirectory, _ => { }, title, [], "(no folders here)", onFolderChosen);
 
-    public override string? Subtitle => _error ?? _directory ?? "Drives";
+    private static string TopName => OperatingSystem.IsWindows() ? "Drives" : "Places";
+
+    public override string? Subtitle => _error ?? _directory ?? TopName;
 
     protected override bool SubtitleIsPath => _error is null;
 
-    protected override string HelpText => _onFolderChosen is null
+    protected override string HelpText => _padHelp ? _padHelpText : _onFolderChosen is null
         ? "Enter: open   Backspace: parent folder   Type: jump   Esc: back"
         : "Enter: open or use   Backspace: parent folder   Type: jump   Esc: back";
 
@@ -70,6 +75,16 @@ internal sealed class FileBrowserScreen : MenuScreen
 
     protected override bool HandleInput(MenuSystem menu, UiInput input)
     {
+        _padHelp = input.LastInputWasPad;
+        if (_padHelp)
+            _padHelpText = $"{input.PadConfirmName}: {(_onFolderChosen is null ? "open" : "open or use")}   " +
+                           $"{input.PadName(Input.PadInput.West)}: parent folder   " +
+                           $"{input.PadName(Input.PadInput.North)}: {TopName.ToLowerInvariant()}   {input.PadCancelName}: back";
+        if (input.PadNorth)
+        {
+            if (_directory is not null) Navigate(null, _directory);
+            return true;
+        }
         if (input.Parent)
         {
             GoUp();
@@ -90,7 +105,7 @@ internal sealed class FileBrowserScreen : MenuScreen
         string current = _directory;
         string? parent = Directory.GetParent(current)?.FullName;
         if (parent is not null) Navigate(parent, Path.GetFileName(current.TrimEnd(Path.DirectorySeparatorChar)));
-        else if (OperatingSystem.IsWindows()) Navigate(null, current);
+        else Navigate(null, current);
     }
 
     /// <summary>Selects the next entry (after the current one) whose name starts with <paramref name="c"/>.</summary>
@@ -114,13 +129,30 @@ internal sealed class FileBrowserScreen : MenuScreen
         var items = new List<MenuItem>();
         try
         {
-            if (directory is null)
+            if (directory is null && OperatingSystem.IsWindows())
             {
                 foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
                 {
                     string root = drive.RootDirectory.FullName;
                     string label = string.IsNullOrEmpty(drive.VolumeLabel) ? root : $"{root}  ({drive.VolumeLabel})";
                     items.Add(new MenuItem { Label = label, Activate = () => Navigate(root, null) });
+                }
+            }
+            else if (directory is null)
+            {
+                // Select the place the browser came from (the SD card when leaving a folder on it).
+                string? from = selectName;
+                int best = -1;
+                foreach (var place in Places.Current())
+                {
+                    string path = place.Path;
+                    items.Add(new MenuItem { Label = place.Label, Hint = path, Activate = () => Navigate(path, null) });
+                    bool contains = from is not null && (from == path || from.StartsWith(path.TrimEnd('/') + "/", StringComparison.Ordinal));
+                    if (contains && path.Length > best)
+                    {
+                        best = path.Length;
+                        selectName = place.Label;
+                    }
                 }
             }
             else
@@ -131,8 +163,7 @@ internal sealed class FileBrowserScreen : MenuScreen
                     string here = directory;
                     items.Add(new MenuItem { Label = UseFolderLabel, Hint = here, Activate = () => chosen(here) });
                 }
-                if (info.Parent is not null || OperatingSystem.IsWindows())
-                    items.Add(new MenuItem { Label = "..", Hint = "Parent folder", Activate = GoUp });
+                items.Add(new MenuItem { Label = "..", Hint = "Parent folder", Activate = GoUp });
 
                 foreach (var dir in info.EnumerateDirectories()
                              .Where(d => !IsHidden(d))
