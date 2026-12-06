@@ -64,6 +64,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
         };
     });
 builder.Services.AddAuthorization();
+PasswordAccounts.AddPasswordAccounts(builder, startupAuth);
 builder.AddAdminDashboard();
 builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 16 * 1024);
 
@@ -89,11 +90,13 @@ app.UseForwardedHeaders(); // X-Forwarded-For/-Proto from the proxies in Reverse
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10), KeepAliveTimeout = TimeSpan.FromSeconds(20) });
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter(); // password sign-in (PasswordAccounts.RateLimitPolicy)
 
 app.MapAdminDashboard(); // its own branch at /admin, before the game API's endpoints
 app.MapGet("/", () => Results.Text("AcidBoy server"));
 app.MapSelfHostingEndpoints();
 app.MapAuthEndpoints();
+PasswordAccounts.MapPasswordEndpoints(app);
 app.MapOAuthEndpoints();
 app.MapApiEndpoints();
 app.MapHub<LobbyHub>(LobbyServer.Path);

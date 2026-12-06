@@ -16,6 +16,7 @@ public static class AuthEndpoints
             foreach (var (id, name) in OAuthSetup.Known)
                 if (options.Value.Providers.TryGetValue(id, out var client) && client.IsConfigured)
                     list.Add(new ProviderDto(id, name));
+            if (options.Value.Passwords.Enabled) list.Add(new ProviderDto(AuthProviders.Password, "Username and password"));
             if (options.Value.EnableDevLogin) list.Add(new ProviderDto(AuthProviders.Dev, "Developer (name only)"));
             return list;
         });

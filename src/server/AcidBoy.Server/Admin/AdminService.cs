@@ -24,7 +24,7 @@ public sealed class AdminException(string message) : Exception(message);
 /// </summary>
 public sealed partial class AdminService(AcidBoyDb db, LobbyState lobby, LinkRelay relay, MatchService matches,
     LeaderboardService leaderboards, TokenService tokens, ModerationCache moderation, AdminRateLimiter limiter, TimeProvider time,
-    ILogger<AdminService> log)
+    PasswordAccounts passwords, Microsoft.Extensions.Options.IOptions<AuthOptions> auth, ILogger<AdminService> log)
 {
     public const int MaxReasonLength = 300;
 
@@ -341,6 +341,42 @@ public sealed partial class AdminService(AcidBoyDb db, LobbyState lobby, LinkRel
         duration.TotalDays >= 1 ? $"{duration.TotalDays:0.#} day{(duration.TotalDays == 1 ? "" : "s")}"
         : duration.TotalHours >= 1 ? $"{duration.TotalHours:0.#} hour{(duration.TotalHours == 1 ? "" : "s")}"
         : $"{Math.Max(1, (int)duration.TotalMinutes)} minutes";
+
+    // ------------------------------------------------------------------ password accounts (Admin)
+
+    public bool PasswordsEnabled => auth.Value.Passwords.Enabled;
+
+    /// <summary>A new password account and its temporary password, shown once.</summary>
+    public sealed record CreatedAccount(Guid Id, string UserName, string Password);
+
+    /// <summary>Creates a password account (the way in when registration is closed).</summary>
+    public async Task<CreatedAccount> CreatePasswordAccountAsync(ClaimsPrincipal user, string? userName)
+    {
+        var actor = await ActorAsync(user, AccountRole.Admin);
+        limiter.Check(actor.Id);
+        if (!PasswordsEnabled) throw new AdminException("Password accounts are turned off on this server (Auth:Passwords:Enabled).");
+        string password = PasswordAccounts.TemporaryPassword();
+        var result = await passwords.RegisterAsync(userName, password, byStaff: true);
+        if (!result.Succeeded) throw new AdminException(result.Error!);
+        PasswordAccounts.ValidateUserName(userName, out string normalized);
+        Audit(actor, AuditActions.PasswordCreate, result.Account, result.Account!.DisplayName, new { userName = normalized });
+        await db.SaveChangesAsync();
+        return new CreatedAccount(result.Account.Id, normalized, password);
+    }
+
+    /// <summary>Gives a password account a new temporary password (shown once) and signs it out everywhere.</summary>
+    public async Task<string> ResetPasswordAsync(ClaimsPrincipal user, Guid targetId)
+    {
+        var actor = await ActorAsync(user, AccountRole.Admin);
+        limiter.Check(actor.Id);
+        var target = await db.Accounts.FirstOrDefaultAsync(a => a.Id == targetId) ?? throw new AdminException("That player doesn't exist.");
+        string password = PasswordAccounts.TemporaryPassword();
+        if (await passwords.ResetAsync(targetId, password) is null) throw new AdminException("This player has no password account.");
+        await tokens.RevokeAllAsync(targetId);
+        Audit(actor, AuditActions.PasswordReset, target, target.DisplayName, new { });
+        await db.SaveChangesAsync();
+        return password;
+    }
 
     // ------------------------------------------------------------------ roles (Admin)
 

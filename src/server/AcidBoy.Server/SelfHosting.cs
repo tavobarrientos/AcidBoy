@@ -103,7 +103,8 @@ public static class SelfHosting
         {
             string name = server.Value.Name is { Length: > 0 } configured ? configured : context.Request.Host.Host;
             string? motd = string.IsNullOrWhiteSpace(server.Value.Motd) ? null : server.Value.Motd;
-            return new ServerInfoDto(name, motd, ServerVersion, OnlineProtocol.Version, false, false);
+            var passwords = auth.Value.Passwords;
+            return new ServerInfoDto(name, motd, ServerVersion, OnlineProtocol.Version, passwords.Enabled, passwords.RegistrationOpen);
         });
         app.MapHealthChecks(HealthPath);
         app.MapHealthChecks(AlivePath, new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") });

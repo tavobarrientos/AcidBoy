@@ -7,6 +7,7 @@ public sealed class AcidBoyDb(DbContextOptions<AcidBoyDb> options) : DbContext(o
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<PasswordCredential> PasswordCredentials => Set<PasswordCredential>();
     public DbSet<Channel> Channels => Set<Channel>();
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<Match> Matches => Set<Match>();
@@ -44,6 +45,15 @@ public sealed class AcidBoyDb(DbContextOptions<AcidBoyDb> options) : DbContext(o
             e.Property(l => l.ProviderUserId).HasMaxLength(128);
             e.HasIndex(l => new { l.Provider, l.ProviderUserId }).IsUnique();
             e.HasOne(l => l.Account).WithMany(a => a.Logins).HasForeignKey(l => l.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<PasswordCredential>(e =>
+        {
+            e.HasKey(c => c.AccountId);
+            e.Property(c => c.UserName).HasMaxLength(32);
+            e.Property(c => c.PasswordHash).HasMaxLength(256);
+            e.HasIndex(c => c.UserName).IsUnique();
+            e.HasOne(c => c.Account).WithOne().HasForeignKey<PasswordCredential>(c => c.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<RefreshToken>(e =>

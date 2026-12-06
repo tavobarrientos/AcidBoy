@@ -96,6 +96,20 @@ else
                 </div>
                 <p class="mt-3 text-xs text-zinc-500">A ban signs the player out everywhere, ends their link cable and blocks sign-in until it expires.</p>
             }
+            @if (IsAdmin && _profile.Logins.Any(l => l.StartsWith("local:", StringComparison.Ordinal)))
+            {
+                <div class="mt-6 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+                    <ActionButton OnClick="ResetPassword">Reset password</ActionButton>
+                    @if (_newPassword is not null)
+                    {
+                        <p class="mt-3 text-sm">
+                            New temporary password, not shown again:
+                            <code class="ml-1 rounded bg-zinc-100 px-2 py-1 font-mono dark:bg-zinc-800">@_newPassword</code>
+                        </p>
+                    }
+                    <p class="mt-2 text-xs text-zinc-500">Signs the player out everywhere; they sign in again with the new password.</p>
+                </div>
+            }
         </Card>
     </div>
 
@@ -197,6 +211,10 @@ else
     private Task Mute() => RunAsync(() => Admin.MuteAsync(User, Id, Duration, _reason), $"Muted {Who} ({DurationLabel}).");
     private Task Unmute() => RunAsync(() => Admin.UnmuteAsync(User, Id), $"{Who} can chat again.");
     private Task Unban() => RunAsync(() => Admin.UnbanAsync(User, Id), $"Unbanned {Who}.");
+
+    private string? _newPassword;
+
+    private Task ResetPassword() => RunAsync(async () => _newPassword = await Admin.ResetPasswordAsync(User, Id), $"Reset {Who}'s password.");
 
     private async Task Ban()
     {

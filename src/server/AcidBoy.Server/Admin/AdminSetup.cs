@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -19,8 +20,9 @@ public sealed class AdminOptions
     public const string Section = "Admin";
 
     /// <summary>
-    /// Provider identities that are always Admins, as "github:&lt;numeric user id&gt;". Keep this in
-    /// user-secrets or environment variables. Only GitHub identities can sign in to the dashboard.
+    /// Identities that are always Admins: "github:&lt;numeric user id&gt;", or "local:&lt;username&gt;" for a
+    /// password account (a closed server still lets that name create its account). Keep this in
+    /// user-secrets or environment variables. The dashboard accepts GitHub and password sign-in.
     /// </summary>
     public List<string> Bootstrap { get; set; } = [];
 }
@@ -87,6 +89,7 @@ public static class AdminSetup
                 await next(context);
             });
             admin.UseAuthorization();
+            admin.UseRateLimiter(); // the password form (PasswordAccounts.RateLimitPolicy)
             admin.UseAntiforgery();
             admin.UseEndpoints(endpoints =>
             {
@@ -106,6 +109,10 @@ public static class AdminSetup
                 }).AllowAnonymous();
 
                 endpoints.MapGet("/signin-complete", SignInCompleteAsync).AllowAnonymous();
+
+                // A form on the login page; the antiforgery middleware validates its token.
+                endpoints.MapPost("/login/password", PasswordSignInAsync).AllowAnonymous()
+                    .RequireRateLimiting(PasswordAccounts.RateLimitPolicy);
 
                 endpoints.MapPost("/logout", async (HttpContext context) =>
                 {
@@ -136,6 +143,23 @@ public static class AdminSetup
         var account = await accounts.FindOrCreateAsync(AuthProviders.GitHub, id.Value, name, null, context.RequestAborted);
         await PromoteBootstrapAsync(db, options.Value, account, time.GetUtcNow(), context.RequestAborted);
 
+        return await SignInStaffAsync(context, db, account, time);
+    }
+
+    /// <summary>The login page's username and password form, for password accounts that are staff.</summary>
+    private static async Task<IResult> PasswordSignInAsync(HttpContext context, [FromForm] string? userName, [FromForm] string? password,
+        IOptions<AuthOptions> auth, PasswordAccounts passwords, AcidBoyDb db, TimeProvider time)
+    {
+        if (!auth.Value.Passwords.Enabled) return Results.Redirect("/admin/login?error=password-off");
+        var result = await passwords.VerifyAsync(userName, password, context.RequestAborted);
+        if (!result.Succeeded)
+            return Results.Redirect(result.Status == StatusCodes.Status429TooManyRequests ? "/admin/login?error=locked" : "/admin/login?error=password");
+        return await SignInStaffAsync(context, db, result.Account!, time);
+    }
+
+    /// <summary>Issues the admin cookie to a staff account that isn't banned, and logs the sign-in.</summary>
+    private static async Task<IResult> SignInStaffAsync(HttpContext context, AcidBoyDb db, Account account, TimeProvider time)
+    {
         if (account.Role < AccountRole.Moderator || account.IsBanned(time.GetUtcNow()))
             return Results.Redirect("/admin/denied");
 
@@ -221,4 +245,6 @@ public static class AuditActions
     public const string ChannelUpdate = "ChannelUpdate";
     public const string ChannelReorder = "ChannelReorder";
     public const string ChannelDelete = "ChannelDelete";
+    public const string PasswordCreate = "PasswordCreate";
+    public const string PasswordReset = "PasswordReset";
 }
