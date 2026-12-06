@@ -59,7 +59,10 @@ flowchart LR
 | | [Link relay](server/relay.md) | How two emulators' link cables are joined through the server |
 | | [Data model and results](server/data-model.md) | Database tables, match outcomes, records, leaderboards |
 | | [Running your own server](server/self-hosting.md) | Docker with automatic HTTPS, or systemd; sign-in options, the first admin, backups |
-| Admin panel | [Admin dashboard](admin/dashboard.md) | Access, roles, every page, moderation and its effects, security, styling |
+| Admin panel | [Admin dashboard](admin/dashboard.md) | Access, the first admin, password accounts, roles |
+| | [Dashboard pages](admin/pages.md) | A tour of every page, with screenshots |
+| | [Moderation](admin/moderation.md) | Kick, mute and ban, their effects on the player, the audit log |
+| | [How it's built](admin/implementation.md) | Hosting, the service layer, enforcement, Tailwind styling, layout and themes |
 | Contributing | [Development guide](development.md) | Repository layout, tests, conventions and how to extend each part |
 | | [Troubleshooting](troubleshooting.md) | Common problems and how to diagnose them |
 
