@@ -2,6 +2,9 @@
 @attribute [Authorize(Policy = AdminSetup.AdminPolicy)]
 @rendermode InteractiveServer
 @inherits AdminPage
+@using AcidBoy.Server.Auth
+@using Microsoft.Extensions.Options
+@inject IOptions<AuthOptions> AuthOptions
 
 <PageTitle>Roles · AcidBoy Admin</PageTitle>
 
@@ -59,7 +62,11 @@
             </li>
         }
     </ul>
-    <p class="mt-2 text-xs text-zinc-500">Only staff who sign in with GitHub can open the dashboard.</p>
+    <p class="mt-2 text-xs text-zinc-500">
+        @(AuthOptions.Value.Passwords.Enabled
+            ? "Staff open the dashboard with GitHub or with their username and password."
+            : "Only staff who sign in with GitHub can open the dashboard.")
+    </p>
 </Card>
 
 @code {
