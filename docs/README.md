@@ -46,6 +46,7 @@ flowchart LR
 | Start here | [Getting started](getting-started.md) | Build, run, test; set up a local server with sign-in and two linked emulators |
 | Emulator | [Emulator core](emulator/core.md) | CPU, bus timing, PPU, APU, hardware models, Super Game Boy, cartridges and saves |
 | | [Desktop app](emulator/desktop-app.md) | Window, main loop, menus, settings, controls, controllers, video effects, command line |
+| | [SteamOS and Steam Deck](emulator/steamos.md) | Installing the AppImage, playing from Gaming Mode, Deck controls, settings, online sign-in |
 | | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, saves, how it's built |
 | | [Mobile skins](emulator/mobile-skins.md) | Choosing and importing skins for the play screen, and the skin pack format |
 | | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 5) |

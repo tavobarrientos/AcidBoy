@@ -1,6 +1,6 @@
 ---
 import "../styles/landing.css";
-import { faAndroid, faApple, faLinux, faWindows } from "@fortawesome/free-brands-svg-icons";
+import { faAndroid, faApple, faLinux, faSteam, faWindows } from "@fortawesome/free-brands-svg-icons";
 import FaIcon from "../components/FaIcon.astro";
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
@@ -79,6 +79,7 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
             <li><FaIcon icon={faWindows} />Windows</li>
             <li><FaIcon icon={faApple} />macOS</li>
             <li><FaIcon icon={faLinux} />Linux</li>
+            <li><FaIcon icon={faSteam} />SteamOS</li>
             <li class="dotnet">.NET 10</li>
           </ul>
           <ul class="platforms" aria-label="On phones">
@@ -200,12 +201,20 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
     <section id="start" class="section">
       <div class="heading-center">
         <h2>Get started</h2>
-        <p class="intro">Three steps from nothing to playing.</p>
+        <p class="intro">Download a ready-made build, or build it yourself in three steps.</p>
       </div>
+      <div class="panel download">
+        <div>
+          <h3>Download AcidBoy</h3>
+          <p>Builds for Windows, macOS, Linux and SteamOS, plus the Android app, are on the GitHub releases page. On a Steam Deck, take the <code>.AppImage</code>: it runs as is, and you can add it to Steam to play in Gaming Mode (<a href={`${base}docs/emulator/steamos/`}>how</a>).</p>
+        </div>
+        <a class="button primary" href="https://github.com/tavobarrientos/AcidBoy/releases">Download</a>
+      </div>
+      <p class="from-source">Or build it from source:</p>
       <ol class="steps">
         <li class="panel">
           <h3>Install the .NET 10 SDK</h3>
-          <p>It's free from <a href="https://dotnet.microsoft.com/download">dotnet.microsoft.com</a>, for Windows, macOS and Linux.</p>
+          <p>It's free from <a href="https://dotnet.microsoft.com/download">dotnet.microsoft.com</a>, for Windows, macOS and Linux, SteamOS included.</p>
         </li>
         <li class="panel">
           <h3>Get the code</h3>

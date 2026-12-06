@@ -40,6 +40,7 @@ export default defineConfig({
           label: "Emulator",
           items: [
             { label: "Desktop app", slug: "docs/emulator/desktop-app" },
+            { label: "SteamOS and Steam Deck", slug: "docs/emulator/steamos" },
             { label: "Mobile app", slug: "docs/emulator/mobile-app" },
             { label: "Mobile skins", slug: "docs/emulator/mobile-skins" },
             { label: "Link cable", slug: "docs/emulator/link-cable" },

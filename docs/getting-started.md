@@ -14,6 +14,10 @@ the admin dashboard's styles. Offline, add `-p:AcidBoySkipTailwind=true` (see
 
 ## Play a game
 
+Ready-made builds for Windows, macOS, Linux and SteamOS are on the
+[releases page](https://github.com/tavobarrientos/AcidBoy/releases); on a Steam Deck, follow
+[SteamOS and Steam Deck](emulator/steamos.md). From the source code:
+
 ```sh
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb
 ```

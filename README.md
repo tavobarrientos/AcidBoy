@@ -12,7 +12,7 @@ Load your games, link up with a friend across the room or across the world, and 
 
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
 ![C#](https://img.shields.io/badge/C%23-latest-239120?logo=csharp&logoColor=white)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-informational)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20SteamOS%20%7C%20Android%20%7C%20iOS-informational)
 
 [**Website**](https://barrientos.io/AcidBoy/) ·
 [**Getting started**](docs/getting-started.md) ·

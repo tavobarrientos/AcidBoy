@@ -75,7 +75,7 @@ Settings are saved in `settings.json`:
 |---|---|
 | Windows | `%APPDATA%\AcidBoy` |
 | macOS | `~/Library/Application Support/AcidBoy` |
-| Linux | `~/.config/AcidBoy` |
+| Linux, SteamOS | `~/.config/AcidBoy` |
 
 Command-line options override settings for one run only. New settings fields must also be handled in
 `Settings.Normalize()` and `RestoreDefaults()`.
@@ -172,3 +172,5 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64 --self-contained   # 
 
 Raylib-cs ships native libraries for x64 Windows and Linux and both Macs, but not for ARM Windows or ARM Linux,
 so those aren't built.
+
+For SteamOS and the Steam Deck (the AppImage, Gaming Mode, Deck controls), see [SteamOS and Steam Deck](steamos.md).

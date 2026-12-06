@@ -273,6 +273,11 @@ h1 { font-weight: 800; font-size: clamp(3.2rem, 8vw, 6rem); letter-spacing: -.03
   font: 800 1.15rem var(--display); color: #121212; background: var(--lime);
 }
 pre { margin: 0; padding: 1rem 1.1rem; border-radius: var(--radius-md); background: #0a0a0b; color: #e9f7c4; border: 1px solid var(--line); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.download { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem 2rem; margin-bottom: 1.25rem; }
+.download h3 { margin-bottom: .5rem; }
+.download p { margin: 0; max-width: 62ch; }
+.download .button { flex: none; }
+.from-source { margin: 0 0 1rem; font: 600 1rem var(--display); color: var(--muted); }
 .more { margin: 2rem auto 0; text-align: center; color: var(--muted); }
 
 /* ---------- Footer: the hills come back ---------- */
@@ -296,6 +301,7 @@ pre { margin: 0; padding: 1rem 1.1rem; border-radius: var(--radius-md); backgrou
   .cable { grid-template-columns: 1fr; }
   .wire { width: 6px; height: 1.75rem; justify-self: center; }
   .steps { grid-template-columns: 1fr; }
+  .download { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 600px) {
   .top { flex-wrap: wrap; }
