@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddSelfHosting(); // /info, health checks, trusted proxies, persistent Data Protection keys
 
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.Section));
 builder.Services.Configure<RelayOptions>(builder.Configuration.GetSection(RelayOptions.Section));
@@ -71,6 +72,7 @@ app.Services.GetRequiredService<PresenceNotifier>().Start();
 
 // Fail at startup, not on the first sign-in, when the signing key is missing.
 app.Services.GetRequiredService<IOptions<AuthOptions>>().Value.SigningKeyBytes();
+app.WarnAboutUnsafeSettings();
 
 if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
 {
@@ -82,10 +84,7 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
     await AdminSetup.PromoteBootstrapAccountsAsync(app.Services);
 }
 
-app.UseForwardedHeaders(new ForwardedHeadersOptions
-{
-    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
-});
+app.UseForwardedHeaders(); // X-Forwarded-For/-Proto from the proxies in ReverseProxy (SelfHosting)
 // Pings every 10 s; a peer that stops answering them (a crashed or unplugged PC) is dropped after 20 s more.
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10), KeepAliveTimeout = TimeSpan.FromSeconds(20) });
 app.UseAuthentication();
@@ -93,6 +92,7 @@ app.UseAuthorization();
 
 app.MapAdminDashboard(); // its own branch at /admin, before the game API's endpoints
 app.MapGet("/", () => Results.Text("AcidBoy server"));
+app.MapSelfHostingEndpoints();
 app.MapAuthEndpoints();
 app.MapOAuthEndpoints();
 app.MapApiEndpoints();

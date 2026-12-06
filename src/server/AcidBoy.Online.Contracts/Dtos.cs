@@ -77,6 +77,28 @@ public static class AuthProviders
 
 public sealed record AccountDto(Guid Id, string DisplayName, string? AvatarUrl);
 
+/// <summary>
+/// Version of what the emulator and the server say to each other (REST, lobby hub, relay). A client
+/// only connects to a server with the same version. Bump it when a change breaks either side.
+/// </summary>
+public static class OnlineProtocol
+{
+    public const int Version = 1;
+}
+
+/// <summary>
+/// <c>GET /info</c>: who this server is, so a client can tell that an address really is an AcidBoy
+/// server, and a compatible one, before signing in.
+/// </summary>
+/// <param name="Name">Shown in the emulator's server list.</param>
+/// <param name="Motd">Optional message of the day.</param>
+/// <param name="ServerVersion">The server build, for display and bug reports.</param>
+/// <param name="ProtocolVersion"><see cref="OnlineProtocol.Version"/> of the server.</param>
+/// <param name="PasswordSignIn">Username and password accounts are enabled.</param>
+/// <param name="PasswordRegistration">Anyone may create a password account (otherwise staff create them).</param>
+public sealed record ServerInfoDto(string Name, string? Motd, string ServerVersion, int ProtocolVersion,
+    bool PasswordSignIn, bool PasswordRegistration);
+
 /// <summary>Exchanges the one-time code from the OAuth loopback redirect (PKCE).</summary>
 public sealed record TokenRequest(string Code, string CodeVerifier);
 
