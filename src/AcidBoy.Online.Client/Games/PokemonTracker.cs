@@ -1,8 +1,7 @@
 using AcidBoy.Core;
 using AcidBoy.Core.Cartridges;
-using AcidBoy.Online;
 
-namespace AcidBoy.Desktop.Online.Games;
+namespace AcidBoy.Online.Games;
 
 /// <summary>Where a Pokémon game keeps the link and party state (addresses from pret's disassemblies).</summary>
 internal sealed record PokemonLayout(

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The emulator's side of AcidBoy Online, shared by the desktop and mobile apps: sign-in, the lobby hub,
+       the relay stream and the game result trackers. Kept apart from AcidBoy.Client, which has no packages. -->
+  <PropertyGroup>
+    <RootNamespace>AcidBoy.Online</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
+    <ProjectReference Include="..\server\AcidBoy.Online.Contracts\AcidBoy.Online.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="acidboy" />
+    <InternalsVisibleTo Include="AcidBoy.Mobile" />
+    <InternalsVisibleTo Include="AcidBoy.Tests" />
+    <InternalsVisibleTo Include="AcidBoy.Server.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using AcidBoy.Client.Link;
-using AcidBoy.Desktop.Online;
 using AcidBoy.Online;
 
 namespace AcidBoy.Server.Tests;
