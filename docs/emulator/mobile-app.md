@@ -3,7 +3,7 @@
 AcidBoy for Android and iOS is a .NET MAUI app (`src/AcidBoy.Mobile`) built on the same emulator core as the
 desktop app. Add your games, play with touch controls or a controller, keep battery saves on the phone, and link
 games for trades and battles: two games on one phone, over Wi-Fi with another phone or a computer, or over
-Bluetooth with another phone. AcidBoy Online is not in the mobile app yet.
+Bluetooth with another phone, or with anyone through an AcidBoy Online server.
 
 ## Installing
 
@@ -138,6 +138,37 @@ network. On iPhone, finding Wi-Fi players needs a permission Apple grants on req
 empty, join by address. iOS stops apps in the background, so a link closes after about 20 seconds away from the
 app. More in [Link cable](link-cable.md).
 
+### AcidBoy Online
+
+Play with people anywhere through an AcidBoy Online server, as in the desktop app
+([AcidBoy Online in the emulator](online-client.md)): phones and computers meet in the same lobbies.
+
+- **Servers:** **Settings → Online** lists the servers you added. Add one by address (`acidboy.example.com`,
+  `https://play.example.org`); the app checks that an AcidBoy server of the same online version answers there before
+  adding it. Each server keeps its own sign-in, so switching back doesn't ask again. Tap **Use**, **Sign out** or
+  **Remove** on a server.
+- **Signing in:** **Pause → Online** shows the server in use and its sign-in choices:
+  - **Username and password**, on servers with password accounts: sign in, or create an account where the server allows it.
+  - **GitHub, Discord or Google** open the sign-in page in the phone's browser, which returns to the app when you're
+    done. It needs a server newer than 1.0.0; older ones accept browser sign-in from the desktop only.
+  - **A name**, on development servers.
+
+  The sign-in is kept in the Android Keystore or the iOS Keychain until you sign out.
+- **Meeting players:** once signed in, join a **channel** (a public lobby) or a **private room** (create one, or join with its
+  6-character invite code). The page lists the players there and the game each has open. Tap **Challenge** next to
+  one.
+- **Challenges:** a challenge to you pops up wherever you are in the app. When both agree, the cable plugs into the
+  server's relay, the app returns to the game, and the game runs linked as over Wi-Fi. Accepting a challenge unplugs
+  any other link first.
+- **Results:** in the games AcidBoy follows ([Win detection](win-detection.md)), trades, battles and versus sets are
+  reported to the server and shown over the game for a few seconds. They count in the match history and the
+  leaderboards, which you see in the desktop app for now.
+- **Your game in the lobby:** the lobby sees the game you have open while a game is open.
+
+Chat, friends, room invites, match history and leaderboards are not in the mobile app yet. Servers must use `https`:
+Android and iOS block plain `http` to the internet. For testing against a server on your own network, build with
+`-p:AcidBoyCleartext=true` (see [Development](../development.md#mobile-app)).
+
 ### Controllers
 
 Bluetooth and USB controllers work on both platforms (on iOS: the controllers Apple's GameController
@@ -163,9 +194,9 @@ far the stick or trigger must move to count as pressed.
 
 ## Settings
 
-Open **Settings** from the library (top right) or from the pause menu during a game. It opens on seven categories: **Emulation**, **Picture**, **Sound**, **Controls**, **Skins**, **Library** and **Link
-cable**. Each shows its current values and opens a page with its settings. They match the desktop app's settings,
-apart from those a phone doesn't need (window size, fullscreen, remapping keys and buttons, online settings), and
+Open **Settings** from the library (top right) or from the pause menu during a game. It opens on eight categories: **Emulation**, **Picture**, **Sound**, **Controls**, **Skins**, **Library**, **Link
+cable** and **Online**. Each shows its current values and opens a page with its settings. They match the desktop app's settings,
+apart from those a phone doesn't need (window size, fullscreen, remapping keys and buttons), and
 have the same defaults. Skins and Library have settings the desktop lacks, since the desktop has no touch controls
 and no game library.
 
@@ -191,9 +222,10 @@ and no game library.
 | Skins | Import skin… / Delete | Installs a skin from a `.zip`, or removes an imported one ([Mobile skins](mobile-skins.md#importing)) | |
 | Library | Find names and covers | Look up game names and download box art (see [Adding games](#adding-games)) | On |
 | Link cable | Host port | The TCP port to wait on when hosting over Wi-Fi | 5738 |
+| Online | Servers | The AcidBoy Online servers you added, and the one in use (see [AcidBoy Online](#acidboy-online)) | None |
 
-**Restore defaults**, under the categories, puts every setting back. Your games, saves, imported skins and each
-game's own skin stay.
+**Restore defaults**, under the categories, puts every setting back. Your games, saves, imported skins, each
+game's own skin and your online servers stay.
 
 <table>
   <tr>
@@ -210,6 +242,7 @@ for a game's second copy on one phone), the pictures in
 `covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, imported skins in `skins/<id>/`, and the list of games with
 their play time and their own skin in `library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
 (compatible with VBA-M and BGB, including the MBC3 clock). There is no import or export of saves in the app yet.
+The online servers are kept with the settings, and their sign-ins in the Android Keystore or the iOS Keychain.
 
 A save is written at most every two seconds while the game changes it, when you pause, when the app goes to
 the background and when you quit the game.
@@ -227,7 +260,13 @@ flowchart TB
         LinkUi["LinkPage + LinkManager"]
         Skins["SkinManager + LoadedSkin<br/>built-in packs · imported packs"]
         Ble["IBleLink<br/>Android GATT / CoreBluetooth"]
+        OnlineUi["OnlinePage + OnlineService<br/>OnlineMatch"]
     end
+    subgraph OnlineLib["AcidBoy.Online.Client"]
+        OnlineClient["OnlineClient<br/>sign-in · lobby hub · relay"]
+        Trackers["Games/<br/>result trackers"]
+    end
+    Server["AcidBoy Online server"]
     subgraph Client["AcidBoy.Client"]
         Library["GameLibrary<br/>roms/ · saves/ · library.json"]
         Db["GameDatabase"]
@@ -261,6 +300,9 @@ flowchart TB
     LinkUi --> Net
     Ble -- "PacketStream" --> Net
     Host -- "link" --> Net
+    UI --> OnlineUi --> OnlineClient -. "HTTPS, WebSocket" .-> Server
+    OnlineUi -- "relay link, frame hook" --> LinkUi
+    OnlineUi --> Trackers
 ```
 
 - **`AcidBoy.Client`** (`src/AcidBoy.Client`) holds what the desktop and mobile apps share: `EmulatorSession`
@@ -273,6 +315,14 @@ flowchart TB
   per player. `LinkManager` (in the app) opens the links, always with the 4-frame lead, and hosts again when a
   guest leaves (`HostAgain`); Wi-Fi uses TCP, and Bluetooth uses `IBleLink`, which wraps each platform's GATT code
   in a `PacketStream`.
+- **AcidBoy Online:** the desktop's `OnlineClient` and result trackers live in `AcidBoy.Online.Client`, shared by
+  both apps. `OnlineService` holds one client for the app, polls it on the main thread, keeps the servers in the
+  preferences and the refresh tokens in `SecureStorage`. Nothing is torn down in the background (a browser sign-in
+  goes there); the lobby connection reconnects by itself, and coming back signs in again if it had to give up.
+  Browser sign-in is `WebAuthBrowser`, the system's `WebAuthenticator` returning to `acidboy://auth/callback`
+  (`WebAuthCallbackActivity` on Android, `CFBundleURLTypes` on iOS). On `MatchReady`, `LinkManager.StartOnline`
+  plugs a `NetworkLink` over `OpenRelayAsync` into the host with a frame hook (`AttachNetwork(link, frameDone)`):
+  `OnlineMatch` runs the game's tracker on the emulation thread and the play page reports what it saw.
 - **`EmulatorHost`** runs the console on its own thread. With sound on, the audio device sets the pace, as on
   the desktop: the host keeps about 50 ms of sound queued and runs frames only when the queue drops below that.
   With sound off it runs at the console's 59.73 frames per second. Buttons from touch and from controllers are

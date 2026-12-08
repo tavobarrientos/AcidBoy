@@ -174,7 +174,13 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   adb forward tcp:5741 tcp:5741
   printf 'press down:16 none:4\npeek D35E 5\n' | nc 127.0.0.1 5741
   ```
-- **CI:** `.github/workflows/mobile.yml` runs when the app, `AcidBoy.Client` or `AcidBoy.Core` changes. It builds
+- **AcidBoy Online against a local server:** phones block plain `http` (Android everywhere, iOS outside the local
+  network), so build with `-p:AcidBoyCleartext=true` to reach a development server such as the AppHost's
+  `http://<your-pc>:5280` (the Android emulator reaches the PC at `10.0.2.2`). Password and developer sign-in work
+  there; browser sign-in needs the provider's callback to reach the server, so test it against an `https` server.
+  Never ship a build with this on.
+- **CI:** `.github/workflows/mobile.yml` runs when the app, `AcidBoy.Client`, `AcidBoy.Online.Client`, the online
+  contracts or `AcidBoy.Core` changes. It builds
   the Android APK on Linux and uploads it as the `acidboy-android` artifact, and builds the iOS app for the
   simulator on macOS. Neither is signed for a store. Release builds come from `release.yml` (below).
 

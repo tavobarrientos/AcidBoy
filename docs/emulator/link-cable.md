@@ -8,7 +8,7 @@ AcidBoy links two Game Boys for trading, battles and versus games in these ways:
 | Two games on one phone | Mobile: Pause → Link cable → Two games on this phone | `LocalLink` in `EmulatorHost` |
 | Direct network | Menu → Link cable → Host / Find / Join (TCP, port 5738); phones and computers mix | `NetworkLink` over TCP |
 | Bluetooth | Mobile: Pause → Link cable → Host / Find a phone over Bluetooth | `NetworkLink` over Bluetooth LE |
-| AcidBoy Online | Desktop: challenge a player in the lobby | `NetworkLink` over the server's WebSocket relay |
+| AcidBoy Online | Desktop: Menu → Online; mobile: Pause → Online. Challenge a player in the lobby | `NetworkLink` over the server's WebSocket relay |
 
 The link code is shared by both apps and lives in `src/AcidBoy.Client/Link`: `NetworkLink` (the protocol),
 `LinkStepping` (how a linked frame runs), `LinkDiscovery` (finding hosts on the LAN) and `PacketStream` (a
