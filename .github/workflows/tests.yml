@@ -6,15 +6,17 @@ name: Tests
 #   src/AcidBoy.Core                         core, client, desktop (the client code and the desktop app are built on the core)
 #   src/AcidBoy.Client                       client, desktop (the shared code the desktop and mobile apps run on);
 #                                            also server when Link/ changes (the server tests drive the relay link)
+#   src/AcidBoy.Online.Client                client, desktop, server (the online client both apps share;
+#                                            its trackers are tested in client, the server tests drive it)
 #   src/AcidBoy.Desktop                      desktop; also server when Online/ changes
-#                                            (the server tests drive the online client)
-#   src/server/AcidBoy.Online.Contracts      desktop, server (both use the contracts)
+#   src/server/AcidBoy.Online.Contracts      client, desktop, server (all use the contracts)
 #   src/server (anything else)               server
 #   tests/AcidBoy.Tests/Core, Client, Desktop  that group; the shared helpers and the .csproj run all three
 #   tests/AcidBoy.Server.Tests               server
 #   build files or this workflow             everything
 #
-# The mobile app has no tests of its own; mobile.yml builds it. Its shared code is in src/AcidBoy.Client.
+# The mobile app has no tests of its own; mobile.yml builds it. Its shared code is in src/AcidBoy.Client
+# and src/AcidBoy.Online.Client.
 #
 # The "Tests" job at the end always runs and fails if any test job failed, so it can be made a
 # required check without blocking pull requests that skip some (or all) test jobs.
@@ -63,12 +65,14 @@ jobs:
                 client=true desktop=true server=true ;;
               src/AcidBoy.Client/*)
                 client=true desktop=true ;;
+              src/AcidBoy.Online.Client/*)
+                client=true desktop=true server=true ;;
               src/AcidBoy.Desktop/Online/*)
                 desktop=true server=true ;;
               src/AcidBoy.Desktop/*)
                 desktop=true ;;
               src/server/AcidBoy.Online.Contracts/*)
-                desktop=true server=true ;;
+                client=true desktop=true server=true ;;
               src/server/*|tests/AcidBoy.Server.Tests/*)
                 server=true ;;
               tests/AcidBoy.Tests/Core/*)
