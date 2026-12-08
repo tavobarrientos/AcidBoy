@@ -30,6 +30,15 @@
     <DefineConstants>$(DefineConstants);ACIDBOY_AUTOMATION</DefineConstants>
   </PropertyGroup>
 
+  <!-- -p:AcidBoyCleartext=true lets AcidBoy Online reach a server over plain http (Android blocks it; iOS allows it on the
+       local network only), for testing against a development server on the LAN. Never on in a release you share. -->
+  <PropertyGroup Condition="'$(AcidBoyCleartext)' == 'true'">
+    <DefineConstants>$(DefineConstants);ACIDBOY_CLEARTEXT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AcidBoyCleartext)' == 'true' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <PartialAppManifest Include="Platforms\iOS\LocalNetworking.plist" />
+  </ItemGroup>
+
   <!-- A single APK that installs by hand (sideloading), instead of the Play Store's bundle. -->
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android' and '$(Configuration)' == 'Release'">
     <AndroidPackageFormat>apk</AndroidPackageFormat>
