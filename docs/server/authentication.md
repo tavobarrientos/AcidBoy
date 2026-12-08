@@ -23,8 +23,16 @@ sequenceDiagram
     S->>E: access token (JWT, 15 min) + refresh token (60 days)
 ```
 
-- **Redirects:** only plain-HTTP loopback redirects (`127.0.0.1`, `[::1]`, `localhost`) are accepted, so a code
-  can never be sent to another machine.
+- **Redirects:** only two kinds are accepted, at both `/start` and `/complete`, so a code can never be sent to another
+  machine:
+  - plain-HTTP loopback redirects (`127.0.0.1`, `[::1]`, `localhost`), for the desktop app;
+  - exactly `acidboy://auth/callback` (`OnlineProtocol.AppRedirectUri`), the mobile app's own URL scheme. The phone's
+    web authenticator (a Custom Tab on Android, an authentication session on iOS) opens `/start` and returns there
+    instead of to a loopback port. Another app could register the same scheme, but without the PKCE verifier,
+    which never leaves the app that started the sign-in, an intercepted code is useless.
+
+  Servers up to 1.0.0 accept only loopback redirects, so on them the phone offers browser sign-in but the server
+  refuses it; password and developer sign-in work there.
 - **Codes:** a code is single-use and dies after a failed verifier.
 - **Accounts:** an account is identified by its provider identity (`ExternalLogin`: provider + user id). The
   display name and avatar come from the provider on first sign-in: the GitHub login, the Google profile

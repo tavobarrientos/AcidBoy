@@ -1,6 +1,7 @@
 # AcidBoy Online in the emulator
 
-Main menu → **Online...** connects to an AcidBoy server. Anyone can run one
+Main menu → **Online...** connects to an AcidBoy server. The mobile app has the same online play from its pause menu
+([Mobile app › AcidBoy Online](mobile-app.md#acidboy-online)). Anyone can run one
 ([Running your own server](../server/self-hosting.md)), so there is no built-in server: the first time,
 Online asks for one. Everything here uses the server's [REST API](../server/api.md), its
 [lobby hub](../server/lobby-hub.md) and its [link relay](../server/relay.md).
@@ -128,17 +129,21 @@ Opening one shows:
 See [Win detection](win-detection.md) for which games report results and [Data model](../server/data-model.md#match-outcomes)
 for how a winner is decided.
 
-## Code map (`Online/`)
+## Code map
+
+The platform-free part is shared with the mobile app in `src/AcidBoy.Online.Client` (namespaces `AcidBoy.Online`
+and `AcidBoy.Online.Games`); the desktop's own part is in `src/AcidBoy.Desktop/Online/`.
 
 | Type | Role |
 |---|---|
-| `OnlineClient` | Sign-in, token refresh, REST calls, the SignalR hub connection; mirrors the lobby for the menus. Used from the main thread only; background work posts results through `Poll()`. `Version` counts changes for `LiveMenuScreen`s. `Probe` and every sign-in check `/info` (`CompatibilityProblem`); `SetServer` switches servers without revoking the old sign-in; `RefreshTokenChanged` says which server a token belongs to |
-| `OAuthLoopback` | Browser sign-in: loopback TCP listener, PKCE verifier/challenge, state check |
+| `OnlineClient` (shared) | Sign-in, token refresh, REST calls, the SignalR hub connection; mirrors the lobby for the menus. Used from the main thread only; background work posts results through `Poll()`. `Version` counts changes for `LiveMenuScreen`s. `Probe` and every sign-in check `/info` (`CompatibilityProblem`); `SetServer` switches servers without revoking the old sign-in; `RefreshTokenChanged` says which server a token belongs to |
+| `IOAuthBrowser`, `OAuthRequest` (shared) | How a browser sign-in returns its code; the PKCE verifier, challenge, state and start URL |
+| `OAuthLoopback` | The desktop's `IOAuthBrowser`: loopback TCP listener, state check |
 | `SecretProtector` | DPAPI protection of the saved refresh token |
 | `OnlineMenus` | All Online screens |
 | `ChatOverlay` | The chat panel, unread badge and peek feed |
-| `MatchResults` | Describes results from the player's side ("Round 3: you won (2-1), Pikachu vs Squirtle") |
-| `Games/` | [Result trackers](win-detection.md) |
+| `MatchResults` (shared) | Describes results from the player's side ("Round 3: you won (2-1), Pikachu vs Squirtle") |
+| `Games/` (shared) | [Result trackers](win-detection.md); `RamDump` stays in the desktop |
 
 `DesktopApp` connects the pieces:
 - `StartOnlineMatch` builds a `NetworkLink` over `OnlineClient.OpenRelayAsync` when the server sends `MatchReady`;
