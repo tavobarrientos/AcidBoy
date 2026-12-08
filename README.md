@@ -233,6 +233,8 @@ Choose **Link cable...** in the main menu to connect two games for trading, batt
 
 The mobile app links too, from **Pause → Link cable**: two games on one phone (split screen), Wi-Fi with a phone
 or a computer, or Bluetooth with another phone, Android and iPhone alike. See [Mobile app](docs/emulator/mobile-app.md#link-cable).
+It plays online too, from **Pause → Online**: sign in, meet players in a channel or private room and challenge them
+([Mobile app › AcidBoy Online](docs/emulator/mobile-app.md#acidboy-online)).
 
 <details>
 <summary><b>How network sync works</b></summary>
@@ -540,15 +542,18 @@ src/AcidBoy.Client     Shared by the desktop and mobile apps: EmulatorSession (R
   Link/                NetworkLink (lockstep link cable over any stream), LinkStepping, LinkDiscovery (LAN search),
                        PacketStream (a stream over Bluetooth LE packets)
   Skins/               Mobile skin packs: SkinParser (skin.json), SkinPack (safe unzip), SkinStore, SkinPlacement, SkinChoice
+src/AcidBoy.Online.Client  AcidBoy Online for both apps: OnlineClient (sign-in, lobby hub, REST, relay), OAuthRequest (PKCE),
+                       MatchResults, Games/ (result trackers: Tetris, Dr. Mario, Pokémon)
 src/AcidBoy.Mobile     Android and iOS app (.NET MAUI + SkiaSharp): library, play, link, settings and skins pages, touch controls,
-                       Game/Link/ (LinkManager, IBleLink), Game/Skins/ (SkinManager, LoadedSkin),
+                       online pages, Game/Link/ (LinkManager, IBleLink), Game/Online/ (OnlineService, WebAuthBrowser,
+                       OnlineMatch), Game/Skins/ (SkinManager, LoadedSkin),
                        Resources/Raw/Skins/ (built-in skins), Platforms/ (audio, controllers and Bluetooth LE per platform)
 src/AcidBoy.Desktop    Raylib frontend: DesktopApp (window, input, pacing), AudioOutput, Settings,
                        headless runner (Program)
   Assets/              App icon (window icon and Windows .exe icon)
   Video/               Shader filters (VideoEffects), GameView
-  Online/              AcidBoy Online client: sign-in (OAuth loopback + PKCE), lobby hub, menus
-    Games/             Result trackers (Tetris, Dr. Mario, Pokémon), Pokémon names, RAM dumps
+  Online/              AcidBoy Online menus, chat overlay, browser sign-in over a loopback port, DPAPI tokens
+    Games/             RAM dumps (for writing result trackers)
   Input/               Controllers: SDL3 and Raylib backends, InputManager (players, bindings, rumble),
                        mapping recorder for unrecognized controllers
   Ui/                  Menu toolkit (MenuScreen, UiInput), file browser, controls, controllers and
@@ -598,7 +603,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
-- The mobile app has no AcidBoy Online, button remapping or save import/export yet, and the iOS release is unsigned: install it with a sideloading tool (AltStore, Sideloadly) or build and sign it on your own Mac.
+- The mobile app's AcidBoy Online has no chat, friends, match history or leaderboards yet, and browser sign-in from a phone needs a server newer than 1.0.0. The app has no button remapping or save import/export yet, and the iOS release is unsigned: install it with a sideloading tool (AltStore, Sideloadly) or build and sign it on your own Mac.
 - On iPhone, finding Wi-Fi players needs a multicast entitlement Apple grants on request; without it, join by address. iOS suspends apps in the background, so a phone link closes about 20 s after leaving the app.
 
 ## Documentation
