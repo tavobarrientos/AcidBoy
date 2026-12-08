@@ -48,6 +48,7 @@ public sealed class SettingsPage : ContentPage
                     Category("Skins", "How the play screen looks", SkinsSummary, () => new SkinsPage()),
                     Category("Library", "Game names and covers", LibrarySummary, BuildLibrary),
                     Category("Link cable", "Wi-Fi port", LinkSummary, BuildLink),
+                    Category("Online", "AcidBoy Online servers", OnlineSummary, () => new OnlineServersPage()),
                     version,
                     help,
                     restore,
@@ -101,6 +102,15 @@ public sealed class SettingsPage : ContentPage
 
     private static string LinkSummary() =>
         $"Port {MobileSettings.LinkPort}";
+
+    private static string OnlineSummary()
+    {
+        var servers = MobileSettings.OnlineServers;
+        if (servers.Count == 0) return "No servers";
+        var current = Game.Online.OnlineService.CurrentServer;
+        string name = current?.Name is { Length: > 0 } n ? n : current is null ? "" : new Uri(current.Url).Authority;
+        return servers.Count == 1 ? name : $"{name} · {servers.Count} servers";
+    }
 
     private static string ModelName(string model) =>
         HardwareModels.Parse(model) is { } parsed ? parsed.ShortName : "Auto";
@@ -259,7 +269,7 @@ public sealed class SettingsPage : ContentPage
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) =>
         {
-            if (Navigation.NavigationStack.LastOrDefault() is CategoryPage or SkinsPage) return; // a double tap
+            if (Navigation.NavigationStack.LastOrDefault() is CategoryPage or SkinsPage or OnlineServersPage) return; // a double tap
             await Navigation.PushAsync(open());
         };
         card.GestureRecognizers.Add(tap);
