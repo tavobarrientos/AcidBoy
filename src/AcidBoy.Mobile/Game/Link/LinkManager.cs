@@ -12,6 +12,9 @@ namespace AcidBoy.Mobile.Game.Link;
 public sealed class LinkManager(EmulatorHost host) : IDisposable
 {
     private const string HostingBluetooth = "Hosting over Bluetooth";
+
+    /// <summary>How an AcidBoy Online link's description starts ("Online with &lt;player&gt;").</summary>
+    internal const string OnlinePrefix = "Online with ";
     private LinkDiscoveryResponder? _responder;
     private IDisposable? _multicast;
     private IBleLink? _ble;
