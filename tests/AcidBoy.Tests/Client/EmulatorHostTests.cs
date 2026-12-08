@@ -303,6 +303,35 @@ public sealed class EmulatorHostTests : IDisposable
     }
 
     [Fact]
+    public void The_Frame_Hook_Runs_For_Linked_Frames_Only_While_The_Link_Is_Plugged_In()
+    {
+        var (linkA, linkB) = StreamLinks();
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false };
+        using var partner = new EmulatorHost(Session()) { SoundEnabled = false };
+        int frames = 0;
+        GameBoy? seen = null;
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 3); // alone: no hook yet
+
+        host.AttachNetwork(linkA, gb =>
+        {
+            seen = gb;
+            Interlocked.Increment(ref frames);
+        });
+        partner.AttachNetwork(linkB);
+        Assert.Equal(0, Volatile.Read(ref frames)); // nothing ran in lockstep before the partner answered
+        partner.Resume();
+        WaitFor(() => Volatile.Read(ref frames) >= 5);
+        Assert.Same(host.Session.GameBoy, seen);
+
+        host.DetachLink();
+        int after = Volatile.Read(ref frames);
+        long version = host.FrameVersion;
+        WaitFor(() => host.FrameVersion >= version + 3); // runs alone again
+        Assert.Equal(after, Volatile.Read(ref frames));
+    }
+
+    [Fact]
     public void A_Paused_Host_Keeps_Its_Partner_Informed_And_Reports_The_Link_Closing()
     {
         var (linkA, peer) = StreamLinks();

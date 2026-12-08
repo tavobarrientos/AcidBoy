@@ -71,6 +71,7 @@ public sealed class EmulatorHost : IDisposable
     private volatile EmulatorSession? _partner;
     private LocalLink? _localLink;
     private volatile NetworkLink? _net;
+    private Action<GameBoy>? _netFrameDone; // with _net, under _emulation
 
     private sealed class Screen
     {
@@ -385,13 +386,19 @@ public sealed class EmulatorHost : IDisposable
     /// runs alone until the link connects; from then on frames run in lockstep with the partner. The host owns the
     /// link: <see cref="DetachLink"/> and <see cref="Dispose"/> dispose it.
     /// </summary>
-    public void AttachNetwork(NetworkLink link)
+    /// <param name="frameDone">
+    /// Called on the emulation thread, under the host's lock, after every frame (or part of one) that ran in lockstep
+    /// with the partner, for as long as this link is plugged in. AcidBoy Online reads the game's memory there to
+    /// track results.
+    /// </param>
+    public void AttachNetwork(NetworkLink link, Action<GameBoy>? frameDone = null)
     {
         ArgumentNullException.ThrowIfNull(link);
         lock (_emulation)
         {
             DetachLocked();
             _net = link;
+            _netFrameDone = frameDone;
             link.Closed += OnNetworkClosed;
             link.Attach(_session.GameBoy);
         }
@@ -405,6 +412,7 @@ public sealed class EmulatorHost : IDisposable
 
     private void DetachLocked()
     {
+        _netFrameDone = null;
         if (_net is { } net)
         {
             _net = null;
@@ -430,6 +438,7 @@ public sealed class EmulatorHost : IDisposable
         lock (_emulation)
         {
             _net = null;
+            _netFrameDone = null;
             link.Closed -= OnNetworkClosed;
             link.Dispose();
         }
@@ -552,6 +561,7 @@ public sealed class EmulatorHost : IDisposable
             // The link may close inside (its Closed handler clears _net), so keep our own reference.
             long dots = LinkStepping.RunNetworkFrame(net, gb, NetworkWaitMs, out complete);
             if (dots == 0) return false;
+            _netFrameDone?.Invoke(gb);
             if (complete) ScriptFrameDone();
         }
         else if (partner is not null)
