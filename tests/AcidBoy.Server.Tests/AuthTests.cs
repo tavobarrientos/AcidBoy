@@ -67,6 +67,19 @@ public class LoginCodeTests
     [InlineData(null, false)]
     public void Only_Loopback_Redirects_Are_Allowed(string? uri, bool allowed) =>
         Assert.Equal(allowed, OAuthSetup.IsLoopback(uri));
+
+    [Theory]
+    [InlineData("http://127.0.0.1:51234/callback", true)]
+    [InlineData("acidboy://auth/callback", true)]
+    [InlineData("acidboy://auth/callback?x=1", false)]
+    [InlineData("ACIDBOY://auth/callback", false)]
+    [InlineData("acidboy://callback", false)]
+    [InlineData("acidboy://evil.example/auth/callback", false)]
+    [InlineData("otherapp://auth/callback", false)]
+    [InlineData("https://acidboy.example/auth/callback", false)]
+    [InlineData(null, false)]
+    public void Loopback_And_The_Apps_Own_Scheme_Are_Allowed_Redirects(string? uri, bool allowed) =>
+        Assert.Equal(allowed, OAuthSetup.IsAllowedRedirect(uri));
 }
 
 public class RelayTicketTests

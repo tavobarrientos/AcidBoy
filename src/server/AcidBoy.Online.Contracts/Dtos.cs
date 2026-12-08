@@ -95,6 +95,12 @@ public static class OnlineProtocol
 
     /// <summary>Anonymous <see cref="ServerInfoDto"/>: the first thing a client asks a server.</summary>
     public const string InfoPath = "/info";
+
+    /// <summary>
+    /// Where browser sign-in sends the mobile app its code: the app's own URL scheme. Desktops use a loopback
+    /// <c>http://127.0.0.1:&lt;port&gt;/</c> address instead.
+    /// </summary>
+    public const string AppRedirectUri = "acidboy://auth/callback";
 }
 
 /// <summary>
