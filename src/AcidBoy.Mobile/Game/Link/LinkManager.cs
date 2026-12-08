@@ -1,6 +1,10 @@
 using System.Net.Sockets;
 using AcidBoy.Client;
 using AcidBoy.Client.Link;
+using AcidBoy.Core;
+using AcidBoy.Mobile.Game.Online;
+using AcidBoy.Online;
+using AcidBoy.Online.Games;
 
 namespace AcidBoy.Mobile.Game.Link;
 
@@ -20,6 +24,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     private IBleLink? _ble;
     private Hosting _hosting;
     private NetworkLink? _hosted;
+    private OnlineMatch? _match;
 
     private enum Hosting { None, WiFi, Bluetooth }
 
@@ -112,6 +117,25 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         _hosted = link;
     }
 
+    /// <summary>
+    /// Both players accepted an AcidBoy Online challenge: plugs the cable into the server's relay at once (its ticket
+    /// lasts 30 seconds) and watches the game for results to report.
+    /// </summary>
+    internal void StartOnline(MatchReadyDto ready, OnlineClient client)
+    {
+        Disconnect();
+        var match = new OnlineMatch(ready, GameResultTrackers.For(host.Session.Cartridge.Header, ready.IsHost));
+        Attach(NetworkLink.Connect(ct => client.OpenRelayAsync(ready, ct), Title, RomHash, ready.IsHost, OnlinePrefix + ready.Opponent.DisplayName),
+            match.FrameDone);
+        _match = match;
+    }
+
+    /// <summary>The AcidBoy Online match on the cable, or null.</summary>
+    internal OnlineMatch? Match => _match;
+
+    /// <summary>The online match's link closed: no more results to report.</summary>
+    internal void EndMatch() => _match = null;
+
     /// <summary>Connects to a phone hosting over Bluetooth.</summary>
     public void JoinBluetooth(BleHost peer)
     {
@@ -124,10 +148,10 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     /// interval or two, while the LAN sync lets a console run only half a frame (8 ms) ahead: both games would stall on
     /// every frame. Both sides run with the larger lead, so a desktop on the LAN setting follows the phone's.
     /// </summary>
-    private void Attach(NetworkLink link)
+    private void Attach(NetworkLink link, Action<GameBoy>? frameDone = null)
     {
         link.MaxLead = LinkStepping.MaxLead(internet: true);
-        host.AttachNetwork(link);
+        host.AttachNetwork(link, frameDone);
         Gamepads.ResetPlayers();
     }
 
@@ -137,6 +161,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         StopDiscovery();
         _hosting = Hosting.None;
         _hosted = null;
+        _match = null;
         if (host.Linked)
         {
             host.DetachLink();

@@ -47,6 +47,8 @@ public sealed class PlayPage : ContentPage
     private long _drawnVersion = -1;
     private readonly int[] _touchButtons = new int[EmulatorHost.MaxPlayers];
     private string? _waitText;
+    private string? _announcement; // an online match result, shown in the banner for a while
+    private long _announcementUntil;
     private long _stalledSince = -1; // Stopwatch timestamp, -1 while the network partner keeps up
     private int _ticks;
     private bool _rumbling;
@@ -80,6 +82,7 @@ public sealed class PlayPage : ContentPage
         // AcidBoy Online shows this game to the lobby while the page is open, and challenges reach the player here.
         Online.Client.SetGame(new GameInfo(session.DisplayName, Convert.ToHexStringLower(session.RomSha1)));
         Online.Client.ChallengeReceived += OnChallengeReceived;
+        Online.Client.MatchReady += OnMatchReady;
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 #if ACIDBOY_AUTOMATION
@@ -213,6 +216,7 @@ public sealed class PlayPage : ContentPage
         _automation?.Dispose();
 #endif
         Online.Client.ChallengeReceived -= OnChallengeReceived;
+        Online.Client.MatchReady -= OnMatchReady;
         Online.Client.SetGame(null);
         _link.Dispose();
         _host.Dispose(); // says goodbye to a link partner and writes the saves
@@ -278,6 +282,11 @@ public sealed class PlayPage : ContentPage
         if (_closed) return;
         string message = error ?? "The other player unplugged the link cable.";
         if (!message.EndsWith('.')) message += ".";
+        if (_link.Match is { } match)
+        {
+            match.Report(Online.Client, Announce); // the last results seen
+            _link.EndMatch();
+        }
         if (_link.HostAgain(out bool hosting) is { } hostError) message += $" {hostError}";
         else if (hosting) message += " You are still hosting, so they can join again.";
         _link.Poll();
@@ -299,7 +308,9 @@ public sealed class PlayPage : ContentPage
         }
         else _stalledSince = -1;
         var stalledFor = _stalledSince < 0 ? TimeSpan.Zero : System.Diagnostics.Stopwatch.GetElapsedTime(_stalledSince);
-        string? text = _pauseMenu.IsVisible ? null : _link.WaitText(stalledFor);
+        _link.Match?.Report(Online.Client, Announce);
+        if (_announcement is not null && System.Diagnostics.Stopwatch.GetTimestamp() > _announcementUntil) _announcement = null;
+        string? text = _pauseMenu.IsVisible ? null : _link.WaitText(stalledFor) ?? _announcement;
         if (text != _waitText)
         {
             _waitText = text;
@@ -312,6 +323,26 @@ public sealed class PlayPage : ContentPage
     // ------------------------------------------------------------------ AcidBoy Online
 
     private static OnlineService Online => App.Online;
+
+    /// <summary>Both players accepted a challenge: the cable goes into the relay now, and the game comes back.</summary>
+    private async void OnMatchReady(MatchReadyDto ready)
+    {
+        if (_closed) return;
+        _link.StartOnline(ready, Online.Client);
+        UpdateLinkStatus();
+        while (Navigation.NavigationStack.Count > 1 && Navigation.NavigationStack[^1] != this)
+            await Navigation.PopAsync(); // the Online page, or wherever the player answered from
+        if (_closed) return;
+        HidePauseMenu();
+        Announce($"Linking with {ready.Opponent.DisplayName}...");
+    }
+
+    /// <summary>Shows a line over the game for a few seconds (an online result).</summary>
+    private void Announce(string text)
+    {
+        _announcement = text;
+        _announcementUntil = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency * 5;
+    }
 
     /// <summary>Someone challenged this player: asks from whichever page is showing (the game pauses meanwhile).</summary>
     private async void OnChallengeReceived(ChallengeDto challenge)
