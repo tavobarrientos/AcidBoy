@@ -3,7 +3,7 @@
 	<application android:allowBackup="true" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true" android:label="AcidBoy"></application>
 	<!-- Rumble cartridges (MBC5 + rumble) shake the phone. -->
 	<uses-permission android:name="android.permission.VIBRATE" />
-	<!-- Game names and box art (Settings > Library > Find names and covers). -->
+	<!-- Game names and box art (Settings > Library > Find names and covers), and AcidBoy Online. -->
 	<uses-permission android:name="android.permission.INTERNET" />
 	<!-- Link cable over Wi-Fi: the host's address, and LAN discovery broadcasts (Android filters them otherwise). -->
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -17,6 +17,12 @@
 	<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 	<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
 	<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+	<!-- AcidBoy Online browser sign-in opens a Custom Tab (Android 11+ must declare the services it looks for). -->
+	<queries>
+		<intent>
+			<action android:name="android.support.customtabs.action.CustomTabsService" />
+		</intent>
+	</queries>
 	<uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 	<uses-feature android:name="android.hardware.gamepad" android:required="false" />
