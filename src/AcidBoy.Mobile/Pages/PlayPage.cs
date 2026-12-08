@@ -3,6 +3,8 @@ using AcidBoy.Core;
 using Button = AcidBoy.Core.Button;
 using AcidBoy.Mobile.Game;
 using AcidBoy.Mobile.Game.Link;
+using AcidBoy.Mobile.Game.Online;
+using AcidBoy.Online;
 using AcidBoy.Mobile.Game.Skins;
 using SkiaSharp;
 using SkiaSharp.Views.Maui;
@@ -75,6 +77,9 @@ public sealed class PlayPage : ContentPage
         _host = new EmulatorHost(session, AudioSinks.SampleRate);
         _host.LinkClosed += OnLinkClosed;
         _link = new LinkManager(_host);
+        // AcidBoy Online shows this game to the lobby while the page is open, and challenges reach the player here.
+        Online.Client.SetGame(new GameInfo(session.DisplayName, Convert.ToHexStringLower(session.RomSha1)));
+        Online.Client.ChallengeReceived += OnChallengeReceived;
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 #if ACIDBOY_AUTOMATION
@@ -207,6 +212,8 @@ public sealed class PlayPage : ContentPage
 #if ACIDBOY_AUTOMATION
         _automation?.Dispose();
 #endif
+        Online.Client.ChallengeReceived -= OnChallengeReceived;
+        Online.Client.SetGame(null);
         _link.Dispose();
         _host.Dispose(); // says goodbye to a link partner and writes the saves
         _audio?.Dispose();
@@ -301,6 +308,25 @@ public sealed class PlayPage : ContentPage
     }
 
     private void UpdateLinkStatus() => _linkStatus.Text = $"Link cable: {_link.Status}";
+
+    // ------------------------------------------------------------------ AcidBoy Online
+
+    private static OnlineService Online => App.Online;
+
+    /// <summary>Someone challenged this player: asks from whichever page is showing (the game pauses meanwhile).</summary>
+    private async void OnChallengeReceived(ChallengeDto challenge)
+    {
+        if (_closed) return;
+        if (Navigation.NavigationStack.LastOrDefault() == this) ShowPauseMenu();
+        string game = challenge.FromGame?.Title is { Length: > 0 } title ? $" ({title})" : "";
+        Page page = Window?.Page ?? this;
+        bool accept = await page.DisplayAlertAsync("Link challenge", $"{challenge.From.DisplayName}{game} wants to link with you.",
+            "Accept", "Decline");
+        var client = Online.Client;
+        if (_closed || !client.IncomingChallenges.Any(c => c.ChallengeId == challenge.ChallengeId)) return; // expired, or answered on the Online page
+        if (accept && _host.Linked) _link.Disconnect(); // one cable: the online match replaces the current link
+        client.RespondToChallenge(challenge, accept);
+    }
 
     private void OnPaint(object? sender, SKPaintGLSurfaceEventArgs e)
     {
@@ -614,6 +640,11 @@ public sealed class PlayPage : ContentPage
                 {
                     if (Navigation.NavigationStack.LastOrDefault() is LinkPage) return; // a double tap
                     await Navigation.PushAsync(new LinkPage(_link, _game));
+                }),
+                Theme.SecondaryButton("Online", async () =>
+                {
+                    if (Navigation.NavigationStack.LastOrDefault() is OnlinePage) return; // a double tap
+                    await Navigation.PushAsync(new OnlinePage(_link));
                 }),
                 Theme.SecondaryButton("Settings", async () => await Navigation.PushAsync(new SettingsPage())),
                 Theme.SecondaryButton("Quit to library", async () => await QuitAsync()),
