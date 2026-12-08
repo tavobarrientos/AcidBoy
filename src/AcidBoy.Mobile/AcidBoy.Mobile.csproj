@@ -11,6 +11,10 @@
 
     <OutputType>Exe</OutputType>
     <RootNamespace>AcidBoy.Mobile</RootNamespace>
+    <!-- Release builds would otherwise replace .NET's exception messages with their resource keys, and the link cable and
+         AcidBoy Online show those messages to the player ("The server closed the connection", not
+         "net_WebSockets_ConnectionClosedPrematurely_Generic"). -->
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
