@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using AcidBoy.Client;
 
 namespace AcidBoy.Mobile;
@@ -179,6 +181,49 @@ public static class MobileSettings
         AudioSampleRate = sampleRate,
     };
 
-    /// <summary>Every setting back to its default (the library is not a setting and stays).</summary>
-    public static void RestoreDefaults() => Preferences.Default.Clear();
+    /// <summary>
+    /// The AcidBoy Online servers added, in order. Their sign-ins are kept apart, in <see cref="SecureStorage"/>
+    /// (see <see cref="Game.Online.OnlineService"/>).
+    /// </summary>
+    public static List<SavedOnlineServer> OnlineServers
+    {
+        get
+        {
+            try
+            {
+                return JsonSerializer.Deserialize(Preferences.Default.Get(nameof(OnlineServers), "[]"), SettingsJson.Default.ListSavedOnlineServer) ?? [];
+            }
+            catch (JsonException)
+            {
+                return [];
+            }
+        }
+        set => Preferences.Default.Set(nameof(OnlineServers), JsonSerializer.Serialize(value, SettingsJson.Default.ListSavedOnlineServer));
+    }
+
+    /// <summary>The address of the server in use (one of <see cref="OnlineServers"/>), or empty.</summary>
+    public static string OnlineCurrentServer
+    {
+        get => Preferences.Default.Get(nameof(OnlineCurrentServer), "");
+        set => Preferences.Default.Set(nameof(OnlineCurrentServer), value ?? "");
+    }
+
+    /// <summary>
+    /// Every setting back to its default. The library is not a setting and stays, and so do the online servers, as on
+    /// the desktop: they are an address book, not a preference.
+    /// </summary>
+    public static void RestoreDefaults()
+    {
+        string servers = Preferences.Default.Get(nameof(OnlineServers), "[]");
+        string current = OnlineCurrentServer;
+        Preferences.Default.Clear();
+        Preferences.Default.Set(nameof(OnlineServers), servers);
+        OnlineCurrentServer = current;
+    }
 }
+
+/// <summary>An AcidBoy Online server in the list: its address (with a trailing slash) and the name it gave.</summary>
+public sealed record SavedOnlineServer(string Url, string? Name);
+
+[JsonSerializable(typeof(List<SavedOnlineServer>))]
+internal sealed partial class SettingsJson : JsonSerializerContext;

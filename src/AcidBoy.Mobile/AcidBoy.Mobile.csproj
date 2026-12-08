@@ -47,6 +47,13 @@
   <ItemGroup>
     <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
     <ProjectReference Include="..\AcidBoy.Client\AcidBoy.Client.csproj" />
+    <ProjectReference Include="..\AcidBoy.Online.Client\AcidBoy.Online.Client.csproj" />
+  </ItemGroup>
+
+  <!-- AcidBoy Online: the lobby hub (SignalR's JSON protocol) and the REST calls serialize the contracts' records by
+       reflection, so the trimmer must keep them whole. -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="AcidBoy.Online.Contracts" />
   </ItemGroup>
 
   <ItemGroup>
