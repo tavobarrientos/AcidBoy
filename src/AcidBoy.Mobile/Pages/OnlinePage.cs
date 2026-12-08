@@ -113,31 +113,30 @@ internal sealed class OnlinePage : ContentPage
         if (Client.State == OnlineState.Offline)
             _body.Children.Add(Theme.PrimaryButton("Reconnect", Client.Reconnect));
 
+        // Browser and development sign-ins as rows; the password form, when the server has one, below them.
+        var rows = new List<View>();
         foreach (var provider in Client.Providers)
         {
             var p = provider;
-            switch (p.Id)
-            {
-                case AuthProviders.Password:
-                    BuildPasswordSignIn();
-                    break;
-                case AuthProviders.Dev:
-                    _body.Children.Add(Theme.SecondaryButton("Sign in with a name (development server)", async () =>
-                    {
-                        string? name = await DisplayPromptAsync("Sign in", "Any name; the same name signs in to the same account.",
-                            "Sign in", "Cancel", maxLength: 32);
-                        if (name?.Trim() is { Length: >= 2 } trimmed) Client.SignInDev(trimmed);
-                    }));
-                    break;
-                default:
-                    _body.Children.Add(Theme.SecondaryButton($"Sign in with {p.Name}", () => Client.SignIn(p.Id, new WebAuthBrowser())));
-                    break;
-            }
+            if (p.Id == AuthProviders.Dev)
+                rows.Add(ListRows.Row("Sign in with a name", "Development servers only", tap: async () =>
+                {
+                    string? name = await DisplayPromptAsync("Sign in", "Any name; the same name signs in to the same account.",
+                        "Sign in", "Cancel", maxLength: 32);
+                    if (name?.Trim() is { Length: >= 2 } trimmed) Client.SignInDev(trimmed);
+                }));
+            else if (p.Id != AuthProviders.Password)
+                rows.Add(ListRows.Row($"Sign in with {p.Name}", "Opens your browser", tap: () => Client.SignIn(p.Id, new WebAuthBrowser())));
         }
         if (Client.Providers.Count == 0)
-            _body.Children.Add(Theme.SecondaryButton("Retry", Client.LoadProviders));
-        _body.Children.Add(Section("Servers"));
-        _body.Children.Add(Theme.SecondaryButton("Online servers", OpenServers));
+            rows.Add(ListRows.Row("Retry", "Ask the server for its sign-in choices again", tap: Client.LoadProviders));
+        if (rows.Count > 0)
+        {
+            _body.Children.Add(Section("Sign in"));
+            _body.Children.Add(ListRows.Group(rows));
+        }
+        if (Client.Providers.Any(p => p.Id == AuthProviders.Password)) BuildPasswordSignIn();
+        BuildServerRows(signOut: false);
     }
 
     private void BuildPasswordSignIn()
@@ -146,8 +145,7 @@ internal sealed class OnlinePage : ContentPage
         _body.Children.Add(Section("Username and password"));
         if (Client.Server is { } server && OnlineClient.IsInsecure(server))
             _body.Children.Add(Hint("Warning: this server doesn't use https; the password is sent unencrypted."));
-        _body.Children.Add(_userName);
-        _body.Children.Add(_password);
+        _body.Children.Add(ListRows.Group(register ? [Padded(_userName), Padded(_password), Padded(_repeat)] : [Padded(_userName), Padded(_password)]));
         _body.Children.Add(Theme.PrimaryButton("Sign in", () =>
         {
             if (Credentials() is not var (name, password)) return;
@@ -155,7 +153,6 @@ internal sealed class OnlinePage : ContentPage
             _password.Text = "";
         }));
         if (!register) return;
-        _body.Children.Add(_repeat);
         _body.Children.Add(Theme.SecondaryButton("Create an account", () =>
         {
             if (Credentials() is not var (name, password)) return;
@@ -189,37 +186,49 @@ internal sealed class OnlinePage : ContentPage
     private void BuildOnline(bool linked)
     {
         if (_link.Host.Network is { } net && net.Description.StartsWith(LinkManager.OnlinePrefix, StringComparison.Ordinal))
-        {
-            _body.Children.Add(Hint(_link.Status));
-            _body.Children.Add(Theme.SecondaryButton("Unplug link cable", () => _link.Disconnect()));
-        }
+            _body.Children.Add(ListRows.Group([ListRows.Row("Linked", _link.Status, ListRows.SmallButton("Unplug", () => _link.Disconnect()))]));
 
-        foreach (var challenge in Client.IncomingChallenges)
+        if (Client.IncomingChallenges.Count > 0 || Client.OutgoingChallenge is not null)
         {
-            var c = challenge;
-            string game = c.FromGame?.Title is { Length: > 0 } title ? $" ({title})" : "";
-            _body.Children.Add(Theme.Text($"{c.From.DisplayName}{game} wants to link with you.", 15, bold: true));
-            _body.Children.Add(Row(
-                Theme.PrimaryButton("Accept", () => Accept(c)),
-                Theme.SecondaryButton("Decline", () => Client.RespondToChallenge(c, accept: false))));
-        }
-        if (Client.OutgoingChallenge is { } outgoing)
-        {
-            _body.Children.Add(Hint($"Waiting for {outgoing.To.DisplayName} to answer..."));
-            _body.Children.Add(Theme.SecondaryButton("Cancel challenge", Client.CancelChallenge));
+            var rows = new List<View>();
+            foreach (var challenge in Client.IncomingChallenges)
+            {
+                var c = challenge;
+                var buttons = new HorizontalStackLayout
+                {
+                    Spacing = 8,
+                    Children =
+                    {
+                        ListRows.SmallButton("Decline", () => Client.RespondToChallenge(c, accept: false)),
+                        ListRows.SmallButton("Accept", () => Accept(c), primary: true),
+                    },
+                };
+                rows.Add(ListRows.Row(c.From.DisplayName, $"Wants to link{(c.FromGame?.Title is { Length: > 0 } title ? $" · {title}" : "")}", buttons));
+            }
+            if (Client.OutgoingChallenge is { } outgoing)
+                rows.Add(ListRows.Row(outgoing.To.DisplayName, "Waiting for an answer...", ListRows.SmallButton("Cancel", Client.CancelChallenge)));
+            _body.Children.Add(Section("Challenges"));
+            _body.Children.Add(ListRows.Group(rows));
         }
 
         if (Client.Lobby is { } lobby) BuildLobby(lobby, linked);
         else BuildChannels();
+        BuildServerRows(signOut: true);
+    }
 
+    /// <summary>The server list and, when signed in, signing out.</summary>
+    private void BuildServerRows(bool signOut)
+    {
+        var rows = new List<View> { ListRows.Row("Online servers", _online.ServerName, tap: OpenServers) };
+        if (signOut)
+            rows.Add(ListRows.Row("Sign out", Client.Account?.DisplayName, trailing: new ContentView(), destructive: true, tap: async () =>
+            {
+                if (Client.Server is { } server
+                    && await DisplayAlertAsync("Sign out?", $"You'll need to sign in to {_online.ServerName} again.", "Sign out", "Cancel"))
+                    await _online.SignOutAsync(server);
+            }));
         _body.Children.Add(Section("Account"));
-        _body.Children.Add(Theme.SecondaryButton("Online servers", OpenServers));
-        _body.Children.Add(Theme.SecondaryButton("Sign out", async () =>
-        {
-            if (Client.Server is { } server
-                && await DisplayAlertAsync("Sign out?", $"You'll need to sign in to {_online.ServerName} again.", "Sign out", "Cancel"))
-                await _online.SignOutAsync(server);
-        }));
+        _body.Children.Add(ListRows.Group(rows));
     }
 
     private void Accept(ChallengeDto challenge)
@@ -230,21 +239,22 @@ internal sealed class OnlinePage : ContentPage
 
     private void BuildChannels()
     {
-        _body.Children.Add(Section("Channels"));
+        _body.Children.Add(SectionWith("Channels", ListRows.SmallButton("Refresh", Client.LoadChannels)));
         _body.Children.Add(Hint("Public lobbies: meet players and challenge them to link up."));
-        foreach (var channel in Client.Channels)
-        {
-            var c = channel;
-            string players = c.MemberCount == 1 ? "1 player" : $"{c.MemberCount} players";
-            _body.Children.Add(Theme.SecondaryButton($"{c.Name} · {players}", () => Client.JoinChannel(c.Id)));
-        }
-        _body.Children.Add(Theme.SecondaryButton(Client.Channels.Count == 0 ? "Load channels" : "Refresh", Client.LoadChannels));
+        _body.Children.Add(Client.Channels.Count == 0
+            ? Hint("Loading...")
+            : ListRows.Group(Client.Channels.Select(channel =>
+            {
+                var c = channel;
+                string players = c.MemberCount == 1 ? "1 player" : $"{c.MemberCount} players";
+                return (View)ListRows.Row(c.Name, c.Description is { Length: > 0 } about ? $"{players} · {about}" : players,
+                    tap: () => Client.JoinChannel(c.Id));
+            })));
 
         _body.Children.Add(Section("Private room"));
         _body.Children.Add(Hint("Only players with the invite code can join."));
-        _body.Children.Add(Theme.SecondaryButton("Create a room", () => Client.CreateRoom(null)));
-        _body.Children.Add(_inviteCode);
-        _body.Children.Add(Theme.SecondaryButton("Join with the invite code", () => JoinRoom(null)));
+        _body.Children.Add(ListRows.Group([ListRows.Row("Create a room", "You get an invite code to share", tap: () => Client.CreateRoom(null))]));
+        _body.Children.Add(ListRows.InputRow(_inviteCode, ListRows.SmallButton("Join", () => JoinRoom(null))));
     }
 
     /// <summary>Joins the room with the typed code, asking for its password if it has one.</summary>
@@ -273,29 +283,28 @@ internal sealed class OnlinePage : ContentPage
         _body.Children.Add(Section(lobby.Name));
         _body.Children.Add(Hint(lobby.InviteCode is { } code
             ? $"Invite code: {code}{(lobby.HasPassword ? " (password protected)" : "")}. Share it with the players you want here."
+            : linked ? "Unplug the link cable to challenge a player."
             : "Challenge a player to link your games, for trades, battles and versus games."));
 
+        var rows = new List<View>();
         foreach (var member in Client.Members.OrderBy(m => m.AccountId == Me ? 0 : 1).ThenBy(m => m.DisplayName, StringComparer.CurrentCultureIgnoreCase))
         {
             bool me = member.AccountId == Me;
-            string game = member.Status == PresenceStatus.InMatch ? "linked" : member.Game?.Title is { Length: > 0 } title ? title : "no game";
-            var text = Theme.Text(me ? $"{member.DisplayName} (you) · {game}" : $"{member.DisplayName} · {game}", 15);
-            text.VerticalOptions = LayoutOptions.Center;
+            string game = member.Status == PresenceStatus.InMatch ? "Linked" : member.Game?.Title is { Length: > 0 } title ? title : "No game";
             if (me)
             {
-                _body.Children.Add(text);
+                rows.Add(ListRows.Row($"{member.DisplayName} (you)", game, ListRows.Tag("You")));
                 continue;
             }
             var m = member;
-            var challenge = Theme.SecondaryButton("Challenge", () => Client.Challenge(new AccountDto(m.AccountId, m.DisplayName, null)));
+            var challenge = ListRows.SmallButton("Challenge", () => Client.Challenge(new AccountDto(m.AccountId, m.DisplayName, null)), primary: true);
             challenge.IsEnabled = m.Status != PresenceStatus.InMatch && Client.OutgoingChallenge is null && !linked;
-            var row = new Grid { ColumnSpacing = 12, ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)] };
-            row.Add(text);
-            row.Add(challenge, 1);
-            _body.Children.Add(row);
+            if (!challenge.IsEnabled) challenge.Opacity = 0.4;
+            rows.Add(ListRows.Row(member.DisplayName, game, challenge));
         }
-        if (linked) _body.Children.Add(Hint("Unplug the link cable to challenge a player."));
-        _body.Children.Add(Theme.SecondaryButton(lobby.InviteCode is null ? "Leave the channel" : "Leave the room", Client.LeaveLobby));
+        rows.Add(ListRows.Row(lobby.InviteCode is null ? "Leave the channel" : "Leave the room", trailing: new ContentView(),
+            destructive: true, tap: Client.LeaveLobby));
+        _body.Children.Add(ListRows.Group(rows));
     }
 
     // ------------------------------------------------------------------ building blocks
@@ -304,13 +313,23 @@ internal sealed class OnlinePage : ContentPage
 
     private static Label Hint(string text) => Theme.Text(text, 13, soft: true);
 
-    private static Grid Row(View left, View right)
+    /// <summary>A section heading with a small action on the right.</summary>
+    private static Grid SectionWith(string text, View action)
     {
-        var grid = new Grid { ColumnSpacing = 12, ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star)] };
-        grid.Add(left);
-        grid.Add(right, 1);
+        var label = Section(text);
+        var grid = new Grid
+        {
+            Margin = label.Margin, ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+        };
+        label.Margin = 0;
+        label.VerticalOptions = action.VerticalOptions = LayoutOptions.Center;
+        grid.Add(label);
+        grid.Add(action, 1);
         return grid;
     }
+
+    /// <summary>A text box inside a row group.</summary>
+    private static ContentView Padded(Entry entry) => new() { Content = entry, Padding = new Thickness(12, 2) };
 
     private static Entry MakeEntry(string placeholder, Keyboard keyboard, int maxLength, bool password = false)
     {

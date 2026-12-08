@@ -4,13 +4,13 @@ using AcidBoy.Online;
 namespace AcidBoy.Mobile.Pages;
 
 /// <summary>
-/// The AcidBoy Online servers, from Settings and the Online page: add one by address (checked with the server before
-/// it is added), pick the one in use, sign out of one, remove one.
+/// The AcidBoy Online servers, from Settings and the Online page: one row per server (the one in use marked), whose
+/// actions (use, sign out, remove) open from a tap; below, an address box to add one (checked with the server first).
 /// </summary>
 internal sealed class OnlineServersPage : ContentPage
 {
     private readonly OnlineService _online = App.Online;
-    private readonly VerticalStackLayout _servers = new() { Spacing = 12 };
+    private readonly ContentView _servers = new();
     private readonly Entry _address;
     private readonly Label _addStatus = Theme.Text("", 13, soft: true);
     private readonly Button _add;
@@ -26,12 +26,12 @@ internal sealed class OnlineServersPage : ContentPage
 
         _address = new Entry
         {
-            Placeholder = "acidboy.example.com or https://play.example.org", Keyboard = Keyboard.Url, ReturnType = ReturnType.Go,
+            Placeholder = "acidboy.example.com", Keyboard = Keyboard.Url, ReturnType = ReturnType.Go,
             IsSpellCheckEnabled = false, IsTextPredictionEnabled = false, MaxLength = 200,
         };
         _address.SetAppThemeColor(Entry.TextColorProperty, Theme.Light.Ink, Theme.Dark.Ink);
         _address.Completed += (_, _) => Add();
-        _add = Theme.PrimaryButton("Add server", Add);
+        _add = ListRows.SmallButton("Add", Add, primary: true);
 
         Content = new ScrollView
         {
@@ -40,11 +40,11 @@ internal sealed class OnlineServersPage : ContentPage
                 Padding = new Thickness(20, 8, 20, 32), Spacing = 10,
                 Children =
                 {
-                    Theme.Text("Anyone can run an AcidBoy Online server: a friend's, a community's or your own. Add the ones you play on.", 13, soft: true),
+                    Theme.Text("Anyone can run an AcidBoy Online server: a friend's, a community's or your own. Add the ones you play on; "
+                        + "each keeps its own sign-in.", 13, soft: true),
                     _servers,
                     SettingsPage.Section("Add a server"),
-                    _address,
-                    _add,
+                    ListRows.InputRow(_address, _add),
                     _addStatus,
                 },
             },
@@ -84,33 +84,41 @@ internal sealed class OnlineServersPage : ContentPage
     {
         var client = _online.Client;
         _shownVersion = client.Version;
-        _servers.Children.Clear();
         var servers = MobileSettings.OnlineServers;
-        if (servers.Count == 0) _servers.Children.Add(Theme.Text("No servers yet.", 15));
-        foreach (var server in servers)
+        if (servers.Count == 0)
+        {
+            _servers.Content = Theme.Text("No servers yet. Add one below.", 15);
+            return;
+        }
+        _servers.Content = ListRows.Group(servers.Select(server =>
         {
             var uri = new Uri(server.Url);
             bool current = client.Server == uri;
-            bool signedIn = _signedIn.Contains(server.Url) || (current && client.Account is not null);
-            string state = current ? client.Account is { } account ? $"In use · signed in as {account.DisplayName}" : "In use"
-                : signedIn ? "Signed in" : "";
+            string signIn = current && client.Account is { } account ? $"Signed in as {account.DisplayName}"
+                : _signedIn.Contains(server.Url) || (current && client.State is OnlineState.SigningIn or OnlineState.Connecting) ? "Signed in"
+                : "Not signed in";
+            return (View)ListRows.Row(DisplayName(server), $"{uri.Authority} · {signIn}", current ? ListRows.Tag("In use") : null,
+                async () => await ChooseAsync(server), dot: current);
+        }));
+    }
 
-            var card = new VerticalStackLayout
-            {
-                Spacing = 6,
-                Children =
-                {
-                    Theme.Text(server.Name is { Length: > 0 } name ? name : uri.Authority, 17, bold: true),
-                    Theme.Text(uri.AbsoluteUri, 13, soft: true),
-                },
-            };
-            if (state.Length > 0) card.Children.Add(Theme.Text(state, 13));
-            var buttons = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-            if (!current) buttons.Children.Add(Spaced(Theme.SecondaryButton("Use", async () => await UseAsync(uri))));
-            if (signedIn) buttons.Children.Add(Spaced(Theme.SecondaryButton("Sign out", async () => await SignOutAsync(uri))));
-            buttons.Children.Add(Spaced(Theme.SecondaryButton("Remove", async () => await RemoveAsync(server))));
-            card.Children.Add(buttons);
-            _servers.Children.Add(Card(card));
+    private static string DisplayName(SavedOnlineServer server) => server.Name is { Length: > 0 } name ? name : new Uri(server.Url).Authority;
+
+    /// <summary>The actions for one server, in a sheet: the ones that apply, and Remove.</summary>
+    private async Task ChooseAsync(SavedOnlineServer server)
+    {
+        var uri = new Uri(server.Url);
+        bool current = _online.Client.Server == uri;
+        bool signedIn = _signedIn.Contains(server.Url) || (current && _online.Client.Account is not null);
+        var actions = new List<string>();
+        if (!current) actions.Add("Use this server");
+        if (signedIn) actions.Add("Sign out");
+        string? choice = await DisplayActionSheetAsync($"{DisplayName(server)} · {uri.Authority}", "Cancel", "Remove", actions.ToArray());
+        switch (choice)
+        {
+            case "Use this server": await UseAsync(uri); break;
+            case "Sign out": await SignOutAsync(uri); break;
+            case "Remove": await RemoveAsync(server); break;
         }
     }
 
@@ -163,23 +171,5 @@ internal sealed class OnlineServersPage : ContentPage
             _addStatus.Text = $"Added {info.Name}." + (info.Motd is { Length: > 0 } motd ? $" {motd}" : "");
             Rebuild();
         });
-    }
-
-    private static Button Spaced(Button button)
-    {
-        button.Margin = new Thickness(0, 0, 8, 8);
-        return button;
-    }
-
-    internal static Border Card(View content)
-    {
-        var card = new Border
-        {
-            Content = content, StrokeThickness = 1, Padding = new Thickness(18, 14),
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
-        };
-        card.SetAppThemeColor(VisualElement.BackgroundColorProperty, Theme.Light.Panel, Theme.Dark.Panel);
-        card.SetAppThemeColor(Border.StrokeProperty, Theme.Light.Line, Theme.Dark.Line);
-        return card;
     }
 }
