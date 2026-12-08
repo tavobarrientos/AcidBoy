@@ -239,7 +239,7 @@ internal sealed class OnlineClient : IDisposable
     }
 
     /// <summary>Signs in through the browser with an OAuth provider.</summary>
-    public void SignIn(string provider, OAuthLoopback loopback)
+    public void SignIn(string provider, IOAuthBrowser browser)
     {
         BeginSignIn();
         var ct = _session.Token;
@@ -250,7 +250,7 @@ internal sealed class OnlineClient : IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromMinutes(5));
                 await CheckServerAsync(timeout.Token);
-                var result = await loopback.SignInAsync(RequireServer(), provider, timeout.Token);
+                var result = await browser.SignInAsync(RequireServer(), provider, timeout.Token);
                 var response = await _http.PostAsJsonAsync("auth/token", new TokenRequest(result.Code, result.CodeVerifier), timeout.Token);
                 await CompleteSignInAsync(response, ct);
             }

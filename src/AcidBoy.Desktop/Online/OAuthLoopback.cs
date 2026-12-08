@@ -1,8 +1,6 @@
-using System.Buffers.Text;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace AcidBoy.Desktop.Online;
@@ -12,20 +10,16 @@ namespace AcidBoy.Desktop.Online;
 /// server's <c>/auth/{provider}/start</c> page in the browser, and waits for the redirect that
 /// carries the one-time code. PKCE makes a stolen code useless to anyone but this process.
 /// </summary>
-internal sealed class OAuthLoopback
+internal sealed class OAuthLoopback : IOAuthBrowser
 {
     public const string CallbackPath = "/callback";
-
-    public sealed record Result(string Code, string CodeVerifier);
 
     /// <summary>Opens the URL in the default browser. Replaceable for tests.</summary>
     public Action<string> OpenBrowser { get; init; } = DefaultOpenBrowser;
 
-    public async Task<Result> SignInAsync(Uri server, string provider, CancellationToken ct)
+    public async Task<OAuthCode> SignInAsync(Uri server, string provider, CancellationToken ct)
     {
-        string verifier = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        string challenge = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-        string state = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
+        var request = new OAuthRequest();
 
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -33,18 +27,16 @@ internal sealed class OAuthLoopback
         {
             int port = ((IPEndPoint)listener.LocalEndpoint).Port;
             string redirect = $"http://127.0.0.1:{port}{CallbackPath}";
-            var start = new Uri(server, $"auth/{Uri.EscapeDataString(provider)}/start" +
-                $"?redirect_uri={Uri.EscapeDataString(redirect)}&code_challenge={challenge}&state={state}");
-            OpenBrowser(start.AbsoluteUri);
+            OpenBrowser(request.StartUri(server, provider, redirect).AbsoluteUri);
 
             while (true)
             {
                 using var client = await listener.AcceptTcpClientAsync(ct);
                 var query = await HandleRequestAsync(client, ct);
                 if (query is null) continue; // e.g. /favicon.ico
-                if (query.GetValueOrDefault("state") != state) continue; // not ours
+                if (query.GetValueOrDefault("state") != request.State) continue; // not ours
                 string code = query.GetValueOrDefault("code") ?? throw new InvalidOperationException("The server did not return a sign-in code.");
-                return new Result(code, verifier);
+                return new OAuthCode(code, request.Verifier);
             }
         }
         finally
@@ -78,19 +70,7 @@ internal sealed class OAuthLoopback
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head), timeout.Token);
         await stream.WriteAsync(content, timeout.Token);
 
-        return callback ? ParseQuery(q < 0 ? "" : target[(q + 1)..]) : null;
-    }
-
-    public static Dictionary<string, string> ParseQuery(string query)
-    {
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            int eq = pair.IndexOf('=');
-            string key = Uri.UnescapeDataString((eq < 0 ? pair : pair[..eq]).Replace('+', ' '));
-            values[key] = eq < 0 ? "" : Uri.UnescapeDataString(pair[(eq + 1)..].Replace('+', ' '));
-        }
-        return values;
+        return callback ? OAuthRequest.ParseQuery(q < 0 ? "" : target[(q + 1)..]) : null;
     }
 
     private static void DefaultOpenBrowser(string url)

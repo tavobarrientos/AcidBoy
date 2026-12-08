@@ -176,7 +176,7 @@ public class OAuthLoopbackTests
             OpenBrowser = url =>
             {
                 opened = url;
-                var query = OAuthLoopback.ParseQuery(new Uri(url).Query.TrimStart('?'));
+                var query = OAuthRequest.ParseQuery(new Uri(url).Query.TrimStart('?'));
                 _ = Task.Run(async () =>
                 {
                     using var http = new HttpClient();
