@@ -89,7 +89,8 @@ public static class OAuthSetup
             IOptions<AuthOptions> options) =>
         {
             if (Configured(options.Value, provider) is null) return Results.NotFound("Unknown or disabled sign-in provider.");
-            if (!IsLoopback(redirect_uri)) return Results.BadRequest("redirect_uri must be http://127.0.0.1:<port>/... (a loopback address).");
+            if (!IsAllowedRedirect(redirect_uri))
+                return Results.BadRequest($"redirect_uri must be http://127.0.0.1:<port>/... (a loopback address) or {OnlineProtocol.AppRedirectUri}.");
             if (code_challenge is not { Length: >= 43 and <= 128 }) return Results.BadRequest("A PKCE code_challenge (S256) is required.");
 
             var properties = new AuthenticationProperties { RedirectUri = "/auth/complete" };
@@ -107,7 +108,7 @@ public static class OAuthSetup
             await context.SignOutAsync(ExternalScheme);
             if (!result.Succeeded || result.Properties?.Items is not { } items
                 || !items.TryGetValue("provider", out var provider) || provider is null
-                || !items.TryGetValue("redirect_uri", out var redirect) || !IsLoopback(redirect)
+                || !items.TryGetValue("redirect_uri", out var redirect) || !IsAllowedRedirect(redirect)
                 || !items.TryGetValue("code_challenge", out var challenge) || challenge is null)
                 return Results.BadRequest("Sign-in failed or expired. Start again from AcidBoy.");
 
@@ -139,7 +140,14 @@ public static class OAuthSetup
         });
     }
 
-    /// <summary>Only plain-HTTP loopback redirects are accepted, so codes can never be sent to another machine.</summary>
+    /// <summary>
+    /// Where a sign-in code may be sent: a plain-HTTP loopback address (desktops) or exactly the mobile app's own
+    /// URL scheme, so codes never go to another machine. Another app could claim the scheme, but PKCE makes a code
+    /// useless without the verifier, which never leaves the app that started the sign-in.
+    /// </summary>
+    public static bool IsAllowedRedirect(string? uri) => IsLoopback(uri) || uri == OnlineProtocol.AppRedirectUri;
+
+    /// <summary>Plain-HTTP loopback redirects, for desktop apps (RFC 8252).</summary>
     public static bool IsLoopback(string? uri) =>
         Uri.TryCreate(uri, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttp && u.IsLoopback
         && (u.Host == "127.0.0.1" || u.Host == "[::1]" || u.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase));
