@@ -6,7 +6,7 @@ User and developer documentation lives in `docs/` (start at `docs/README.md`); k
 
 ## Commands
 
-.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx` (folders `src/infra` for Core and Client, `src/ui` for Desktop and Mobile, `src/server`, `tests`).
+.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx` (folders `src/infra` for Core, Client and Online.Client, `src/ui` for Desktop and Mobile, `src/server`, `tests`).
 Building the whole solution needs the `maui-android` workload, because it includes the mobile app; CI builds every project by path instead.
 
 ```sh
@@ -77,8 +77,18 @@ both apps use: `NetworkLink`, `LinkStepping` (the local 8-slice interleave and t
 search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `EmulatorHost` runs a linked second game
 (`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
 its lock, and keeps polling it every 16 ms while paused. The mobile app offers the
-desktop's settings, except window, remapping and online ones; a setting added to one app belongs in the other too. Its tests live in
+desktop's settings, except window and remapping ones; a setting added to one app belongs in the other too.
+`AttachNetwork(link, frameDone)` takes an optional per-frame hook, run on the emulation thread after each lockstep frame
+while that link is plugged in (the mobile app's online result tracking). Its tests live in
 `tests/AcidBoy.Tests/Client/`. The desktop project has a global `using AcidBoy.Client`.
+
+### Shared online client (`src/AcidBoy.Online.Client`)
+
+The emulator side of AcidBoy Online for both apps, kept out of `AcidBoy.Client` because it needs the SignalR client
+package: `OnlineClient` (namespace `AcidBoy.Online`, like the contracts), `IOAuthBrowser`/`OAuthRequest` (PKCE and the
+start URL; the desktop's `OAuthLoopback` and the phone's `WebAuthBrowser` implement it), `MatchResults` and the result
+trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible to `acidboy` (the desktop assembly),
+`AcidBoy.Mobile` and both test projects. Tracker tests live in `tests/AcidBoy.Tests/Client/`.
 
 ### Mobile (`src/AcidBoy.Mobile`)
 
@@ -88,7 +98,15 @@ desktop's settings, except window, remapping and online ones; a setting added to
 - `Pages/`: `LibraryPage` (file picker into `GameLibrary`), `PlayPage` (an `SKGLView` drawing the frame and the
   controls, split in two for a linked second game, a dispatcher timer, the pause menu, lifecycle: pauses and saves when
   the window stops), `LinkPage` (the link cable choices), `SettingsPage` (`MobileSettings` over `Preferences`).
-- `Game/Link/`: `LinkManager` (opens local, Wi-Fi and Bluetooth links on the page's `EmulatorHost`), `IBleLink`/`BleLinks`
+- `Game/Online/`: `OnlineService` (`App.Online`, created on first use: one `OnlineClient` polled on the main thread,
+  servers in `MobileSettings.OnlineServers`, refresh tokens in `SecureStorage`, no teardown in the background),
+  `WebAuthBrowser` (`WebAuthenticator` back to `OnlineProtocol.AppRedirectUri`, `acidboy://auth/callback`, registered
+  by `Platforms/Android/WebAuthCallbackActivity` and the iOS `CFBundleURLTypes`), `OnlineMatch` (tracker on the
+  emulation thread, reports from the page). `PlayPage` shows the game to the lobby, asks challenges from any page and
+  on `MatchReady` calls `LinkManager.StartOnline` at once (the relay ticket lasts 30 s). Pages: `OnlinePage` (pause
+  menu) and `OnlineServersPage` (Settings > Online), built from `ListRows`. `-p:AcidBoyCleartext=true` allows plain
+  http to a development server; Release keeps .NET's exception messages (`UseSystemResourceKeys=false`).
+- `Game/Link/`: `LinkManager` (opens local, Wi-Fi, Bluetooth and online relay links on the page's `EmulatorHost`), `IBleLink`/`BleLinks`
   (GATT host and join behind a `PacketStream`; UUIDs in `BleUuids`), `LinkPlatform` (Android multicast lock).
 - `Game/Skins/`: `SkinManager` (built-in packs from `Resources/Raw/Skins/<id>/`, made by `tools/make_builtin_skins.py`,
   plus imported ones; resolves a game's skin), `LoadedSkin` (decoded pictures). `TouchControls` lays out, hit-tests and
@@ -136,7 +154,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - `GameView`: a texture plus a `FrameBlender` per displayed console.
   - `VideoEffects`: a GLSL 3.30 shader for scanlines/LCD/CRT that falls back to unfiltered output if compilation fails.
 
-- **`Online/`** is the AcidBoy Online client:
+- **`Online/`** is the desktop's AcidBoy Online UI; the client itself is in `AcidBoy.Online.Client`:
   - `OnlineClient` handles sign-in, tokens, the SignalR lobby hub and REST calls. It mirrors the lobby for the menus and is used from the main thread only.
   - Servers: `Settings.OnlineServers` (`SavedServer`: URL, name, protected refresh token) and `OnlineCurrentServer`; there is no default server. `SetServer` switches without revoking, and `RefreshTokenChanged` carries the server's `Uri`. `--server` saves only if it matches a saved server.
   - Background work posts results through `Poll()`, which runs every frame next to `PollNetworkLink`.
@@ -144,7 +162,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - Test hooks in the constructor take an HTTP handler, a relay connector and hub transport options.
   - `OAuthLoopback` does the browser sign-in: a loopback TCP listener plus PKCE.
   - On `MatchReady`, `DesktopApp.StartOnlineMatch` builds a `NetworkLink.Connect` over `OpenRelayAsync`, a `WebSocketStream`.
-  - **`Online/Games/`** holds the result trackers, registered in `GameResultTrackers.For` by header title:
+  - **`Games/`** (in `AcidBoy.Online.Client`) holds the result trackers, registered in `GameResultTrackers.For` by header title:
     - `GameResultTracker` is the base class. It turns this console's "I won" into host/guest payloads so both players' reports are byte-identical. Results are `Battle` (a round) or `Set`.
     - `RoundCounterTracker` handles games with per-side win counters: Tetris and Dr. Mario.
     - `PokemonTracker` handles battles and trades, with names from `PokemonNames`.
@@ -159,7 +177,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - The desktop references it, so wire changes affect both sides.
   - `OnlineProtocol.Version`: the emulator checks it against `GET /info` (`ServerInfoDto`) before adding a server and before every sign-in. Bump it when the online wire format changes.
 - **`AcidBoy.Server`** is ASP.NET Core:
-  - **Auth:** `TokenService` issues a JWT (15 min) plus a rotating hashed refresh token. `OAuthSetup` runs the providers, `/auth/{provider}/start`, `/auth/complete` and `/auth/token`. `/auth/dev` works only with `Auth:EnableDevLogin`.
+  - **Auth:** `TokenService` issues a JWT (15 min) plus a rotating hashed refresh token. `OAuthSetup` runs the providers, `/auth/{provider}/start`, `/auth/complete` and `/auth/token`; `IsAllowedRedirect` accepts loopback http and exactly `OnlineProtocol.AppRedirectUri`. `/auth/dev` works only with `Auth:EnableDevLogin`.
   - **Passwords:** `Auth/PasswordAuth.cs` (`PasswordAccounts`, `PasswordCredential` entity, identity `local:<name>`) behind `Auth:Passwords:Enabled`: `/auth/password/register`, `/login`, `/change`, rate limited per IP, with lockout. The admin login page posts to `/admin/login/password`.
   - **Self-hosting:** `SelfHosting.cs` maps `/info`, `/health` and `/alive`, and reads `Server`, `ReverseProxy` and `DataProtection:KeysPath`. `src/server/Dockerfile` (built from the repo root), `deploy/docker` (compose with Caddy), `deploy/systemd`; `.github/workflows/server.yml` publishes the GHCR image (`edge` from main) and, called by `release.yml`, the versioned image and release archives. Guide: `docs/server/self-hosting.md`.
   - **`LobbyState`:** a singleton holding in-memory presence, channels, rooms, chat and challenges, behind one lock. Hub messages are sent after the lock is released.
