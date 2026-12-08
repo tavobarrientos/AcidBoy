@@ -76,6 +76,7 @@ internal sealed class OnlinePage : ContentPage
     private void Refresh(bool force = false)
     {
         _status.Text = StatusText();
+        _message.IsVisible = _message.Text is { Length: > 0 } message && !_status.Text.Contains(message, StringComparison.Ordinal);
         bool linked = _link.Host.Linked;
         if (!force && Client.Version == _shownVersion && linked == _shownLinked && Client.State == _shownState) return;
         if (Client.State == OnlineState.Online && _shownState != OnlineState.Online && Client.Lobby is null) Client.LoadChannels();
