@@ -7,6 +7,8 @@ on:
     paths:
       - "src/AcidBoy.Mobile/**"
       - "src/AcidBoy.Client/**"
+      - "src/AcidBoy.Online.Client/**"
+      - "src/server/AcidBoy.Online.Contracts/**"
       - "src/AcidBoy.Core/**"
       - "Directory.Build.props"
       - ".github/workflows/mobile.yml"
@@ -15,6 +17,8 @@ on:
     paths:
       - "src/AcidBoy.Mobile/**"
       - "src/AcidBoy.Client/**"
+      - "src/AcidBoy.Online.Client/**"
+      - "src/server/AcidBoy.Online.Contracts/**"
       - "src/AcidBoy.Core/**"
       - "Directory.Build.props"
       - ".github/workflows/mobile.yml"
