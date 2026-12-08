@@ -4,6 +4,7 @@ using AcidBoy.Core;
 using AcidBoy.Core.Hardware;
 using AcidBoy.Desktop.Input;
 using AcidBoy.Desktop.Video;
+using AcidBoy.Online;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop;
@@ -284,29 +285,8 @@ internal sealed class Settings
         if (CurrentServer is null) OnlineCurrentServer = OnlineServers.FirstOrDefault()?.Url;
     }
 
-    /// <summary>
-    /// An http(s) server address ("host", "host:port" or a full URL), or null if invalid. Without a
-    /// scheme, a domain gets https (public servers sit behind HTTPS, and a first request over http
-    /// would send passwords in the clear before any redirect); localhost, IP addresses and .local
-    /// names, typical for a server on the local network, get http.
-    /// </summary>
-    public static Uri? ParseServerUrl(string? text)
-    {
-        text = text?.Trim();
-        if (string.IsNullOrEmpty(text)) return null;
-        if (!text.Contains("://", StringComparison.Ordinal))
-        {
-            if (!Uri.TryCreate("http://" + text, UriKind.Absolute, out var bare)) return null;
-            bool local = bare.IsLoopback || bare.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
-                || bare.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
-            text = (local ? "http://" : "https://") + text;
-        }
-        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-            || uri.Host.Length == 0)
-            return null;
-        // A trailing slash makes relative paths ("auth/dev") resolve under the server's base path.
-        return uri.AbsolutePath.EndsWith('/') ? uri : new Uri(uri.AbsoluteUri + "/");
-    }
+    /// <inheritdoc cref="OnlineClient.ParseServerUrl"/>
+    public static Uri? ParseServerUrl(string? text) => OnlineClient.ParseServerUrl(text);
 
     private static string ConfigDirectory()
     {
