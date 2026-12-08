@@ -1,8 +1,7 @@
 using AcidBoy.Core;
 using AcidBoy.Core.Cartridges;
-using AcidBoy.Online;
 
-namespace AcidBoy.Desktop.Online.Games;
+namespace AcidBoy.Online.Games;
 
 /// <summary>
 /// Tetris (1989) 2-player games. Addresses from the kaspermeerts/tetris disassembly (hram.asm,

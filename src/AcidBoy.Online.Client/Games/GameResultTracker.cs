@@ -2,9 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AcidBoy.Core;
 using AcidBoy.Core.Cartridges;
-using AcidBoy.Online;
 
-namespace AcidBoy.Desktop.Online.Games;
+namespace AcidBoy.Online.Games;
 
 /// <summary>
 /// Watches a linked game's memory for events worth recording in the match history: a finished

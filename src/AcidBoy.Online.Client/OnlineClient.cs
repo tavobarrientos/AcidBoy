@@ -3,10 +3,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
-using AcidBoy.Online;
 using Microsoft.AspNetCore.SignalR.Client;
 
-namespace AcidBoy.Desktop.Online;
+namespace AcidBoy.Online;
 
 internal enum OnlineState { SignedOut, SigningIn, Connecting, Online, Offline }
 

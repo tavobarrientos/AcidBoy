@@ -1,4 +1,4 @@
-namespace AcidBoy.Desktop.Online.Games;
+namespace AcidBoy.Online.Games;
 
 /// <summary>
 /// Pokémon species names, generated from pret's disassemblies (pokered data/pokemon/names.asm and

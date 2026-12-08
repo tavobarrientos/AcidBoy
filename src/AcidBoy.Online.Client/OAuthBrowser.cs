@@ -2,7 +2,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace AcidBoy.Desktop.Online;
+namespace AcidBoy.Online;
 
 /// <summary>The one-time code a browser sign-in brings back, with the PKCE verifier that redeems it.</summary>
 internal sealed record OAuthCode(string Code, string CodeVerifier);

@@ -1,7 +1,6 @@
 using System.Text.Json;
-using AcidBoy.Online;
 
-namespace AcidBoy.Desktop.Online;
+namespace AcidBoy.Online;
 
 /// <summary>Turns stored result payloads into short descriptions from the viewing player's side.</summary>
 internal static class MatchResults
