@@ -2,7 +2,7 @@ using System.Numerics;
 using AcidBoy.Core;
 using AcidBoy.GB;
 using System.Net.Sockets;
-using AcidBoy.GB.Hardware;
+using AcidBoy.GB.Cartridges;
 using AcidBoy.GB.Link;
 using AcidBoy.Desktop.Input;
 using AcidBoy.Desktop.Online;
@@ -23,6 +23,10 @@ namespace AcidBoy.Desktop;
 internal sealed class DesktopApp
 {
     private const int TargetBufferedFrames = 2400; // ~50 ms of audio queued ahead
+    // The window's size and pace before a game is loaded: the Game Boy's screen and frame rate.
+    private const int DefaultScreenWidth = 160;
+    private const int DefaultScreenHeight = 144;
+    private const double DefaultFramesPerSecond = 59.7275;
     private readonly Options _options;
     private readonly Settings _settings;
     private readonly MenuSystem _menu = new();
@@ -30,7 +34,7 @@ internal sealed class DesktopApp
 
     // Command-line overrides (null / false = use the saved setting).
     private bool _modelOverridden;
-    private HardwareModel? _modelOverride;
+    private string _modelOverride = HardwareModels.Auto;
     private string? _paletteOverride;
     private bool? _borderOverride;
     private int? _scaleOverride;
@@ -92,7 +96,7 @@ internal sealed class DesktopApp
         };
     }
 
-    private HardwareModel? EffectiveModel => _modelOverridden ? _modelOverride : _settings.GetModel();
+    private string EffectiveModel => _modelOverridden ? _modelOverride : _settings.Model;
     private string EffectivePaletteName => _paletteOverride ?? _settings.DmgPalette;
     private bool EffectiveBorder => _borderOverride ?? _settings.SgbBorder;
     private int EffectiveScale => _scaleOverride ?? _settings.WindowScale;
@@ -119,17 +123,17 @@ internal sealed class DesktopApp
     {
         Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.VSyncHint);
-        Raylib.InitWindow(GameBoy.ScreenWidth * EffectiveScale, GameBoy.ScreenHeight * EffectiveScale, "AcidBoy");
-        Raylib.SetWindowMinSize(GameBoy.ScreenWidth, GameBoy.ScreenHeight);
+        Raylib.InitWindow(DefaultScreenWidth * EffectiveScale, DefaultScreenHeight * EffectiveScale, "AcidBoy");
+        Raylib.SetWindowMinSize(DefaultScreenWidth, DefaultScreenHeight);
         Raylib.SetExitKey(KeyboardKey.Null); // Esc opens the menu instead of quitting
         SetWindowIcon();
         _effects.Load();
         UiText.Load();
-        _view.Ensure(GameBoy.ScreenWidth, GameBoy.ScreenHeight, CurrentTextureFilter);
+        _view.Ensure(DefaultScreenWidth, DefaultScreenHeight, CurrentTextureFilter);
         if (_settings.Fullscreen) Raylib.ToggleBorderlessWindowed();
 
         if (!AudioOutput.Initialize())
-            Raylib.SetTargetFPS((int)Math.Round(GameBoy.FramesPerSecond)); // no audio to pace us
+            Raylib.SetTargetFPS((int)Math.Round(DefaultFramesPerSecond)); // no audio to pace us
         UpdateAudioState();
 
         _input = InputManager.Create(_settings);
@@ -183,39 +187,39 @@ internal sealed class DesktopApp
             return;
         }
 
-        GameBoy gb = session.GameBoy;
-        UpdateInput(gb);
+        IEmulator emulator = session.Emulator;
+        UpdateInput(emulator);
 
         int frames = 0;
         bool linked = NetLinked || _partner is not null;
         if (!linked && !_waitForInputRelease && ActionDown(InputAction.FastForward))
         {
-            for (; frames < _settings.FastForwardSpeed; frames++) StepFrame(gb, out _);
-            DiscardAudio(gb);
+            for (; frames < _settings.FastForwardSpeed; frames++) StepFrame(emulator, out _);
+            DiscardAudio(emulator);
         }
         else if (AudioOutput.Enabled)
         {
             // Audio-driven pacing: emulate until enough audio is queued.
             while (frames < 4 && AudioOutput.BufferedFrames < TargetBufferedFrames)
             {
-                bool progressed = StepFrame(gb, out bool complete);
+                bool progressed = StepFrame(emulator, out bool complete);
                 if (progressed)
                 {
                     frames++;
-                    PushAudio(gb);
+                    PushAudio(emulator);
                 }
                 if (!complete) break; // waiting for the network partner
             }
         }
         else
         {
-            if (StepFrame(gb, out _)) frames = 1;
-            DiscardAudio(gb);
+            if (StepFrame(emulator, out _)) frames = 1;
+            DiscardAudio(emulator);
         }
 
         _stalledSince = _net is { Stalled: true } ? (_stalledSince < 0 ? Raylib.GetTime() : _stalledSince) : -1;
-        if (frames > 0) UploadFrames(gb);
-        UpdateRumble(session.Cartridge.RumbleActive);
+        if (frames > 0) UploadFrames(emulator);
+        UpdateRumble(session.Media.RumbleActive);
 
         if (++_framesSinceSave >= 120)
         {
@@ -230,10 +234,11 @@ internal sealed class DesktopApp
     /// <paramref name="complete"/> is then false), or interleaved with the second local game.
     /// Returns false if nothing ran.
     /// </summary>
-    private bool StepFrame(GameBoy gb, out bool complete)
+    private bool StepFrame(IEmulator emulator, out bool complete)
     {
         complete = true;
-        if (NetLinked)
+        // The link cable is Game Boy only: other consoles run alone.
+        if (NetLinked && emulator is GameBoy gb)
         {
             // Run may close the link (its Closed handler clears _net), so keep our own reference.
             var net = _net!;
@@ -248,39 +253,47 @@ internal sealed class DesktopApp
 
         if (_partner is { } partner)
         {
-            GameBoy other = partner.GameBoy;
-            LinkStepping.RunLocalFrame(gb, other);
-            _view.PushFrame(gb, _settings.FrameBlending);
+            IEmulator other = partner.Emulator;
+            if (emulator is GameBoy left && other is GameBoy right)
+            {
+                LinkStepping.RunLocalFrame(left, right);
+            }
+            else
+            {
+                emulator.RunFrame();
+                other.RunFrame();
+            }
+            _view.PushFrame(emulator, _settings.FrameBlending);
             _partnerView.PushFrame(other, _settings.FrameBlending);
             return true;
         }
 
-        gb.RunFrame();
-        _view.PushFrame(gb, _settings.FrameBlending);
+        emulator.RunFrame();
+        _view.PushFrame(emulator, _settings.FrameBlending);
         return true;
     }
 
     /// <summary>Queues the sound of the game the player is controlling; the other linked game is muted.</summary>
-    private void PushAudio(GameBoy gb)
+    private void PushAudio(IEmulator emulator)
     {
         if (_partner is { } partner)
         {
-            AudioOutput.Push(_focusOnPartner ? partner.GameBoy : gb);
-            (_focusOnPartner ? gb : partner.GameBoy).Apu.DiscardSamples();
+            AudioOutput.Push((_focusOnPartner ? partner.Emulator : emulator).Audio);
+            (_focusOnPartner ? emulator : partner.Emulator).Audio.DiscardSamples();
         }
-        else AudioOutput.Push(gb);
+        else AudioOutput.Push(emulator.Audio);
     }
 
-    private void DiscardAudio(GameBoy gb)
+    private void DiscardAudio(IEmulator emulator)
     {
-        gb.Apu.DiscardSamples();
-        _partner?.GameBoy.Apu.DiscardSamples();
+        emulator.Audio.DiscardSamples();
+        _partner?.Emulator.Audio.DiscardSamples();
     }
 
-    private void UploadFrames(GameBoy gb)
+    private void UploadFrames(IEmulator emulator)
     {
-        _view.Upload(gb, _settings.FrameBlending, CurrentTextureFilter);
-        if (_partner is { } partner) _partnerView.Upload(partner.GameBoy, _settings.FrameBlending, CurrentTextureFilter);
+        _view.Upload(emulator, _settings.FrameBlending, CurrentTextureFilter);
+        if (_partner is { } partner) _partnerView.Upload(partner.Emulator, _settings.FrameBlending, CurrentTextureFilter);
     }
 
     /// <summary>
@@ -288,20 +301,20 @@ internal sealed class DesktopApp
     /// read by games in Super Game Boy multi-player mode. With two linked games in the window,
     /// player 1 plays the focused game (switch with F2) and player 2 the other one.
     /// </summary>
-    private void UpdateInput(GameBoy gb)
+    private void UpdateInput(IEmulator emulator)
     {
         // While typing in the chat the game keeps running with every button released.
         if (_chat.IsOpen) _waitForInputRelease = true;
         bool anyHeld = false;
         if (_partner is { } partner)
         {
-            anyHeld |= SetButtons(_focusOnPartner ? partner.GameBoy : gb, inputPlayer: 0);
-            anyHeld |= SetButtons(_focusOnPartner ? gb : partner.GameBoy, inputPlayer: 1);
+            anyHeld |= SetButtons(_focusOnPartner ? partner.Emulator : emulator, inputPlayer: 0);
+            anyHeld |= SetButtons(_focusOnPartner ? emulator : partner.Emulator, inputPlayer: 1);
         }
         else
         {
-            for (int player = 0; player < Joypad.MaxPlayers; player++)
-                if (_input.HasPlayer(player)) anyHeld |= SetButtons(gb, player, player);
+            for (int player = 0; player < emulator.MaxPlayers; player++)
+                if (_input.HasPlayer(player)) anyHeld |= SetButtons(emulator, player, player);
         }
 
         if (_waitForInputRelease && !anyHeld && !ActionDown(InputAction.FastForward))
@@ -309,9 +322,9 @@ internal sealed class DesktopApp
     }
 
     /// <summary>Copies one input player's controls to a console's joypad. Returns true if anything is held.</summary>
-    private bool SetButtons(GameBoy gb, int inputPlayer, int gamePlayer = 0)
+    private bool SetButtons(IEmulator emulator, int inputPlayer, int gamePlayer = 0)
     {
-        Span<bool> state = stackalloc bool[8];
+        Span<bool> state = stackalloc bool[Buttons.GameBoyCount];
         bool Down(InputAction a) => _input.ActionDown(a, inputPlayer);
 
         state[(int)Button.Right] = Down(InputAction.Right);
@@ -326,7 +339,7 @@ internal sealed class DesktopApp
         bool anyHeld = false;
         foreach (bool held in state) anyHeld |= held;
         if (_waitForInputRelease) state.Clear();
-        for (int b = 0; b < 8; b++) gb.SetButton(gamePlayer, (Button)b, state[b]);
+        for (int b = 0; b < state.Length; b++) emulator.SetButton(gamePlayer, (Button)b, state[b]);
         return anyHeld;
     }
 
@@ -345,7 +358,7 @@ internal sealed class DesktopApp
 
     // ------------------------------------------------------------------ ROMs
 
-    private GameBoyOptions CreateGameBoyOptions() => new()
+    private EmulatorOptions CreateEmulatorOptions() => new()
     {
         Model = EffectiveModel,
         AudioSampleRate = AudioOutput.SampleRate,
@@ -364,9 +377,9 @@ internal sealed class DesktopApp
         try
         {
             _session?.SaveIfDirty(force: true);
-            var session = new EmulatorSession(path, CreateGameBoyOptions());
+            var session = new EmulatorSession(path, CreateEmulatorOptions());
             _session = session;
-            OnGameBoyCreated(session.GameBoy);
+            OnEmulatorCreated(session.Emulator);
             _paused = false;
             AudioOutput.Clear();
             UpdateAudioState();
@@ -375,14 +388,22 @@ internal sealed class DesktopApp
             _settings.Save();
             _online.SetGame(CurrentGame);
 
-            var header = session.Cartridge.Header;
-            var model = session.GameBoy.Model;
-            if (!model.CanRun(header))
-                Console.Error.WriteLine($"Warning: {session.DisplayName} is not compatible with {model.Name}; it may not run correctly.");
-            Raylib.SetWindowTitle($"AcidBoy - {session.DisplayName} [{model.ShortName}]");
-            ShowMessage($"{session.DisplayName} ({header.MapperName}, {model.ShortName})");
-            Console.WriteLine($"Loaded '{path}': title='{header.Title}' mapper={header.MapperName} " +
-                              $"rom={header.RomSize / 1024}KiB ram={header.RamSize / 1024}KiB mode={model.ShortName}");
+            SetWindowTitle(session);
+            if (session.Emulator is GameBoy gb && session.Media is Cartridge cartridge)
+            {
+                var header = cartridge.Header;
+                var model = gb.Model;
+                if (!model.CanRun(header))
+                    Console.Error.WriteLine($"Warning: {session.DisplayName} is not compatible with {model.Name}; it may not run correctly.");
+                ShowMessage($"{session.DisplayName} ({header.MapperName}, {model.ShortName})");
+                Console.WriteLine($"Loaded '{path}': title='{header.Title}' mapper={header.MapperName} " +
+                                  $"rom={header.RomSize / 1024}KiB ram={header.RamSize / 1024}KiB mode={model.ShortName}");
+            }
+            else
+            {
+                ShowMessage($"{session.DisplayName} ({ConsoleName(session.Emulator)})");
+                Console.WriteLine($"Loaded '{path}': title='{session.Media.Title}' mode={ConsoleName(session.Emulator)}");
+            }
             return true;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
@@ -397,44 +418,57 @@ internal sealed class DesktopApp
     {
         if (_session is null) return;
         _session.SaveIfDirty();
-        _session.Reset(CreateGameBoyOptions()); // picks up a changed hardware model
+        _session.Reset(CreateEmulatorOptions()); // picks up a changed hardware model
         if (_partner is { } partner)
         {
             partner.SaveIfDirty();
-            partner.Reset(CreateGameBoyOptions());
-            ApplyDisplayOptions(partner.GameBoy);
-            _partnerView.Show(partner.GameBoy, CurrentTextureFilter);
+            partner.Reset(CreateEmulatorOptions());
+            ApplyDisplayOptions(partner.Emulator);
+            _partnerView.Show(partner.Emulator, CurrentTextureFilter);
         }
-        OnGameBoyCreated(_session.GameBoy);
-        Raylib.SetWindowTitle($"AcidBoy - {_session.DisplayName} [{_session.GameBoy.Model.ShortName}]");
+        OnEmulatorCreated(_session.Emulator);
+        SetWindowTitle(_session);
         AudioOutput.Clear();
         _paused = false;
         UpdateAudioState();
         ShowMessage("Reset");
     }
 
-    /// <summary>Applies display preferences, reconnects the link cable and resizes the window if needed.</summary>
-    private void OnGameBoyCreated(GameBoy gb)
+    /// <summary>
+    /// Applies display preferences, reconnects the link cable (Game Boy only), sets the window's minimum size and
+    /// pace from the console and resizes the window if needed.
+    /// </summary>
+    private void OnEmulatorCreated(IEmulator emulator)
     {
-        ApplyDisplayOptions(gb);
-        _net?.Attach(gb);
+        ApplyDisplayOptions(emulator);
+        _net?.Attach(emulator as GameBoy);
         RelinkLocal();
-        bool resized = gb.FrameWidth != _view.Width || gb.FrameHeight != _view.Height;
-        _view.Show(gb, CurrentTextureFilter);
+        Raylib.SetWindowMinSize(emulator.ScreenArea.Width, emulator.ScreenArea.Height);
+        if (!AudioOutput.Enabled) Raylib.SetTargetFPS((int)Math.Round(emulator.FramesPerSecond)); // no audio to pace us
+        bool resized = emulator.FrameWidth != _view.Width || emulator.FrameHeight != _view.Height;
+        _view.Show(emulator, CurrentTextureFilter);
         if (resized) FitWindow();
     }
 
-    private void ApplyDisplayOptions(GameBoy gb)
+    private void ApplyDisplayOptions(IEmulator emulator)
     {
-        gb.Ppu.DmgPalette = DmgPalettes.Get(EffectivePaletteName);
-        if (gb.Sgb is { } sgb) sgb.BorderEnabled = EffectiveBorder;
+        if (emulator is IHasMonochromePalette palette) palette.DmgPalette = DmgPalettes.Get(EffectivePaletteName);
+        if (emulator is IHasBorder border) border.BorderEnabled = EffectiveBorder;
     }
 
     private void ApplyPalette()
     {
-        _session?.GameBoy.Ppu.DmgPalette = DmgPalettes.Get(EffectivePaletteName);
-        _partner?.GameBoy.Ppu.DmgPalette = DmgPalettes.Get(EffectivePaletteName);
+        foreach (var session in new[] { _session, _partner })
+            if (session?.Emulator is IHasMonochromePalette palette) palette.DmgPalette = DmgPalettes.Get(EffectivePaletteName);
     }
+
+    /// <summary>"AcidBoy - Title [CGB]": the game and the console emulating it.</summary>
+    private static void SetWindowTitle(EmulatorSession session) =>
+        Raylib.SetWindowTitle($"AcidBoy - {session.DisplayName} [{ConsoleName(session.Emulator)}]");
+
+    /// <summary>The emulated console's short name, such as CGB or SGB.</summary>
+    private static string ConsoleName(IEmulator emulator) =>
+        emulator is GameBoy gb ? gb.Model.ShortName : emulator.Family.ToString();
 
     // ------------------------------------------------------------------ hotkeys
 
@@ -462,9 +496,9 @@ internal sealed class DesktopApp
         if (_toasts.HandleKeys()) return; // Y / N answered a challenge or invite
 #if DEBUG
         // Research aid for new result trackers: dump RAM, compare dumps with --ram-diff.
-        if (Raylib.IsKeyPressed(KeyboardKey.F9) && _session is { } dumped)
+        if (Raylib.IsKeyPressed(KeyboardKey.F9) && _session is { Emulator: GameBoy dumpedGb } dumped)
         {
-            string path = RamDump.Save(dumped.GameBoy, dumped.DisplayName, Path.Combine(Path.GetDirectoryName(Settings.FilePath)!, "ram-dumps"));
+            string path = RamDump.Save(dumpedGb, dumped.DisplayName, Path.Combine(Path.GetDirectoryName(Settings.FilePath)!, "ram-dumps"));
             Console.WriteLine($"RAM dump: {path}");
             ShowMessage($"RAM dumped: {Path.GetFileName(path)}");
         }
@@ -491,7 +525,7 @@ internal sealed class DesktopApp
             ShowMessage(_paused ? "Paused" : "Resumed");
         }
         if (ActionPressed(InputAction.Reset)) ResetGame();
-        if (ActionPressed(InputAction.ToggleBorder) && _session.GameBoy.Sgb is not null)
+        if (ActionPressed(InputAction.ToggleBorder) && _session.Emulator is IHasBorder { HasBorder: true })
         {
             SetBorder(!EffectiveBorder);
             ShowMessage(EffectiveBorder ? "SGB border on" : "SGB border off");
@@ -512,9 +546,9 @@ internal sealed class DesktopApp
         bool changed = false;
         foreach (var (session, view) in new[] { (_session, _view), (_partner, _partnerView) })
         {
-            if (session?.GameBoy.Sgb is not { } sgb) continue;
-            sgb.BorderEnabled = enabled;
-            view.Show(session.GameBoy, CurrentTextureFilter);
+            if (session?.Emulator is not IHasBorder { HasBorder: true } border) continue;
+            border.BorderEnabled = enabled;
+            view.Show(session.Emulator, CurrentTextureFilter);
             changed = true;
         }
         if (changed) FitWindow();
@@ -620,7 +654,7 @@ internal sealed class DesktopApp
         settings.Items.Add(new MenuItem
         {
             Label = "Hardware model",
-            Value = () => _modelOverridden ? $"{_modelOverride?.ShortName ?? "Auto"} (cmd line)" : HardwareModels.Describe(_settings.Model),
+            Value = () => _modelOverridden ? $"{HardwareModels.Parse(_modelOverride)?.ShortName ?? "Auto"} (cmd line)" : HardwareModels.Describe(_settings.Model),
             Hint = "Applies when a ROM is loaded or reset. Auto: CGB for color games, SGB for SGB games, else DMG",
             Adjust = d =>
             {
@@ -932,7 +966,7 @@ internal sealed class DesktopApp
         {
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             bool sameRom = _session.RomPath is { } current && string.Equals(Path.GetFullPath(path), Path.GetFullPath(current), comparison);
-            _partner = new EmulatorSession(path, CreateGameBoyOptions(), sameRom ? ".2.sav" : ".sav");
+            _partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
         {
@@ -940,8 +974,8 @@ internal sealed class DesktopApp
             return false;
         }
 
-        ApplyDisplayOptions(_partner.GameBoy);
-        _partnerView.Show(_partner.GameBoy, CurrentTextureFilter);
+        ApplyDisplayOptions(_partner.Emulator);
+        _partnerView.Show(_partner.Emulator, CurrentTextureFilter);
         _focusOnPartner = false;
         RelinkLocal();
         FitWindow();
@@ -953,7 +987,9 @@ internal sealed class DesktopApp
     private void RelinkLocal()
     {
         _localLink?.Disconnect();
-        _localLink = _session is not null && _partner is not null ? new LocalLink(_session.GameBoy.Serial, _partner.GameBoy.Serial) : null;
+        _localLink = _session?.Emulator is GameBoy left && _partner?.Emulator is GameBoy right
+            ? new LocalLink(left.Serial, right.Serial)
+            : null;
     }
 
     private void StartHost(int port)
@@ -1013,7 +1049,7 @@ internal sealed class DesktopApp
             ShowMessage(message);
             _toasts.Show(message, 8); // stays visible longer than the corner message
         };
-        link.Attach(_session?.GameBoy);
+        link.Attach(_session?.Emulator as GameBoy);
     }
 
     /// <summary>Applies network messages; runs every frame, even while paused or in the menu.</summary>
@@ -1166,7 +1202,7 @@ internal sealed class DesktopApp
         CloseLinks();
         _onlineMatch = ready;
         _resultSequence = 0;
-        _resultTracker = _session is not null ? GameResultTrackers.For(_session.Cartridge.Header, ready.IsHost) : null;
+        _resultTracker = _session?.Media is Cartridge cartridge ? GameResultTrackers.For(cartridge.Header, ready.IsHost) : null;
         SetUpNetworkLink(NetworkLink.Connect(ct => _online.OpenRelayAsync(ready, ct), LinkTitle, _session?.RomSha1, ready.IsHost,
             $"Online with {ready.Opponent.DisplayName}"));
         _menu.CloseAll();
@@ -1272,8 +1308,9 @@ internal sealed class DesktopApp
     {
         if (Raylib.IsWindowFullscreen() || Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode)) return;
 
-        int frameWidth = Math.Max(_view.Width, GameBoy.ScreenWidth);
-        int frameHeight = Math.Max(_view.Height, GameBoy.ScreenHeight);
+        var native = _session?.Emulator.ScreenArea ?? new ScreenArea(0, 0, DefaultScreenWidth, DefaultScreenHeight);
+        int frameWidth = Math.Max(_view.Width, native.Width);
+        int frameHeight = Math.Max(_view.Height, native.Height);
         int gap = 0;
         if (_partner is not null)
         {
@@ -1344,7 +1381,7 @@ internal sealed class DesktopApp
     }
 
     private Rectangle DrawGame(EmulatorSession session, GameView view, Rectangle area) =>
-        view.Draw(area, _effects, EffectiveFilter, _settings.EffectStrength / 100f, _settings.ColorCorrection && session.GameBoy.IsColor);
+        view.Draw(area, _effects, EffectiveFilter, _settings.EffectStrength / 100f, _settings.ColorCorrection && session.Emulator.ColorCorrection != ColorCorrection.None);
 
     private static void DrawCentered(string text, int y, int size, Color color)
     {
