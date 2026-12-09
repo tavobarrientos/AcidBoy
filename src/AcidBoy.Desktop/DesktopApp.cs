@@ -265,10 +265,10 @@ internal sealed class DesktopApp
     {
         if (_partner is { } partner)
         {
-            AudioOutput.Push(_focusOnPartner ? partner.GameBoy : gb);
+            AudioOutput.Push((_focusOnPartner ? partner.GameBoy : gb).Apu);
             (_focusOnPartner ? gb : partner.GameBoy).Apu.DiscardSamples();
         }
-        else AudioOutput.Push(gb);
+        else AudioOutput.Push(gb.Apu);
     }
 
     private void DiscardAudio(GameBoy gb)

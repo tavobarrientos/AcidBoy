@@ -1,5 +1,5 @@
 using System.Numerics;
-using AcidBoy.GB;
+using AcidBoy.Core;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop.Video;
@@ -36,26 +36,26 @@ internal sealed class GameView : IDisposable
     }
 
     /// <summary>Feeds a finished frame to the frame blender.</summary>
-    public void PushFrame(GameBoy gb, bool blending)
+    public void PushFrame(IEmulator emulator, bool blending)
     {
-        if (blending) _blender.Push(gb.FrameBuffer);
+        if (blending) _blender.Push(emulator.FrameBuffer);
     }
 
     /// <summary>Copies the current picture (frame-blended if enabled) into the texture.</summary>
-    public void Upload(GameBoy gb, bool blending, TextureFilter filter)
+    public void Upload(IEmulator emulator, bool blending, TextureFilter filter)
     {
-        Ensure(gb.FrameWidth, gb.FrameHeight, filter);
-        ReadOnlySpan<uint> frame = gb.FrameBuffer;
+        Ensure(emulator.FrameWidth, emulator.FrameHeight, filter);
+        ReadOnlySpan<uint> frame = emulator.FrameBuffer;
         if (blending && _blender.Output.Length == frame.Length) frame = _blender.Output;
         Raylib.UpdateTexture(_texture, frame);
     }
 
     /// <summary>Starts over (new game, reset, size change): forgets blending and shows the raw frame.</summary>
-    public void Show(GameBoy gb, TextureFilter filter)
+    public void Show(IEmulator emulator, TextureFilter filter)
     {
         _blender.Reset();
-        Ensure(gb.FrameWidth, gb.FrameHeight, filter);
-        Raylib.UpdateTexture(_texture, gb.FrameBuffer);
+        Ensure(emulator.FrameWidth, emulator.FrameHeight, filter);
+        Raylib.UpdateTexture(_texture, emulator.FrameBuffer);
     }
 
     public void ResetBlending() => _blender.Reset();

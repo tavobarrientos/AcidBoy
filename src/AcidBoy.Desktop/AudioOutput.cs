@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using AcidBoy.GB;
+using AcidBoy.Core;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop;
@@ -65,10 +65,10 @@ internal static unsafe class AudioOutput
     }
 
     /// <summary>Moves the samples the emulator produced into the device buffer.</summary>
-    public static void Push(GameBoy gb)
+    public static void Push(IAudioSource audio)
     {
         int count;
-        while ((count = gb.Apu.ReadSamples(s_scratch)) > 0)
+        while ((count = audio.ReadSamples(s_scratch)) > 0)
             s_ring?.Write(s_scratch.AsSpan(0, count));
     }
 
