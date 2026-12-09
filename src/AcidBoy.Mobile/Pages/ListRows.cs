@@ -115,9 +115,24 @@ internal static class ListRows
             ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
         };
         entry.VerticalOptions = button.VerticalOptions = LayoutOptions.Center;
-        grid.Add(entry);
+        grid.Add(Detach(entry));
         grid.Add(button, 1);
         return Group([grid]);
+    }
+
+    /// <summary>
+    /// Takes a view out of the container it was in, so a page that keeps its text boxes across rebuilds (to keep
+    /// what was typed) can put them in new rows: Android refuses a view that still has a parent.
+    /// </summary>
+    public static T Detach<T>(T view) where T : View
+    {
+        switch (view.Parent)
+        {
+            case Layout layout: layout.Remove(view); break;
+            case ContentView content when content.Content == view: content.Content = null; break;
+            case Border border when border.Content == view: border.Content = null; break;
+        }
+        return view;
     }
 
     private static Label Chevron()

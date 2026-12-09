@@ -329,7 +329,7 @@ internal sealed class OnlinePage : ContentPage
     }
 
     /// <summary>A text box inside a row group.</summary>
-    private static ContentView Padded(Entry entry) => new() { Content = entry, Padding = new Thickness(12, 2) };
+    private static ContentView Padded(Entry entry) => new() { Content = ListRows.Detach(entry), Padding = new Thickness(12, 2) };
 
     private static Entry MakeEntry(string placeholder, Keyboard keyboard, int maxLength, bool password = false)
     {
