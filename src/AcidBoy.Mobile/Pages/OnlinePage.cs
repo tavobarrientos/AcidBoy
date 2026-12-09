@@ -293,7 +293,7 @@ internal sealed class OnlinePage : ContentPage
             string game = member.Status == PresenceStatus.InMatch ? "Linked" : member.Game?.Title is { Length: > 0 } title ? title : "No game";
             if (me)
             {
-                rows.Add(ListRows.Row($"{member.DisplayName} (you)", game, ListRows.Tag("You")));
+                rows.Add(ListRows.Row(member.DisplayName, game, ListRows.Tag("You")));
                 continue;
             }
             var m = member;
