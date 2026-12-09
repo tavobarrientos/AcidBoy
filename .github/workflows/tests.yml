@@ -3,8 +3,7 @@ name: Tests
 # Runs on every pull request when it is opened or updated, and runs only the tests for the code it changes:
 #
 #   Changed                                  Tests run
-#   src/AcidBoy.Core                         gb, client, desktop, server (the facade every emulator core and app is built on;
-#                                            the server tests drive the link cable through it)
+#   src/AcidBoy.Core                         gb, client, desktop, server (the facade every emulator core and app is built on)
 #   src/AcidBoy.GB                           gb, client, desktop (the client code and the desktop app are built on the
 #                                            Game Boy core); also server when Link/ changes
 #   src/AcidBoy.Client                     client, desktop (the shared code the desktop and mobile apps run on);
