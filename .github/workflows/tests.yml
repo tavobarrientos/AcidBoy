@@ -59,7 +59,7 @@ jobs:
             case "$file" in
               Directory.Build.props|AcidBoy.slnx|global.json|nuget.config|NuGet.config|dotnet-tools.json|.github/workflows/tests.yml)
                 core=true client=true desktop=true server=true ;;
-              src/AcidBoy.Core/*)
+              src/AcidBoy.Core/*|src/AcidBoy.GB/*)
                 core=true client=true desktop=true ;;
               src/AcidBoy.Client/Link/*)
                 client=true desktop=true server=true ;;
@@ -75,7 +75,7 @@ jobs:
                 client=true desktop=true server=true ;;
               src/server/*|tests/AcidBoy.Server.Tests/*)
                 server=true ;;
-              tests/AcidBoy.Tests/Core/*)
+              tests/AcidBoy.Tests/GB/*)
                 core=true ;;
               tests/AcidBoy.Tests/Client/*)
                 client=true ;;
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core." --logger "console;verbosity=normal"
+      - run: dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GB." --logger "console;verbosity=normal"
 
   client:
     name: Client tests

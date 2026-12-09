@@ -1,4 +1,4 @@
-using AcidBoy.Core.Hardware;
+using AcidBoy.GB.Hardware;
 
 namespace AcidBoy.Client;
 

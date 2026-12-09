@@ -5,7 +5,7 @@
     <RootNamespace>AcidBoy.Online</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
+    <ProjectReference Include="..\AcidBoy.GB\AcidBoy.GB.csproj" />
     <ProjectReference Include="..\server\AcidBoy.Online.Contracts\AcidBoy.Online.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>

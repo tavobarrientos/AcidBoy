@@ -3,7 +3,7 @@ using Android.App;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
-using Button = AcidBoy.Core.Button;
+using Button = AcidBoy.GB.Button;
 using DeviceInputManager = Android.Hardware.Input.InputManager;
 
 namespace AcidBoy.Mobile;

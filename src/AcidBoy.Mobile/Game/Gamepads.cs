@@ -1,6 +1,6 @@
 using AcidBoy.Client;
-using AcidBoy.Core;
-using Button = AcidBoy.Core.Button;
+using AcidBoy.GB;
+using Button = AcidBoy.GB.Button;
 
 namespace AcidBoy.Mobile.Game;
 

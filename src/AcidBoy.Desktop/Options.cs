@@ -1,6 +1,6 @@
 using System.Globalization;
-using AcidBoy.Core;
-using AcidBoy.Core.Hardware;
+using AcidBoy.GB;
+using AcidBoy.GB.Hardware;
 using AcidBoy.Desktop.Video;
 
 namespace AcidBoy.Desktop;

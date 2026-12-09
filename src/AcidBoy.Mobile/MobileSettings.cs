@@ -174,7 +174,7 @@ public static class MobileSettings
     public static uint[] PaletteColors => DmgPalettes.Get(Palette);
 
     /// <summary>The options a game starts with: the hardware model and the SGB border.</summary>
-    public static AcidBoy.Core.GameBoyOptions GameBoyOptions(int sampleRate) => new()
+    public static AcidBoy.GB.GameBoyOptions GameBoyOptions(int sampleRate) => new()
     {
         Model = HardwareModels.Parse(Model),
         SgbBorder = SgbBorder,

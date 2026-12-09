@@ -1,7 +1,7 @@
 using System.Net.Sockets;
 using AcidBoy.Client;
 using AcidBoy.Client.Link;
-using AcidBoy.Core;
+using AcidBoy.GB;
 using AcidBoy.Mobile.Game.Online;
 using AcidBoy.Online;
 using AcidBoy.Online.Games;

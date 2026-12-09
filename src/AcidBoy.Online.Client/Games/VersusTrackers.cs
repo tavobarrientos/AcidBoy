@@ -1,5 +1,5 @@
-using AcidBoy.Core;
-using AcidBoy.Core.Cartridges;
+using AcidBoy.GB;
+using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Online.Games;
 

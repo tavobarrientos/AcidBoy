@@ -12,7 +12,7 @@
     <EmbeddedResource Include="Assets\icon.png" LogicalName="AcidBoy.Desktop.icon.png" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
+    <ProjectReference Include="..\AcidBoy.GB\AcidBoy.GB.csproj" />
     <ProjectReference Include="..\AcidBoy.Client\AcidBoy.Client.csproj" />
     <ProjectReference Include="..\AcidBoy.Online.Client\AcidBoy.Online.Client.csproj" />
   </ItemGroup>

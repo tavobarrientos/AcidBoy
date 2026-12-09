@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using AcidBoy.Core;
+using AcidBoy.GB;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop;

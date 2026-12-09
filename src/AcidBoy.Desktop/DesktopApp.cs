@@ -1,8 +1,8 @@
 using System.Numerics;
-using AcidBoy.Core;
+using AcidBoy.GB;
 using System.Net.Sockets;
-using AcidBoy.Core.Hardware;
-using AcidBoy.Core.Link;
+using AcidBoy.GB.Hardware;
+using AcidBoy.GB.Link;
 using AcidBoy.Desktop.Input;
 using AcidBoy.Desktop.Online;
 using AcidBoy.Desktop.Online.Games;

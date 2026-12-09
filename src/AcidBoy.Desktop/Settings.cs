@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using AcidBoy.Core;
-using AcidBoy.Core.Hardware;
+using AcidBoy.GB;
+using AcidBoy.GB.Hardware;
 using AcidBoy.Desktop.Input;
 using AcidBoy.Desktop.Video;
 using AcidBoy.Online;

@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Net;
-using AcidBoy.Core;
+using AcidBoy.GB;
 using AcidBoy.Client.Link;
-using AcidBoy.Tests.Core;
+using AcidBoy.Tests.GB;
 
 namespace AcidBoy.Tests.Client;
 
