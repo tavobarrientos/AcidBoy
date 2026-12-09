@@ -32,6 +32,10 @@
 | GitHub says the redirect URI doesn't match | The OAuth app's callback must be exactly `<server>/auth/callback/github` |
 | "This account is banned until …" | A moderator banned the account; it can sign in again when the ban ends or is lifted |
 | "Your sign-in expired; please sign in again" | The refresh token expired (60 days) or was revoked |
+| Phone: "Cleartext HTTP traffic … not permitted" or the server can't be added over `http://` | Phones only talk to `https` servers. For a development server, build with `-p:AcidBoyCleartext=true` (see [Getting started](getting-started.md#a-phone-optional)) |
+| Phone: browser sign-in shows a 400 or "redirect" error | The server is 1.0.0 or older and accepts only the desktop's loopback redirect. Update the server, or use password sign-in |
+| Phone: "Sign-in canceled" | The browser page was closed before finishing; start again from **Pause → Online** |
+| Phone: no challenges arrive | Challenges reach a phone only while a game is open; the lobby shows players by the game they're playing |
 
 ## Admin dashboard
 
