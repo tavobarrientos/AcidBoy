@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using AcidBoy.Core;
-using AcidBoy.GB;
 
 namespace AcidBoy.Client.Automation;
 
@@ -93,7 +92,7 @@ public sealed class AutomationServer : IDisposable
                 case "ping":
                     return $"ok acidboy-automation {ProtocolVersion}";
                 case "state":
-                    return $"ok frames={_host.FramesRun} paused={(_host.IsPaused ? 1 : 0)} title={_host.Session.GameBoy.Cartridge.Header.Title}";
+                    return $"ok frames={_host.FramesRun} paused={(_host.IsPaused ? 1 : 0)} title={_host.Session.Media.Title}";
                 case "peek":
                     return Peek(words);
                 case "press":
@@ -126,10 +125,11 @@ public sealed class AutomationServer : IDisposable
         ushort address = ushort.Parse(Arg(words, 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         int count = words.Length > 2 ? int.Parse(words[2], CultureInfo.InvariantCulture) : 1;
         if (count is < 1 or > MaxPeek) throw new ArgumentException($"count must be 1 to {MaxPeek}");
-        byte[] bytes = _host.Inspect(gb =>
+        byte[] bytes = _host.Inspect(emulator =>
         {
+            if (emulator is not IMemoryInspector memory) throw new ArgumentException("this console's memory can't be read");
             var result = new byte[count];
-            for (int i = 0; i < count; i++) result[i] = gb.Bus.Peek((ushort)(address + i));
+            for (int i = 0; i < count; i++) result[i] = memory.Peek((ushort)(address + i));
             return result;
         });
         return "ok " + Convert.ToHexString(bytes);

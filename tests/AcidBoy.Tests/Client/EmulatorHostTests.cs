@@ -187,7 +187,7 @@ public sealed class EmulatorHostTests : IDisposable
     // ------------------------------------------------------------------ link cable
 
     private EmulatorSession LinkSession(byte[] program, string name) =>
-        new(TestRoms.Create(0x00, romBanks: 2, program: program), Path.Combine(_folder, name + ".sav"), new GameBoyOptions());
+        new(TestRoms.Create(0x00, romBanks: 2, program: program, programAt: 0x150), Path.Combine(_folder, name + ".sav"), new GameBoyOptions());
 
     private static byte SerialData(EmulatorHost host, int console)
     {

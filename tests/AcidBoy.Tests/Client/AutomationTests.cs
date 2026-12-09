@@ -29,7 +29,7 @@ public sealed class AutomationTests : IDisposable
 
     private EmulatorHost Host(int fastForward = 1)
     {
-        var session = new EmulatorSession(TestRoms.Create(0x00, romBanks: 2, program: CountA),
+        var session = new EmulatorSession(TestRoms.Create(0x00, romBanks: 2, program: CountA, programAt: 0x150),
             Path.Combine(_folder, "game.sav"), new GameBoyOptions());
         var host = new EmulatorHost(session) { SoundEnabled = false, FastForward = fastForward };
         host.Resume();
@@ -38,7 +38,7 @@ public sealed class AutomationTests : IDisposable
 
     private const int ButtonA = 1 << (int)Button.A;
 
-    private static byte Counter(EmulatorHost host) => host.Inspect(gb => gb.Bus.Peek(0xC000));
+    private static byte Counter(EmulatorHost host) => host.Inspect(emulator => ((IMemoryInspector)emulator).Peek(0xC000));
 
     [Theory]
     [InlineData(1)]

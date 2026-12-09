@@ -55,7 +55,7 @@ public sealed class GameLibraryTests : IDisposable
     public void Files_The_Emulator_Cannot_Run_Are_Refused()
     {
         var library = new GameLibrary(_root, _time);
-        Assert.Throws<InvalidDataException>(() => library.Add(new byte[100], "tiny.gb"));
+        Assert.Throws<NotSupportedException>(() => library.Add(new byte[100], "tiny.gb")); // no core recognizes it
         byte[] unsupported = TestRoms.Create(0x01, romBanks: 2);
         unsupported[0x147] = 0x22; // MBC7
         Assert.Throws<NotSupportedException>(() => library.Add(unsupported, "mbc7.gb"));
