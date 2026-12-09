@@ -20,7 +20,7 @@ flowchart BT
 
 | Type | Role |
 |---|---|
-| `IEmulatorCore` | One per console family: `Recognizes(rom)`, `Load(rom, time)` returns an `IGameMedia`, `Create(media, options)` returns an `IEmulator`. The Game Boy's is `GameBoyCore`, which checks the Nintendo logo and the header checksum |
+| `IEmulatorCore` | One per console family: `Recognizes(rom)`, `Load(rom, time)` returns an `IGameMedia`, `Create(media, options)` returns an `IEmulator`. The Game Boy's is `GameBoyCore`, which checks for the Nintendo logo at 0x104 (every real cartridge has it, so a file without it is refused) |
 | `EmulatorFactory` | Built from a list of cores; `Load(rom)` gives the first core that recognizes the ROM and its media, and throws `NotSupportedException` when none does |
 | `IGameMedia` | The cartridge (`Cartridge`): title, `GamePlatform`, battery save export and import, rumble, ROM extension. It outlives resets |
 | `IEmulator` | The running console (`GameBoy`): frame buffer and size, `ScreenArea`, `FramesPerSecond`, `RunFrame()`, `SetButton(player, Button, down)`, `Audio`, `ColorCorrection` |
