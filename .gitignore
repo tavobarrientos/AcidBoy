@@ -6,6 +6,8 @@ obj/
 *.sav
 *.gb
 *.gbc
+# The ROM patterns above also match the AcidBoy.GB project folder (case-insensitive file systems).
+!src/AcidBoy.GB/
 TestResults/
 src/server/AcidBoy.Server/wwwroot/admin.css
 
