@@ -6,13 +6,13 @@ User and developer documentation lives in `docs/` (start at `docs/README.md`); k
 
 ## Commands
 
-.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx` (folders `src/infra` for Core, Client and Online.Client, `src/ui` for Desktop and Mobile, `src/server`, `tests`).
+.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx` (folders `src/infra` for Core (the facade), GB, Client and Online.Client, `src/ui` for Desktop and Mobile, `src/server`, `tests`).
 Building the whole solution needs the `maui-android` workload, because it includes the mobile app; CI builds every project by path instead.
 
 ```sh
 dotnet build AcidBoy.slnx                                                # needs the maui-android workload
 dotnet test tests/AcidBoy.Tests                                          # all xUnit tests
-dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."     # core tests only (or .Client. or .Desktop.)
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GB."       # Game Boy core tests only (or .Client. or .Desktop.)
 dotnet test tests/AcidBoy.Server.Tests                                   # server integration tests (need Docker; skipped otherwise)
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one class
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
@@ -33,9 +33,30 @@ Running the desktop app or `SettingsTests`-style code writes to the real setting
 
 ## Architecture
 
-### Core (`src/AcidBoy.Core`)
+### Facade (`src/AcidBoy.Core`)
 
-The core has no dependencies and is platform independent. `InternalsVisibleTo` exposes its internals to the tests.
+The facade has no dependencies (namespace `AcidBoy.Core`). Apps talk to an emulator only through it, so a second console
+can be added as another core. Today the only core is the Game Boy one; Game Boy Advance support (`src/AcidBoy.GBA`) is planned.
+
+- **`IEmulatorCore`** is a provider per console family: `Recognizes(rom)`, `Load(rom, time)` gives an `IGameMedia`,
+  `Create(media, EmulatorOptions)` gives an `IEmulator`.
+- **`EmulatorFactory(params IEmulatorCore[])`** picks the core that recognizes a ROM and throws `NotSupportedException`
+  otherwise. The factory can't reference the cores (they reference Core), so `AcidBoy.Client` composes the default one:
+  `Emulators.Default`. Tests can build a factory with only the cores they need.
+- **`IGameMedia`** is the cartridge (title, `GamePlatform`, battery saves, rumble, ROM extension); it outlives resets.
+- **`IEmulator`**: frame buffer and size, `ScreenArea`, `FramesPerSecond`, `RunFrame()`, `SetButton(player, Button, down)`,
+  `IAudioSource Audio`, `ColorCorrection`. `Button` lives here (ordinals 0-7 as on the Game Boy, plus `L` and `R`).
+- **Optional capabilities** are small interfaces a core implements or not, tested with `is`:
+  `IHasMonochromePalette`, `IHasBorder` (SGB border), `IMemoryInspector` (`Peek`, for automation).
+- **Game Boy-only for now:** the link cable (`NetworkLink`, `LinkStepping`, `LocalLink`) and the online result trackers
+  take the concrete `AcidBoy.GB.GameBoy`. Apps reach them with `emulator is GameBoy gb` and offer link and online play
+  only for the Game Boy family.
+
+### Game Boy core (`src/AcidBoy.GB`)
+
+The Game Boy core (namespace `AcidBoy.GB`) depends only on the facade and is platform independent: `GameBoyCore`
+implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilities, `Cartridge` implements `IGameMedia`.
+`InternalsVisibleTo` exposes its internals to the tests.
 
 - **Timing is driven by the CPU's memory accesses.**
   - `Cpu.Step()` runs one instruction. Every memory access or internal delay calls `Bus.Tick()`.
@@ -63,7 +84,7 @@ The core has no dependencies and is platform independent. `InternalsVisibleTo` e
 
 ### Shared client code (`src/AcidBoy.Client`)
 
-Platform-free code used by both apps, with no packages: `EmulatorSession` (a ROM plus its save; a file path puts the
+Platform-free code used by both apps, with no packages: `Emulators.Default` (the `EmulatorFactory` with every core), `EmulatorSession` (a ROM plus its save, loaded through the factory; a file path puts the
 `.sav` next to the ROM, a byte array takes an explicit save path), `GameLibrary` (the mobile app's ROM copies, saves and
 `library.json`, keyed by SHA-1, with play time and No-Intro names), `GameDatabase` (looks games up by SHA-1 in libretro's
 No-Intro DATs, cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
@@ -212,7 +233,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 
 ### Tests (`tests/AcidBoy.Tests`)
 
-- Core tests live in `Core/` (namespace `AcidBoy.Tests.Core`), tests of the shared client code in `Client/` (`AcidBoy.Tests.Client`) and desktop tests in `Desktop/` (`AcidBoy.Tests.Desktop`); shared helpers (`TestRoms`, `DuplexStream`) stay at the root. Put new test classes in the matching folder: `.github/workflows/tests.yml` runs only the groups a pull request touches, using those namespaces.
+- Game Boy core tests live in `GB/` (namespace `AcidBoy.Tests.GB`), tests of the shared client code in `Client/` (`AcidBoy.Tests.Client`) and desktop tests in `Desktop/` (`AcidBoy.Tests.Desktop`); shared helpers (`TestRoms`, `DuplexStream`) stay at the root. Put new test classes in the matching folder: `.github/workflows/tests.yml` runs only the groups a pull request touches, using those namespaces.
 
 - `TestRoms.Create(cartridgeType, romBanks, ..., program:)` builds synthetic ROMs with a valid header. Each bank's first byte is its number, and `program` is placed at 0x100. Most core tests run tiny hand-assembled programs this way.
 - Desktop logic is tested through fakes: `FakeBackend`/`FakePad` for input, and loopback `NetworkLink`s bound to `IPAddress.Loopback`. Keep network tests on loopback so they don't trigger firewall prompts.
