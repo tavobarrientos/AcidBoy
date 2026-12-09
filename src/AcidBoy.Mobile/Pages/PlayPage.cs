@@ -660,7 +660,7 @@ public sealed class PlayPage : ContentPage
                     if (await DisplayAlertAsync("Reset the game?", "Progress since the game last saved is lost.", "Reset", "Cancel"))
                     {
                         // Picks up a changed hardware model, as a reset does on the desktop.
-                        _host.Reset(MobileSettings.GameBoyOptions(AudioSinks.SampleRate));
+                        _host.Reset(MobileSettings.EmulatorOptions(AudioSinks.SampleRate));
                         _host.DmgPalette = MobileSettings.PaletteColors;
                         HidePauseMenu();
                     }
