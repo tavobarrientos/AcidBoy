@@ -19,9 +19,15 @@ public sealed class EmulatorFactory(params IEmulatorCore[] cores)
     /// <exception cref="NotSupportedException">No core recognizes the ROM.</exception>
     public (IEmulatorCore Core, IGameMedia Media) Load(byte[] rom, TimeProvider? time = null)
     {
-        var core = Detect(rom) ?? throw new NotSupportedException("Not a Game Boy or Game Boy Advance ROM");
+        var core = Detect(rom) ?? throw new NotSupportedException($"Not a {string.Join(" or ", Cores.Select(c => Name(c.Family)).Distinct())} ROM");
         return (core, core.Load(rom, time));
     }
+
+    private static string Name(ConsoleFamily family) => family switch
+    {
+        ConsoleFamily.GameBoyAdvance => "Game Boy Advance",
+        _ => "Game Boy",
+    };
 
     /// <summary>Reads a ROM file and loads it with the first core that recognizes it.</summary>
     /// <exception cref="NotSupportedException">No core recognizes the ROM.</exception>

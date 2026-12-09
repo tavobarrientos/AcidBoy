@@ -56,7 +56,7 @@ public class GameBoyCoreTests
     {
         Assert.Null(Factory.Detect(data));
         var error = Assert.Throws<NotSupportedException>(() => Factory.Load(data));
-        Assert.Equal("Not a Game Boy or Game Boy Advance ROM", error.Message);
+        Assert.Equal("Not a Game Boy ROM", error.Message);
     }
 
     [Fact]
