@@ -30,7 +30,7 @@ internal sealed class DesktopApp
 
     // Command-line overrides (null / false = use the saved setting).
     private bool _modelOverridden;
-    private HardwareModel? _modelOverride;
+    private string _modelOverride = HardwareModels.Auto;
     private string? _paletteOverride;
     private bool? _borderOverride;
     private int? _scaleOverride;
@@ -92,7 +92,7 @@ internal sealed class DesktopApp
         };
     }
 
-    private HardwareModel? EffectiveModel => _modelOverridden ? _modelOverride : _settings.GetModel();
+    private string EffectiveModel => _modelOverridden ? _modelOverride : _settings.Model;
     private string EffectivePaletteName => _paletteOverride ?? _settings.DmgPalette;
     private bool EffectiveBorder => _borderOverride ?? _settings.SgbBorder;
     private int EffectiveScale => _scaleOverride ?? _settings.WindowScale;
@@ -345,7 +345,7 @@ internal sealed class DesktopApp
 
     // ------------------------------------------------------------------ ROMs
 
-    private GameBoyOptions CreateGameBoyOptions() => new()
+    private EmulatorOptions CreateEmulatorOptions() => new()
     {
         Model = EffectiveModel,
         AudioSampleRate = AudioOutput.SampleRate,
@@ -364,7 +364,7 @@ internal sealed class DesktopApp
         try
         {
             _session?.SaveIfDirty(force: true);
-            var session = new EmulatorSession(path, CreateGameBoyOptions());
+            var session = new EmulatorSession(path, CreateEmulatorOptions());
             _session = session;
             OnGameBoyCreated(session.GameBoy);
             _paused = false;
@@ -397,11 +397,11 @@ internal sealed class DesktopApp
     {
         if (_session is null) return;
         _session.SaveIfDirty();
-        _session.Reset(CreateGameBoyOptions()); // picks up a changed hardware model
+        _session.Reset(CreateEmulatorOptions()); // picks up a changed hardware model
         if (_partner is { } partner)
         {
             partner.SaveIfDirty();
-            partner.Reset(CreateGameBoyOptions());
+            partner.Reset(CreateEmulatorOptions());
             ApplyDisplayOptions(partner.GameBoy);
             _partnerView.Show(partner.GameBoy, CurrentTextureFilter);
         }
@@ -620,7 +620,7 @@ internal sealed class DesktopApp
         settings.Items.Add(new MenuItem
         {
             Label = "Hardware model",
-            Value = () => _modelOverridden ? $"{_modelOverride?.ShortName ?? "Auto"} (cmd line)" : HardwareModels.Describe(_settings.Model),
+            Value = () => _modelOverridden ? $"{HardwareModels.Parse(_modelOverride)?.ShortName ?? "Auto"} (cmd line)" : HardwareModels.Describe(_settings.Model),
             Hint = "Applies when a ROM is loaded or reset. Auto: CGB for color games, SGB for SGB games, else DMG",
             Adjust = d =>
             {
@@ -932,7 +932,7 @@ internal sealed class DesktopApp
         {
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             bool sameRom = _session.RomPath is { } current && string.Equals(Path.GetFullPath(path), Path.GetFullPath(current), comparison);
-            _partner = new EmulatorSession(path, CreateGameBoyOptions(), sameRom ? ".2.sav" : ".sav");
+            _partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
         {
