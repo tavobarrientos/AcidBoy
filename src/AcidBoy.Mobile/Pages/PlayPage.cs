@@ -60,6 +60,7 @@ public sealed class PlayPage : ContentPage
     private static readonly TimeSpan DoubleTapTime = TimeSpan.FromMilliseconds(300);
     private readonly System.Diagnostics.Stopwatch _played = new(); // runs while the game does, for the library's play time
     private int _frameWidth, _frameHeight;
+    private ScreenArea? _frameArea; // the game's part of the last frame drawn, for the cover screenshot
     // Settings read once per ApplySettings, not every frame.
     private int _fastForwardSpeed = 5;
     private bool _rumbleEnabled = true;
@@ -370,7 +371,17 @@ public sealed class PlayPage : ContentPage
 
         _drawnVersion = _host.CopyFrame(0, ref _frame, out int width, out int height);
         if (_drawnVersion == 0) (width, height) = ScreenSize(_host.Session);
-        else (_frameWidth, _frameHeight) = (width, height);
+        else
+        {
+            if ((width, height) != (_frameWidth, _frameHeight)) _frameArea = null;
+            (_frameWidth, _frameHeight) = (width, height);
+            if (_frameArea is null)
+            {
+                // Kept only while the console still makes frames this size (a live SGB border switch changes it).
+                var (frameWidth, frameHeight, area) = _host.Inspect(e => (e.FrameWidth, e.FrameHeight, e.ScreenArea));
+                if ((frameWidth, frameHeight) == (width, height)) _frameArea = area;
+            }
+        }
 
         float density = _canvas.Width > 0 ? (float)(e.Info.Width / _canvas.Width) : 1;
         bool buttons = ButtonsVisible;
@@ -616,10 +627,7 @@ public sealed class PlayPage : ContentPage
     {
         try
         {
-            // The game's area, as long as the console still makes frames the size of the one drawn last.
-            var (frameWidth, frameHeight, area) = _host.Inspect(e => (e.FrameWidth, e.FrameHeight, e.ScreenArea));
-            ScreenArea? game = (frameWidth, frameHeight) == (_frameWidth, _frameHeight) ? area : null;
-            GameInfoUpdater.SaveScreenshot(_frame, _frameWidth, _frameHeight, game, App.Library.ScreenshotPath(_game));
+            GameInfoUpdater.SaveScreenshot(_frame, _frameWidth, _frameHeight, _frameArea, App.Library.ScreenshotPath(_game));
         }
         catch (IOException ex)
         {
