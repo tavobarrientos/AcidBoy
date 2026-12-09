@@ -6,7 +6,7 @@ name: Tests
 #   src/AcidBoy.Core                         gb, client, desktop, server (the facade every emulator core and app is built on)
 #   src/AcidBoy.GB                           gb, client, desktop (the client code and the desktop app are built on the
 #                                            Game Boy core); also server when Link/ changes
-#   src/AcidBoy.Client                     client, desktop (the shared code the desktop and mobile apps run on);
+#   src/AcidBoy.Client                       client, desktop (the shared code the desktop and mobile apps run on);
 #                                            also server when Link/ changes (the server tests drive the relay link)
 #   src/AcidBoy.Online.Client                client, desktop, server (the online client both apps share;
 #                                            its trackers are tested in client, the server tests drive it)
