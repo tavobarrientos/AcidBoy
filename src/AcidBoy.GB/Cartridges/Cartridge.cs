@@ -1,10 +1,12 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB.Cartridges;
 
 /// <summary>
 /// Base class for cartridges. A cartridge owns the ROM, the optional external RAM and the
 /// memory bank controller logic that maps them into 0x0000-0x7FFF and 0xA000-0xBFFF.
 /// </summary>
-public abstract class Cartridge
+public abstract class Cartridge : IGameMedia
 {
     protected const int RomBankSize = 0x4000;
     protected const int RamBankSize = 0x2000;
@@ -24,11 +26,26 @@ public abstract class Cartridge
 
     public CartridgeHeader Header { get; }
 
+    /// <summary>The title in the header, such as "POKEMON RED".</summary>
+    public string Title => Header.Title;
+
+    /// <summary>Game Boy Color for color and dual-mode cartridges, Game Boy otherwise.</summary>
+    public GamePlatform Platform => Header.SupportsCgb ? GamePlatform.GameBoyColor : GamePlatform.GameBoy;
+
+    /// <summary>".gbc" for color and dual-mode cartridges, ".gb" otherwise.</summary>
+    public string RomExtension => Header.SupportsCgb ? ".gbc" : ".gb";
+
     /// <summary>True when the cartridge has battery-backed state (RAM and/or clock) that should be persisted.</summary>
     public virtual bool HasBattery => Header.HasBattery && Ram.Length > 0;
 
     /// <summary>Set whenever battery-backed state changes; the frontend clears it after saving.</summary>
     public bool RamDirty { get; set; }
+
+    bool IGameMedia.SaveDirty
+    {
+        get => RamDirty;
+        set => RamDirty = value;
+    }
 
     public int RamLength => Ram.Length;
 

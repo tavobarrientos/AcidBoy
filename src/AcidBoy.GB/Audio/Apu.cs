@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB.Audio;
 
 /// <summary>
@@ -6,7 +8,7 @@ namespace AcidBoy.GB.Audio;
 /// emulated time it covers (a cheap box filter that removes most aliasing), followed by a
 /// high-pass filter that models the output capacitor.
 /// </summary>
-public sealed class Apu
+public sealed class Apu : IAudioSource
 {
     public const int ClockRate = 4194304;
     private const int FrameSequencerPeriod = ClockRate / 512;

@@ -24,7 +24,7 @@ public sealed class GameBoyOptions
 /// A complete Game Boy system for any <see cref="HardwareModel"/> (DMG, MGB, CGB, AGB, SGB, SGB2 or a
 /// custom model). The emulator starts in the state the boot ROM leaves behind (no boot ROM image is required).
 /// </summary>
-public sealed class GameBoy
+public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector
 {
     public const int ScreenWidth = Ppu.Width;
     public const int ScreenHeight = Ppu.Height;
@@ -84,6 +84,40 @@ public sealed class GameBoy
     /// as 0xAABBGGRR (RGBA bytes). On Super Game Boy models this is the colorized (bordered) picture.
     /// </summary>
     public ReadOnlySpan<uint> FrameBuffer => Sgb is { } sgb ? sgb.FrameBuffer : Ppu.FrameBuffer;
+
+    /// <summary>The Game Boy screen inside <see cref="FrameBuffer"/>: centered in the Super Game Boy border when it is drawn.</summary>
+    public ScreenArea ScreenArea => FrameWidth > ScreenWidth
+        ? new ScreenArea((FrameWidth - ScreenWidth) / 2, (FrameHeight - ScreenHeight) / 2, ScreenWidth, ScreenHeight)
+        : new ScreenArea(0, 0, ScreenWidth, ScreenHeight);
+
+    IGameMedia IEmulator.Media => Cartridge;
+    ConsoleFamily IEmulator.Family => ConsoleFamily.GameBoy;
+    double IEmulator.FramesPerSecond => FramesPerSecond;
+    int IEmulator.MaxPlayers => Joypad.MaxPlayers;
+    IAudioSource IEmulator.Audio => Apu;
+    ColorCorrection IEmulator.ColorCorrection => IsColor ? ColorCorrection.Gbc : ColorCorrection.None;
+
+    uint[] IHasMonochromePalette.DmgPalette
+    {
+        get => Ppu.DmgPalette;
+        set => Ppu.DmgPalette = value;
+    }
+
+    bool IHasBorder.HasBorder => Sgb is not null;
+
+    bool IHasBorder.BorderEnabled
+    {
+        get => Sgb?.BorderEnabled ?? false;
+        set
+        {
+            if (Sgb is { } sgb) sgb.BorderEnabled = value;
+        }
+    }
+
+    /// <summary>Reads work RAM or high RAM through <see cref="Bus.Peek"/> (bank 1 for 0xD000-0xDFFF).</summary>
+    byte IMemoryInspector.Peek(uint address) => address <= ushort.MaxValue
+        ? Bus.Peek((ushort)address)
+        : throw new ArgumentOutOfRangeException(nameof(address), "Only work RAM and high RAM can be peeked.");
 
     public void SetButton(Button button, bool pressed) => Joypad.SetButton(button, pressed);
 

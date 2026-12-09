@@ -123,6 +123,17 @@ public abstract class HardwareModel
     public static HardwareModel ForCartridge(CartridgeHeader header) =>
         header.SupportsCgb ? Cgb : header.SupportsSgb ? Sgb : Dmg;
 
+    /// <summary>
+    /// Reads a model setting such as <see cref="AcidBoy.Core.EmulatorOptions.Model"/>: null for null or "auto"
+    /// (the cartridge decides, see <see cref="ForCartridge"/>), else the built-in model with that short name, or
+    /// null when there is none.
+    /// </summary>
+    public static HardwareModel? Parse(string? name) =>
+        name is null || name.Equals(AutoName, StringComparison.OrdinalIgnoreCase) ? null : FromName(name);
+
+    /// <summary>The model setting that lets the cartridge pick the model.</summary>
+    public const string AutoName = "auto";
+
     /// <summary>Finds a built-in model by <see cref="ShortName"/> (case-insensitive).</summary>
     public static HardwareModel? FromName(string shortName) =>
         BuiltIn.FirstOrDefault(m => string.Equals(m.ShortName, shortName, StringComparison.OrdinalIgnoreCase));
