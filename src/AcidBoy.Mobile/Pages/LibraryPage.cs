@@ -243,8 +243,8 @@ public sealed class LibraryPage : ContentPage
     {
         const string LookUp = "Look up name and cover again", Remove = "Remove game", RemoveWithSave = "Remove game and its save";
         game = App.Library.Find(game.Sha1) ?? game;
-        bool isColor = game.Platform == GamePlatform.GameBoyColor;
-        string skin = $"Skin: {Game.Skins.SkinManager.NameOf(Game.Skins.SkinManager.Resolve(game, isColor))}…";
+        var platform = game.Platform ?? GamePlatform.GameBoy;
+        string skin = $"Skin: {Game.Skins.SkinManager.NameOf(Game.Skins.SkinManager.Resolve(game, platform))}…";
         var options = new List<string> { skin };
         if (MobileSettings.FindGameInfo) options.Add(LookUp);
         options.Add(Remove);
@@ -252,7 +252,7 @@ public sealed class LibraryPage : ContentPage
         string choice = await DisplayActionSheetAsync(game.DisplayName, "Cancel", null, options.ToArray());
         if (choice == skin)
         {
-            await SkinChooser.ChooseForGameAsync(this, game, isColor);
+            await SkinChooser.ChooseForGameAsync(this, game, platform);
             return;
         }
         if (choice == LookUp)

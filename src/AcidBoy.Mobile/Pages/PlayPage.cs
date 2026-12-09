@@ -172,7 +172,7 @@ public sealed class PlayPage : ContentPage
     /// <summary>Loads the skin this game should use (its own, its console's or the global one) if it changed.</summary>
     private async Task ApplySkinAsync()
     {
-        string id = SkinManager.Resolve(App.Library.Find(_game.Sha1) ?? _game, _host.Session.GameBoy.IsColor);
+        string id = SkinManager.Resolve(App.Library.Find(_game.Sha1) ?? _game, _host.Session.Media.Platform);
         UpdateSkinButton(id);
         if (id == _skinId) return;
         _skinId = id;
@@ -626,7 +626,7 @@ public sealed class PlayPage : ContentPage
     /// <summary>Chooses this game's own skin from the pause menu; it shows as soon as the menu closes.</summary>
     private async Task ChooseSkinAsync()
     {
-        if (await SkinChooser.ChooseForGameAsync(this, _game, _host.Session.GameBoy.IsColor)) await ApplySkinAsync();
+        if (await SkinChooser.ChooseForGameAsync(this, _game, _host.Session.Media.Platform)) await ApplySkinAsync();
     }
 
     private void UpdateSkinButton(string id)
