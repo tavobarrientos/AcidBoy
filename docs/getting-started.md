@@ -83,6 +83,23 @@ Afterwards, **Online → Match history** shows the match and any trade or battle
 > for next time. `--server` keeps the sign-in from being saved at all, unless that server is also in
 > your list under **Online > Servers**.
 
+### A phone (optional)
+
+The mobile app plays online too. Phones need `https` servers, so for a local server build the app with plain http
+allowed (never ship this build):
+
+```sh
+dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyCleartext=true -t:Run
+```
+
+1. **Settings → Online**, add the server: `http://10.0.2.2:5280` from the Android emulator, or
+   `http://<your PC's address>:5280` from a phone on the same Wi-Fi.
+2. Open the same game as a desktop window, then **Pause → Online → Sign in with a name**.
+3. **Channels → Pokémon Gen 1**, and challenge the desktop player (or accept their challenge).
+
+GitHub, Discord and Google sign-in on a phone return to the app through `acidboy://auth/callback`, which only works
+when the provider's callback reaches the server, so test those against a real https server.
+
 ### 3. GitHub sign-in and the admin dashboard (optional)
 
 1. Create a GitHub OAuth app: GitHub → Settings → Developer settings → OAuth Apps → New.

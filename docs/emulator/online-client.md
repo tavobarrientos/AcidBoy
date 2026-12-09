@@ -28,7 +28,7 @@ Settings from before the server list carry over: the old server and its sign-in 
 
 | Option | How it works |
 |---|---|
-| GitHub, Discord, Google | AcidBoy opens your browser at the server's sign-in page, waits on a loopback port, and receives a one-time code (OAuth with PKCE, see [Authentication](../server/authentication.md)) |
+| GitHub, Discord, Google | AcidBoy opens your browser at the server's sign-in page, waits on a loopback port, and receives a one-time code (OAuth with PKCE, see [Authentication](../server/authentication.md)). On a phone, the system's sign-in sheet opens instead and returns to the app through `acidboy://auth/callback` |
 | Username and password | Servers with password accounts: *Sign in*, or *Create an account* where the server allows it. The password is entered twice for a new account and shown as `*` |
 | Developer | Development servers only: just a name, no password |
 

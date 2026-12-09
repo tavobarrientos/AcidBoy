@@ -27,6 +27,12 @@ AcidBoy/
 │   │   ├── Skins/                    Mobile skin packs: SkinParser, SkinPack (safe unzip), SkinStore, SkinPlacement, SkinChoice
 │   │   └── AudioRingBuffer.cs  FrameBlender.cs  DmgPalettes.cs
 │   │
+│   ├── AcidBoy.Online.Client/        AcidBoy Online for both apps (SignalR client)
+│   │   ├── OnlineClient.cs           Sign-in, tokens, lobby hub, REST, relay
+│   │   ├── OAuthBrowser.cs           IOAuthBrowser and OAuthRequest (PKCE, start URL)
+│   │   ├── MatchResults.cs           Describes reported results
+│   │   └── Games/                    Win-detection trackers, Pokémon names
+│   │
 │   ├── AcidBoy.Desktop/              The `acidboy` app (Raylib + SDL3)
 │   │   ├── DesktopApp.cs             Main loop, pacing, menus, hotkeys, link modes
 │   │   ├── Program.cs  Options.cs    Command line and headless runner
@@ -34,15 +40,16 @@ AcidBoy/
 │   │   ├── AudioOutput.cs            Audio stream; paces the emulation
 │   │   ├── Assets/                   App icon
 │   │   ├── Input/                    SDL3 / Raylib backends, InputManager, controller mapping
-│   │   ├── Online/                   OnlineClient, OAuthLoopback, OnlineMenus, ChatOverlay
-│   │   │   └── Games/                Win-detection trackers, Pokémon names, RAM dumps
+│   │   ├── Online/                   OAuthLoopback, OnlineMenus, ChatOverlay
+│   │   │   └── Games/                RAM dumps (for writing trackers)
 │   │   ├── Ui/                       Menu toolkit, file browser, controls and controller screens
 │   │   └── Video/                    Shader filters, GameView
 │   │
 │   ├── AcidBoy.Mobile/               The Android and iOS app (.NET MAUI + SkiaSharp)
-│   │   ├── Pages/                    Library, play, link, settings and skins pages
+│   │   ├── Pages/                    Library, play, link, settings, skins and online pages
 │   │   ├── Game/                     Touch controls, controller hub, audio sink interface, fullscreen
 │   │   │   ├── Link/                 LinkManager, IBleLink (Bluetooth LE contract), multicast lock
+│   │   │   ├── Online/               OnlineService, WebAuthBrowser, OnlineMatch
 │   │   │   └── Skins/                SkinManager (lists, resolves and loads skins), LoadedSkin (decoded pictures)
 │   │   ├── Resources/Raw/Skins/      Built-in skin packs (skin.json + pictures), made by tools/make_builtin_skins.py
 │   │   └── Platforms/                Android (activity, AudioTrack, BLE) and iOS (AVAudioEngine, GameController, CoreBluetooth)
@@ -109,8 +116,9 @@ only the tests for the code the pull request changes:
 |---|---|
 | `src/AcidBoy.Core` | Core, client and desktop (the shared client code and the desktop app are built on the core) |
 | `src/AcidBoy.Client` | Client and desktop (the desktop app runs on it); also server when `Link/` changes (the server tests drive the relay link) |
+| `src/AcidBoy.Online.Client` | Client, desktop and server (both apps and the server tests use the online client) |
 | `src/AcidBoy.Desktop` | Desktop; also server when `Online/` changes |
-| `src/server/AcidBoy.Online.Contracts` | Desktop and server |
+| `src/server/AcidBoy.Online.Contracts` | Client, desktop and server |
 | Anything else in `src/server` | Server (in Docker, like locally) |
 | `tests/...` | The group the test belongs to; the shared helpers run core, client and desktop |
 | Build files or the workflow | Everything |
@@ -282,8 +290,10 @@ npm run build      # static site in site/dist
 
 ## Architecture notes worth knowing
 
-- **Main-thread rule:** the emulator's `OnlineClient` and `NetworkLink` are used from one thread: the desktop's main
-  thread, or (for `NetworkLink` on mobile) `EmulatorHost`'s emulation thread, under the host's lock.
+- **Main-thread rule:** the emulator's `OnlineClient` and `NetworkLink` are used from one thread. `OnlineClient` runs
+  on the desktop's main thread, or on the phone's UI thread (`OnlineService` polls it on a dispatcher timer).
+  `NetworkLink` runs on the desktop's main thread, or on mobile on `EmulatorHost`'s emulation thread, under the host's
+  lock; the online result tracker runs there too, as `AttachNetwork`'s frame hook.
   Background threads only post work (`Poll()`), except that `NetworkLink`'s read thread may apply
   link transfers under its `_emulation` lock.
 - **Lobby state:** the server's `LobbyState` uses one lock and sends SignalR messages only after releasing it.

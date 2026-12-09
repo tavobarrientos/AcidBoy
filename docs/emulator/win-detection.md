@@ -1,6 +1,6 @@
 # Win detection (result trackers)
 
-While two players are linked online, the emulator watches the game's memory and reports what
+While two players are linked online, the emulator (desktop or phone) watches the game's memory and reports what
 happens to the server. Reported results are:
 - a round won, lost or drawn;
 - a set or match;
@@ -85,7 +85,7 @@ Confirm a new tracker in real two-player play before relying on it.
 
 ```mermaid
 flowchart LR
-    A["Find the state<br/>(disassembly, or F9 dumps<br/>+ --ram-diff)"] --> B["Write a tracker<br/>(Online/Games/)"] --> C["Register it<br/>(GameResultTrackers.For,<br/>GameKeys)"] --> D["Test by replaying<br/>memory states"] --> E["Confirm in real<br/>two-player play"]
+    A["Find the state<br/>(disassembly, or F9 dumps<br/>+ --ram-diff)"] --> B["Write a tracker<br/>(AcidBoy.Online.Client/Games/)"] --> C["Register it<br/>(GameResultTrackers.For,<br/>GameKeys)"] --> D["Test by replaying<br/>memory states"] --> E["Confirm in real<br/>two-player play"]
 ```
 
 1. **Find where the game keeps the result.** Prefer a public disassembly (search GitHub, Data
@@ -95,7 +95,7 @@ flowchart LR
    - run `acidboy --ram-diff a.ram b.ram` to list the bytes that changed (`C010: 01 -> 05`;
      banked WRAM shows as `D123/2`, HRAM as `FFxx`);
    - repeat with a loss and a draw until the counters and state values are clear.
-2. **Write a tracker** in `src/AcidBoy.Desktop/Online/Games/`:
+2. **Write a tracker** in `src/AcidBoy.Online.Client/Games/`, which both apps use:
    - games with a win counter per side derive from `RoundCounterTracker` (see `TetrisTracker` and
      `DrMarioTracker`), which only needs the addresses and the state values;
    - anything else derives from `GameResultTracker` and calls `ReportRound`/`ReportSet` or `Enqueue`.
@@ -103,7 +103,7 @@ flowchart LR
    - read memory through `Read`/`Read16BigEndian` (`Bus.Peek`), never through the normal bus, which has side effects.
 3. **Register it:** add a key and display name to `GameKeys` (shared with the server), and a case to
    `GameResultTrackers.For` and `Supported`.
-4. **Test it** like `VersusTrackerTests`. Write the memory a round goes through on two consoles
+4. **Test it** like `VersusTrackerTests` (in `tests/AcidBoy.Tests/Client/`). Write the memory a round goes through on two consoles
    (host and guest) and assert identical payloads, the winner and the score, including draws and the
    end of a set.
 5. **Play a real set** over AcidBoy Online and compare the emulator's history with the dashboard's match page.
