@@ -1,4 +1,5 @@
 using AcidBoy.Client;
+using AcidBoy.Core;
 using SkiaSharp;
 
 namespace AcidBoy.Mobile.Game;
@@ -65,14 +66,19 @@ internal static class GameInfoUpdater
         File.Move(path + ".tmp", path, overwrite: true);
     }
 
-    /// <summary>Saves the picture of a game when you leave it; SGB frames are cut to the game area.</summary>
-    public static void SaveScreenshot(uint[] frame, int width, int height, string path)
+    /// <summary>
+    /// Saves the picture of a game when you leave it, cut to <paramref name="area"/>, the game's part of the frame (an
+    /// SGB frame has a border around it); null or an area outside the frame keeps the whole frame.
+    /// </summary>
+    public static void SaveScreenshot(uint[] frame, int width, int height, ScreenArea? area, string path)
     {
         if (frame.Length < width * height || width == 0) return;
         var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
         using var full = SKImage.FromPixelCopy(info, System.Runtime.InteropServices.MemoryMarshal.AsBytes(frame.AsSpan(0, width * height)), width * sizeof(uint));
-        bool sgbBorder = width == 256 && height == 224;
-        using var game = sgbBorder ? full.Subset(SKRectI.Create(48, 40, 160, 144)) : null;
+        using var game = area is { Width: > 0, Height: > 0 } a && (a.Width, a.Height) != (width, height)
+            && a.X >= 0 && a.Y >= 0 && a.X + a.Width <= width && a.Y + a.Height <= height
+            ? full.Subset(SKRectI.Create(a.X, a.Y, a.Width, a.Height))
+            : null;
         using var png = (game ?? full).Encode(SKEncodedImageFormat.Png, 100);
         WritePng(png, path);
     }

@@ -131,7 +131,7 @@ public sealed class LinkPage : ContentPage
         try
         {
             // The same game keeps a second save, like the desktop's .2.sav.
-            var session = App.Library.Open(second, MobileSettings.GameBoyOptions(AudioSinks.SampleRate), partner: second.Sha1 == _game.Sha1);
+            var session = App.Library.Open(second, MobileSettings.EmulatorOptions(AudioSinks.SampleRate), partner: second.Sha1 == _game.Sha1);
             _link.StartLocal(session);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)

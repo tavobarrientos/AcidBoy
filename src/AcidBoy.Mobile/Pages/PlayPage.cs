@@ -1,5 +1,5 @@
 using AcidBoy.Client;
-using AcidBoy.GB;
+using AcidBoy.Core;
 using Button = AcidBoy.Core.Button;
 using AcidBoy.Mobile.Game;
 using AcidBoy.Mobile.Game.Link;
@@ -60,6 +60,7 @@ public sealed class PlayPage : ContentPage
     private static readonly TimeSpan DoubleTapTime = TimeSpan.FromMilliseconds(300);
     private readonly System.Diagnostics.Stopwatch _played = new(); // runs while the game does, for the library's play time
     private int _frameWidth, _frameHeight;
+    private ScreenArea? _frameArea; // the game's part of the last frame drawn, for the cover screenshot
     // Settings read once per ApplySettings, not every frame.
     private int _fastForwardSpeed = 5;
     private bool _rumbleEnabled = true;
@@ -172,7 +173,7 @@ public sealed class PlayPage : ContentPage
     /// <summary>Loads the skin this game should use (its own, its console's or the global one) if it changed.</summary>
     private async Task ApplySkinAsync()
     {
-        string id = SkinManager.Resolve(App.Library.Find(_game.Sha1) ?? _game, _host.Session.GameBoy.IsColor);
+        string id = SkinManager.Resolve(App.Library.Find(_game.Sha1) ?? _game, _host.Session.Media.Platform);
         UpdateSkinButton(id);
         if (id == _skinId) return;
         _skinId = id;
@@ -369,8 +370,18 @@ public sealed class PlayPage : ContentPage
         var skin = _skin;
 
         _drawnVersion = _host.CopyFrame(0, ref _frame, out int width, out int height);
-        if (_drawnVersion == 0) (width, height) = (GameBoy.ScreenWidth, GameBoy.ScreenHeight);
-        else (_frameWidth, _frameHeight) = (width, height);
+        if (_drawnVersion == 0) (width, height) = ScreenSize(_host.Session);
+        else
+        {
+            if ((width, height) != (_frameWidth, _frameHeight)) _frameArea = null;
+            (_frameWidth, _frameHeight) = (width, height);
+            if (_frameArea is null)
+            {
+                // Kept only while the console still makes frames this size (a live SGB border switch changes it).
+                var (frameWidth, frameHeight, area) = _host.Inspect(e => (e.FrameWidth, e.FrameHeight, e.ScreenArea));
+                if ((frameWidth, frameHeight) == (width, height)) _frameArea = area;
+            }
+        }
 
         float density = _canvas.Width > 0 ? (float)(e.Info.Width / _canvas.Width) : 1;
         bool buttons = ButtonsVisible;
@@ -381,13 +392,13 @@ public sealed class PlayPage : ContentPage
         {
             _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked, skin: skin);
             _controls[0].DrawBackground(canvas);
-            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session.GameBoy.IsColor, highlight: false, density, dark);
+            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, IsColor(_host.Session), highlight: false, density, dark);
             _controls[0].Draw(canvas, _touchButtons[0], _fastForwarding, opacity, dark, _fastForwardLocked);
         }
         else
         {
             long partnerVersion = _host.CopyFrame(1, ref _partnerFrame, out int partnerWidth, out int partnerHeight);
-            if (partnerVersion == 0) (partnerWidth, partnerHeight) = (GameBoy.ScreenWidth, GameBoy.ScreenHeight);
+            if (partnerVersion == 0) (partnerWidth, partnerHeight) = ScreenSize(_host.Partner ?? _host.Session);
 
             // Landscape: side by side. Portrait: player 2 on top, turned round to face the other way.
             bool landscape = whole.Width > whole.Height;
@@ -409,9 +420,9 @@ public sealed class PlayPage : ContentPage
             _controls[1].DrawBackground(canvas);
 
             int heard = _host.AudioConsole;
-            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session.GameBoy.IsColor, heard == 0, density, dark);
+            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, IsColor(_host.Session), heard == 0, density, dark);
             DrawScreen(canvas, _controls[1], _partnerFrame, partnerWidth, partnerHeight, partnerVersion > 0,
-                _host.Partner?.GameBoy.IsColor == true, heard == 1, density, dark);
+                _host.Partner is { } partner && IsColor(partner), heard == 1, density, dark);
             _controls[0].Draw(canvas, _touchButtons[0], fastForward: false, opacity, dark);
             _controls[1].Draw(canvas, _touchButtons[1], fastForward: false, opacity, dark);
 
@@ -422,6 +433,16 @@ public sealed class PlayPage : ContentPage
 
         if (_waitText is { } wait) DrawBanner(canvas, wait, whole, density);
     }
+
+    /// <summary>The size of a game's picture, for the blank screen shown before its first frame.</summary>
+    private static (int Width, int Height) ScreenSize(EmulatorSession session)
+    {
+        var area = session.Emulator.ScreenArea;
+        return (area.Width, area.Height);
+    }
+
+    /// <summary>A color console's picture gets the color correction setting.</summary>
+    private static bool IsColor(EmulatorSession session) => session.Emulator.ColorCorrection != ColorCorrection.None;
 
     /// <summary>One game's picture in its bezel, in its controls' region (turned round with it). <paramref name="highlight"/>: the one heard.</summary>
     private unsafe void DrawScreen(SKCanvas canvas, TouchControls controls, uint[] frame, int width, int height, bool hasFrame,
@@ -539,7 +560,7 @@ public sealed class PlayPage : ContentPage
             if (changed == 0) continue;
             anyChange = true;
             anyPress |= (buttons & changed) != 0;
-            for (int b = 0; b <= (int)Button.Start; b++)
+            for (int b = 0; b < Buttons.GameBoyCount; b++)
                 if ((changed & (1 << b)) != 0)
                     _host.SetButton(player, InputSource.Touch, (Button)b, (buttons & (1 << b)) != 0);
             _touchButtons[player] = buttons;
@@ -606,7 +627,7 @@ public sealed class PlayPage : ContentPage
     {
         try
         {
-            GameInfoUpdater.SaveScreenshot(_frame, _frameWidth, _frameHeight, App.Library.ScreenshotPath(_game));
+            GameInfoUpdater.SaveScreenshot(_frame, _frameWidth, _frameHeight, _frameArea, App.Library.ScreenshotPath(_game));
         }
         catch (IOException ex)
         {
@@ -626,7 +647,7 @@ public sealed class PlayPage : ContentPage
     /// <summary>Chooses this game's own skin from the pause menu; it shows as soon as the menu closes.</summary>
     private async Task ChooseSkinAsync()
     {
-        if (await SkinChooser.ChooseForGameAsync(this, _game, _host.Session.GameBoy.IsColor)) await ApplySkinAsync();
+        if (await SkinChooser.ChooseForGameAsync(this, _game, _host.Session.Media.Platform)) await ApplySkinAsync();
     }
 
     private void UpdateSkinButton(string id)
@@ -660,7 +681,7 @@ public sealed class PlayPage : ContentPage
                     if (await DisplayAlertAsync("Reset the game?", "Progress since the game last saved is lost.", "Reset", "Cancel"))
                     {
                         // Picks up a changed hardware model, as a reset does on the desktop.
-                        _host.Reset(MobileSettings.GameBoyOptions(AudioSinks.SampleRate));
+                        _host.Reset(MobileSettings.EmulatorOptions(AudioSinks.SampleRate));
                         _host.DmgPalette = MobileSettings.PaletteColors;
                         HidePauseMenu();
                     }

@@ -150,13 +150,13 @@ public static class SkinChooser
     /// Asks which skin a game uses: its own choice, or the console's and the global one ("Follow settings"). Returns
     /// true when the choice changed.
     /// </summary>
-    public static async Task<bool> ChooseForGameAsync(Page page, GameEntry game, bool isColor)
+    public static async Task<bool> ChooseForGameAsync(Page page, GameEntry game, GamePlatform platform)
     {
         game = App.Library.Find(game.Sha1) ?? game;
         var skins = SkinManager.All();
         var labels = Labels(skins);
         string follow = $"Follow settings ({SkinManager.NameOf(SkinChoice.Resolve(null,
-            MobileSettings.SkinFor(game.Platform ?? (isColor ? GamePlatform.GameBoyColor : GamePlatform.GameBoy)), MobileSettings.Skin, SkinManager.Exists))})";
+            MobileSettings.SkinFor(game.Platform ?? platform), MobileSettings.Skin, SkinManager.Exists))})";
         var options = new List<string> { follow };
         for (int i = 0; i < skins.Count; i++) options.Add(game.Skin == skins[i].Id ? $"✓ {labels[i]}" : labels[i]);
 
