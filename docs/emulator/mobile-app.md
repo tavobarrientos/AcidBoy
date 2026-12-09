@@ -74,7 +74,7 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 <table>
   <tr>
     <td align="center"><img src="../../public/screenshots/mobile-play.png" alt="dmg-acid2 running in portrait, with the D-pad, A, B, Select and Start below the screen and fast-forward and pause above it" width="260"><br><sub>Playing</sub></td>
-    <td align="center"><img src="../../public/screenshots/mobile-pause.png" alt="The pause menu: Resume, Reset, Settings and Quit to library" width="260"><br><sub>Pause menu</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-pause.png" alt="The pause menu: Resume, Reset, Directions, Skin, Link cable, Online, Settings and Quit to library" width="260"><br><sub>Pause menu</sub></td>
   </tr>
 </table>
 
@@ -145,8 +145,8 @@ Play with people anywhere through an AcidBoy Online server, as in the desktop ap
 
 - **Servers:** **Settings → Online** lists the servers you added. Add one by address (`acidboy.example.com`,
   `https://play.example.org`); the app checks that an AcidBoy server of the same online version answers there before
-  adding it. Each server keeps its own sign-in, so switching back doesn't ask again. Tap **Use**, **Sign out** or
-  **Remove** on a server.
+  adding it. Each server keeps its own sign-in, so switching back doesn't ask again. The one in use has a dot and an
+  **In use** tag; tap a server to use it, sign out of it or remove it.
 - **Signing in:** **Pause → Online** shows the server in use and its sign-in choices:
   - **Username and password**, on servers with password accounts: sign in, or create an account where the server allows it.
   - **GitHub, Discord or Google** open the sign-in page in the phone's browser, which returns to the app when you're
@@ -164,6 +164,19 @@ Play with people anywhere through an AcidBoy Online server, as in the desktop ap
   reported to the server and shown over the game for a few seconds. They count in the match history and the
   leaderboards, which you see in the desktop app for now.
 - **Your game in the lobby:** the lobby sees the game you have open while a game is open.
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/mobile-online-servers.png" alt="Settings, Online servers: one server marked In use and signed in as Alex, and a box to add another by address" width="260"><br><sub>Settings → Online</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-online-sign-in.png" alt="The Online page before signing in: Sign in with GitHub, Sign in with a name, and a username and password form with Sign in and Create an account" width="260"><br><sub>Signing in</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-online-channels.png" alt="The Online page signed in: the channels General, Pokémon Gen 1, Pokémon Gen 2 and Tetris with their player counts, and a private room to create or join by invite code" width="260"><br><sub>Channels and private rooms</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/mobile-online-lobby.png" alt="The General channel: Alex, marked You, and two other players, Robin and Sam, each with the game they have open and a Challenge button" width="260"><br><sub>A channel</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-online-challenge.png" alt="A Link challenge prompt: Robin wants to link with you, with Decline and Accept" width="260"><br><sub>A challenge</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-online-linked.png" alt="The game after accepting, with a Linking with Robin banner above the screen" width="260"><br><sub>Linked through the server</sub></td>
+  </tr>
+</table>
 
 Chat, friends, room invites, match history and leaderboards are not in the mobile app yet. Servers must use `https`:
 Android and iOS block plain `http` to the internet. For testing against a server on your own network, build with

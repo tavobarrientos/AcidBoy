@@ -71,7 +71,12 @@ Settings from before the server list carry over: the old server and its sign-in 
 - **Player actions:** pick a player to **Challenge to link**, **Add friend**, **Invite to my room** (friends) or remove them.
 - **Restriction while linked:** you can't challenge while you are linked; unplug first.
 
-<img src="../../public/screenshots/online-lobby.png" alt="Lobby screen for the General channel: chat, two players and their games" width="400">
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/online-lobby.png" alt="Lobby screen for the General channel: chat, two players and their games" width="400"><br><sub>Desktop</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-online-lobby.png" alt="The phone app's General channel: three players, each with their game and a Challenge button" width="206"><br><sub>Phone</sub></td>
+  </tr>
+</table>
 
 ### Challenges
 

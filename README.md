@@ -57,6 +57,10 @@ Load your games, link up with a friend across the room or across the world, and 
     <td align="center"><img src="public/screenshots/online-chat.png" alt="Chat over the running game" width="400"><br><sub>In-game chat</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src="public/screenshots/mobile-online-lobby.png" alt="The phone app in an online channel: three players, each with their game and a Challenge button" width="260"><br><sub>AcidBoy Online on a phone: a channel</sub></td>
+    <td align="center"><img src="public/screenshots/mobile-online-challenge.png" alt="A link challenge on the phone, with Decline and Accept" width="260"><br><sub>A challenge on the phone</sub></td>
+  </tr>
+  <tr>
     <td align="center" colspan="2"><img src="public/screenshots/link-cable-local.png" alt="Two games linked side by side in one window" width="806"><br><sub>Link cable: two games in one window (Game Boy and Game Boy Color)</sub></td>
   </tr>
 </table>
