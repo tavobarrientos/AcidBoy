@@ -1,6 +1,6 @@
 using AcidBoy.Client;
 using AcidBoy.GB;
-using Button = AcidBoy.GB.Button;
+using Button = AcidBoy.Core.Button;
 using AcidBoy.Mobile.Game;
 using AcidBoy.Mobile.Game.Link;
 using AcidBoy.Mobile.Game.Online;

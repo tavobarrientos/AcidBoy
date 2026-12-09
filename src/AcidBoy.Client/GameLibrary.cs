@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AcidBoy.Core;
 using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Client;

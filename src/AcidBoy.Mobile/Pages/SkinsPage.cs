@@ -1,6 +1,7 @@
 using AcidBoy.Client;
 using AcidBoy.Client.Skins;
 using AcidBoy.Mobile.Game.Skins;
+using GamePlatform = AcidBoy.Core.GamePlatform;
 
 namespace AcidBoy.Mobile.Pages;
 

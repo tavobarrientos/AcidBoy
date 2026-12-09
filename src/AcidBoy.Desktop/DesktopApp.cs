@@ -1,4 +1,5 @@
 using System.Numerics;
+using AcidBoy.Core;
 using AcidBoy.GB;
 using System.Net.Sockets;
 using AcidBoy.GB.Hardware;

@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.GB;
 
 namespace AcidBoy.Tests.Client;

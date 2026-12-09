@@ -3,6 +3,9 @@
     <RootNamespace>AcidBoy.GB</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="AcidBoy.Tests" />
   </ItemGroup>
 </Project>

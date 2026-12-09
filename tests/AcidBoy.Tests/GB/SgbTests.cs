@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GB.Cartridges;
 using AcidBoy.GB.Hardware;

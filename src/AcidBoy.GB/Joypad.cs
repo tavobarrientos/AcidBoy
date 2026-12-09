@@ -1,10 +1,6 @@
-namespace AcidBoy.GB;
+using AcidBoy.Core;
 
-public enum Button
-{
-    Right, Left, Up, Down,
-    A, B, Select, Start,
-}
+namespace AcidBoy.GB;
 
 /// <summary>
 /// The P1/JOYP register at 0xFF00. Supports up to four controllers for the Super Game Boy's
@@ -45,6 +41,7 @@ public sealed class Joypad
     {
         if ((uint)player >= MaxPlayers)
             throw new ArgumentOutOfRangeException(nameof(player));
+        if ((uint)button >= Buttons.GameBoyCount) return; // L and R: the Game Boy has no such buttons
 
         int index = (int)button;
         if (pressed && !_pressed[player, index])

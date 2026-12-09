@@ -1,5 +1,5 @@
 using AcidBoy.GB;
-using Button = AcidBoy.GB.Button;
+using Button = AcidBoy.Core.Button;
 using AcidBoy.Mobile.Game;
 using Foundation;
 using GameController;

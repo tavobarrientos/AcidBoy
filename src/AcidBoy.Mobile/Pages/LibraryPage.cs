@@ -1,5 +1,6 @@
 using AcidBoy.Client;
 using AcidBoy.Mobile.Game;
+using GamePlatform = AcidBoy.Core.GamePlatform;
 
 namespace AcidBoy.Mobile.Pages;
 
