@@ -9,7 +9,11 @@ AcidBoy/
 ├── dotnet-tools.json                 dotnet-ef (restore with `dotnet tool restore`)
 │
 ├── src/
-│   ├── AcidBoy.Core/                 The emulator itself: no dependencies, platform independent
+│   ├── AcidBoy.Core/                 The facade: IEmulatorCore, EmulatorFactory, IEmulator, IGameMedia, Button,
+│   │                                 EmulatorOptions, capability interfaces; no dependencies
+│   │
+│   ├── AcidBoy.GB/                   The Game Boy core: depends only on the facade, platform independent
+│   │   ├── GameBoyCore.cs            IEmulatorCore: recognizes, loads and creates Game Boy games
 │   │   ├── Cpu.cs  Bus.cs  Ppu.cs    CPU, memory bus (drives all timing), picture processor
 │   │   ├── Timer.cs  Joypad.cs  Serial.cs  Interrupts.cs
 │   │   ├── GameBoy.cs                Entry point: RunFrame() / RunDots()
@@ -20,6 +24,7 @@ AcidBoy/
 │   │   └── Sgb/                      Super Game Boy packets, commands, colorization, border
 │   │
 │   ├── AcidBoy.Client/               Shared by the desktop and mobile apps (no packages)
+│   │   ├── Emulators.cs              Emulators.Default: the EmulatorFactory with every core
 │   │   ├── EmulatorSession.cs        One loaded ROM and its .sav file
 │   │   ├── GameLibrary.cs            The mobile app's games: ROM copies, saves, library.json
 │   │   ├── EmulatorHost.cs           Runs a session on its own thread, paced by audio; links a second game or a NetworkLink
@@ -71,7 +76,7 @@ AcidBoy/
 │           └── wwwroot/              Dashboard CSS (generated), logo, favicon
 │
 ├── tests/
-│   ├── AcidBoy.Tests/                Core, desktop and shared client tests (xUnit), in Core/, Client/ and Desktop/
+│   ├── AcidBoy.Tests/                Game Boy core, desktop and shared client tests (xUnit), in GB/, Client/ and Desktop/
 │   └── AcidBoy.Server.Tests/         Server integration tests (Testcontainers PostgreSQL)
 │
 ├── docs/                             This documentation
@@ -82,7 +87,7 @@ AcidBoy/
 
 ## Building and testing
 
-The solution groups the projects in folders: `src/infra` (Core, Client), `src/ui` (Desktop, Mobile), `src/server`
+The solution groups the projects in folders: `src/infra` (Core, GB, Client, Online.Client), `src/ui` (Desktop, Mobile), `src/server`
 and `tests`. It includes the mobile app, so building all of it needs the `maui-android` workload (see
 [Mobile app](#mobile-app)); without it, build or test the projects you need by path.
 
@@ -91,7 +96,7 @@ dotnet build AcidBoy.slnx                                  # needs the maui-andr
 dotnet build src/AcidBoy.Desktop                           # without it
 dotnet test tests/AcidBoy.Tests
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~NetworkLinkTests"
-dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.Core."      # or .Client. or .Desktop.
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GB."        # or .Client. or .Desktop.
 dotnet test tests/AcidBoy.Server.Tests
 ACIDBOY_SERVER_URL=http://localhost:5280 dotnet test tests/AcidBoy.Server.Tests --filter "FullyQualifiedName~LiveServer"
 ```
@@ -114,18 +119,19 @@ only the tests for the code the pull request changes:
 
 | Changed | Tests run |
 |---|---|
-| `src/AcidBoy.Core` | Core, client and desktop (the shared client code and the desktop app are built on the core) |
+| `src/AcidBoy.Core` | Game Boy core, client, desktop and server (the facade every core and app is built on) |
+| `src/AcidBoy.GB` | Game Boy core, client and desktop (the shared client code and the desktop app are built on it); also server when `Link/` changes |
 | `src/AcidBoy.Client` | Client and desktop (the desktop app runs on it); also server when `Link/` changes (the server tests drive the relay link) |
 | `src/AcidBoy.Online.Client` | Client, desktop and server (both apps and the server tests use the online client) |
 | `src/AcidBoy.Desktop` | Desktop; also server when `Online/` changes |
 | `src/server/AcidBoy.Online.Contracts` | Client, desktop and server |
 | Anything else in `src/server` | Server (in Docker, like locally) |
-| `tests/...` | The group the test belongs to; the shared helpers run core, client and desktop |
+| `tests/...` | The group the test belongs to; the shared helpers run Game Boy core, client and desktop |
 | Build files or the workflow | Everything |
 
 Docs and website changes run no tests. The **Tests** check sums up the result. Make that one
 required in branch protection, because the individual test jobs are skipped when they don't apply.
-New test classes go in `tests/AcidBoy.Tests/Core/`, `Client/` or `Desktop/`, because the workflow picks the groups
+New test classes go in `tests/AcidBoy.Tests/GB/`, `Client/` or `Desktop/`, because the workflow picks the groups
 by namespace. The mobile app has no tests of its own (its shared code is tested in `Client/`); `mobile.yml` builds it.
 `BuiltInSkinTests` (in `Client/`) reads the app's built-in skins from `src/AcidBoy.Mobile/Resources/Raw/Skins`. A
 pull request that changes only those files doesn't trigger it, so run it locally:
@@ -188,7 +194,7 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   there; browser sign-in needs the provider's callback to reach the server, so test it against an `https` server.
   Never ship a build with this on.
 - **CI:** `.github/workflows/mobile.yml` runs when the app, `AcidBoy.Client`, `AcidBoy.Online.Client`, the online
-  contracts or `AcidBoy.Core` changes. It builds
+  contracts, `AcidBoy.Core` or `AcidBoy.GB` changes. It builds
   the Android APK on Linux and uploads it as the `acidboy-android` artifact, and builds the iOS app for the
   simulator on macOS. Neither is signed for a store. Release builds come from `release.yml` (below).
 
@@ -267,7 +273,9 @@ npm run build      # static site in site/dist
 
 ## Conventions
 
-- **No console-type checks in the core.** Every difference goes through `HardwareModel` capabilities.
+- **No console-type checks in the Game Boy core.** Every difference goes through `HardwareModel` capabilities.
+- **Apps talk to the facade.** Use `IEmulator` and the capability interfaces (`emulator is IHasBorder b`); reach for
+  `AcidBoy.GB.GameBoy` only for what is Game Boy-only (link cable, online trackers, the headless test-ROM checks).
 - **Settings:** new fields in `Settings` must be handled in `Normalize()` and `RestoreDefaults()`.
 - **Link protocol:** bump `NetworkLink.ProtocolVersion` whenever the wire format changes.
 - **Contracts:** wire changes in `AcidBoy.Online.Contracts` affect both the server and the emulator; ship them together.
@@ -279,6 +287,7 @@ npm run build      # static site in site/dist
 
 | To add | Do this |
 |---|---|
+| A console | A new project with an `IEmulatorCore` (and its `IEmulator`, `IGameMedia`), registered in `Emulators.Default`. Game Boy Advance is the planned next one |
 | A cartridge mapper | Subclass `Cartridge`, register its type codes in `Cartridge.Load`. Override `RequiresTick`/`Tick` for hardware with its own clock and `ExportSaveData`/`ImportSaveData` for battery state beyond plain RAM |
 | A hardware model | Derive from `HardwareModel` (or `DmgModel`/`CgbModel`); `Validate()` checks consistency |
 | A game for win detection | See [Win detection › Adding a game](emulator/win-detection.md#adding-a-game) |

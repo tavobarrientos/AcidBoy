@@ -1,8 +1,49 @@
-# Emulator core (`AcidBoy.Core`)
+# Emulator core (`AcidBoy.GB`)
 
-The core is the emulator itself: CPU, memory, video, sound, timer, joypad, serial port and
-cartridges. It has no dependencies and no platform code, so it runs the same in the desktop app,
-in headless mode and in tests.
+The Game Boy core is the emulator itself: CPU, memory, video, sound, timer, joypad, serial port and
+cartridges. It depends only on the facade (`AcidBoy.Core`, below) and has no platform code, so it runs
+the same in the desktop app, the mobile app, in headless mode and in tests. Its namespace is `AcidBoy.GB`,
+and its tests live in `tests/AcidBoy.Tests/GB` (namespace `AcidBoy.Tests.GB`).
+
+## The facade (`AcidBoy.Core`)
+
+The apps don't use the Game Boy core directly. They talk to `AcidBoy.Core`, a small project with no
+dependencies that defines what any emulator core looks like, so that another console can be added as a
+second core. Today the Game Boy core is the only one; a Game Boy Advance core (`AcidBoy.GBA`) is planned.
+
+```mermaid
+flowchart BT
+    GB["AcidBoy.GB<br/>GameBoyCore · GameBoy · Cartridge"] --> Core["AcidBoy.Core<br/>the facade"]
+    Client["AcidBoy.Client<br/>Emulators.Default"] --> Core
+    Client --> GB
+```
+
+| Type | Role |
+|---|---|
+| `IEmulatorCore` | One per console family: `Recognizes(rom)`, `Load(rom, time)` returns an `IGameMedia`, `Create(media, options)` returns an `IEmulator`. The Game Boy's is `GameBoyCore`, which checks the Nintendo logo and the header checksum |
+| `EmulatorFactory` | Built from a list of cores; `Load(rom)` gives the first core that recognizes the ROM and its media, and throws `NotSupportedException` when none does |
+| `IGameMedia` | The cartridge (`Cartridge`): title, `GamePlatform`, battery save export and import, rumble, ROM extension. It outlives resets |
+| `IEmulator` | The running console (`GameBoy`): frame buffer and size, `ScreenArea`, `FramesPerSecond`, `RunFrame()`, `SetButton(player, Button, down)`, `Audio`, `ColorCorrection` |
+| `EmulatorOptions` | Sample rate, hardware model (`"auto"` or a model name, parsed by the Game Boy core), SGB border |
+| `Button` | The buttons, with the Game Boy's ordinals 0-7 plus `L` and `R` (which the Game Boy ignores) |
+
+The factory can't live next to the cores, because the cores reference the facade. So `AcidBoy.Client`
+composes the default one, `Emulators.Default`, and tests can build a factory with only the cores they need:
+
+```csharp
+var (core, media) = Emulators.Default.Load("game.gb");
+IEmulator emulator = core.Create(media, new EmulatorOptions());
+emulator.RunFrame();
+```
+
+**Capabilities** are optional interfaces a core implements or not, and the apps test for them with `is`:
+`IHasMonochromePalette` (the DMG palette), `IHasBorder` (the SGB border) and `IMemoryInspector`
+(`Peek`, used by the automation port).
+
+**What stays Game Boy-only:** the link cable (`Serial`, `LocalLink`, `NetworkLink`, `LinkStepping`) and the
+online result trackers work on the concrete `AcidBoy.GB.GameBoy`. The apps reach them with
+`emulator is GameBoy gb` and offer link and online play only for Game Boy games. So do the headless runner's
+test-ROM checks (Blargg serial output, the Mooneye signature, `--gray`).
 
 ## Accuracy
 
@@ -37,6 +78,8 @@ flowchart LR
   return early while `Serial.WaitingForLink` is set (a network partner's byte is late; see
   [Link cable](link-cable.md)).
 
+Used directly (as the core's tests do):
+
 ```csharp
 var cartridge = Cartridge.Load("game.gb");
 var gb = new GameBoy(cartridge);   // picks CGB for color games, SGB for SGB games, else DMG
@@ -61,7 +104,7 @@ this a Game Boy Color?"; they ask the model for a capability (`Model.Supports(Ha
 | `HardwareModel.Dmg` | Game Boy | Default for monochrome games |
 | `HardwareModel.Mgb` | Game Boy Pocket | DMG with A = 0xFF at boot |
 | `HardwareModel.Cgb` | Game Boy Color | Default for color-aware games |
-| `HardwareModel.Agb` | Game Boy Advance | CGB with B bit 0 set at boot (games use it to detect a GBA) |
+| `HardwareModel.Agb` | Game Boy Advance | Game Boy games on GBA hardware: CGB with B bit 0 set at boot (games use it to detect a GBA). Not GBA emulation |
 | `HardwareModel.Sgb` | Super Game Boy | Default for SGB-enhanced games; 4.295 MHz SNES-derived clock |
 | `HardwareModel.Sgb2` | Super Game Boy 2 | SGB with A = 0xFF at boot and the standard clock |
 

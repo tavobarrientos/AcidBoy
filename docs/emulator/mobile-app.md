@@ -289,7 +289,7 @@ flowchart TB
         Net["Link/<br/>NetworkLink · LinkDiscovery · PacketStream"]
         SkinCode["Skins/<br/>SkinParser · SkinPack · SkinStore<br/>SkinPlacement · SkinChoice"]
     end
-    subgraph Core["AcidBoy.Core"]
+    subgraph GBCore["AcidBoy.GB (behind the AcidBoy.Core facade)"]
         GB["GameBoy"]
     end
     Web["libretro on GitHub<br/>No-Intro lists · box art"]
