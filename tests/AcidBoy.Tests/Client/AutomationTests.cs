@@ -30,7 +30,7 @@ public sealed class AutomationTests : IDisposable
     private EmulatorHost Host(int fastForward = 1)
     {
         var session = new EmulatorSession(TestRoms.Create(0x00, romBanks: 2, program: CountA, programAt: 0x150),
-            Path.Combine(_folder, "game.sav"), new GameBoyOptions());
+            Path.Combine(_folder, "game.sav"), new EmulatorOptions());
         var host = new EmulatorHost(session) { SoundEnabled = false, FastForward = fastForward };
         host.Resume();
         return host;

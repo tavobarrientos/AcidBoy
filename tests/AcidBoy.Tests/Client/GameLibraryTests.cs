@@ -1,10 +1,12 @@
 using AcidBoy.Core;
-using AcidBoy.GB;
+using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Tests.Client;
 
 public sealed class GameLibraryTests : IDisposable
 {
+    private static Cartridge Ram(EmulatorSession session) => (Cartridge)session.Media;
+
     private sealed class FakeTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
@@ -82,10 +84,10 @@ public sealed class GameLibraryTests : IDisposable
     {
         var library = new GameLibrary(_root, _time);
         var game = library.Add(Rom(), "save.gb");
-        var session = library.Open(game, new GameBoyOptions());
+        var session = library.Open(game, new EmulatorOptions());
         Assert.Equal(library.SavePath(game), session.SavePath);
-        session.Cartridge.Write(0x0000, 0x0A);
-        session.Cartridge.Write(0xA000, 0x77);
+        Ram(session).Write(0x0000, 0x0A);
+        Ram(session).Write(0xA000, 0x77);
         session.SaveIfDirty();
         Assert.True(library.HasSave(game));
 
@@ -95,9 +97,9 @@ public sealed class GameLibraryTests : IDisposable
         Assert.True(library.HasSave(game));
 
         game = library.Add(Rom(), "save.gb"); // added again: the save is still there
-        var again = library.Open(game, new GameBoyOptions());
-        again.Cartridge.Write(0x0000, 0x0A);
-        Assert.Equal(0x77, again.Cartridge.Read(0xA000));
+        var again = library.Open(game, new EmulatorOptions());
+        Ram(again).Write(0x0000, 0x0A);
+        Assert.Equal(0x77, Ram(again).Read(0xA000));
 
         library.Remove(game, deleteSave: true);
         Assert.False(library.HasSave(game));
@@ -108,13 +110,13 @@ public sealed class GameLibraryTests : IDisposable
     {
         var library = new GameLibrary(_root, _time);
         var game = library.Add(Rom(), "link.gb");
-        var partner = library.Open(game, new GameBoyOptions(), partner: true);
+        var partner = library.Open(game, new EmulatorOptions(), partner: true);
         Assert.Equal(library.PartnerSavePath(game), partner.SavePath);
         Assert.EndsWith(".2.sav", partner.SavePath);
         Assert.NotEqual(library.SavePath(game), partner.SavePath);
 
-        partner.Cartridge.Write(0x0000, 0x0A);
-        partner.Cartridge.Write(0xA000, 0x55);
+        Ram(partner).Write(0x0000, 0x0A);
+        Ram(partner).Write(0xA000, 0x55);
         partner.SaveIfDirty();
         Assert.True(File.Exists(library.PartnerSavePath(game)));
         Assert.False(library.HasSave(game));

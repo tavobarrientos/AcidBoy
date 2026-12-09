@@ -2,6 +2,7 @@ using System.Diagnostics;
 using AcidBoy.Client.Link;
 using AcidBoy.Core;
 using AcidBoy.GB;
+using AcidBoy.GB.Cartridges;
 using AcidBoy.GB.Hardware;
 
 namespace AcidBoy.Tests.Client;
@@ -15,14 +16,16 @@ public sealed class EmulatorHostTests : IDisposable
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
     }
 
+    private static GameBoy Gb(EmulatorSession session) => (GameBoy)session.Emulator;
+
     // JR -2: loops forever, so frames keep coming.
     private EmulatorSession Session(byte type = 0x00, byte ramSizeCode = 0) =>
         new(TestRoms.Create(type, romBanks: 2, ramSizeCode: ramSizeCode, program: [0x18, 0xFE]),
-            Path.Combine(_folder, "game.sav"), new GameBoyOptions());
+            Path.Combine(_folder, "game.sav"), new EmulatorOptions());
 
     private EmulatorSession SgbSession(bool border) =>
         new(TestRoms.Create(0x00, romBanks: 2, program: [0x18, 0xFE], sgb: true),
-            Path.Combine(_folder, "game.sav"), new GameBoyOptions { Model = HardwareModel.Sgb, SgbBorder = border });
+            Path.Combine(_folder, "game.sav"), new EmulatorOptions { Model = "sgb", SgbBorder = border });
 
     private static void WaitFor(Func<bool> condition, int timeoutMs = 5000)
     {
@@ -94,7 +97,7 @@ public sealed class EmulatorHostTests : IDisposable
         long version = host.FrameVersion;
         WaitFor(() => host.FrameVersion > version + 1);
         host.Pause();
-        Assert.True(host.Session.GameBoy.Joypad.AnyPressed);
+        Assert.True(Gb(host.Session).Joypad.AnyPressed);
 
         host.SetButton(InputSource.Touch, Button.A, false);
         host.ReleaseAll(InputSource.Gamepad);
@@ -105,7 +108,7 @@ public sealed class EmulatorHostTests : IDisposable
     public void Pausing_And_Closing_Write_The_Battery_Save()
     {
         var host = new EmulatorHost(Session(type: 0x03, ramSizeCode: 0x02));
-        var cartridge = host.Session.Cartridge;
+        var cartridge = (Cartridge)host.Session.Media;
         cartridge.Write(0x0000, 0x0A);
         cartridge.Write(0xA000, 0x55);
 
@@ -122,10 +125,10 @@ public sealed class EmulatorHostTests : IDisposable
     {
         using var host = new EmulatorHost(Session()) { SoundEnabled = false };
         host.DmgPalette = Ppu.GrayPalette;
-        var before = host.Session.GameBoy;
+        var before = Gb(host.Session);
         host.Reset();
-        Assert.NotSame(before, host.Session.GameBoy);
-        Assert.Same(Ppu.GrayPalette, host.Session.GameBoy.Ppu.DmgPalette);
+        Assert.NotSame(before, Gb(host.Session));
+        Assert.Same(Ppu.GrayPalette, Gb(host.Session).Ppu.DmgPalette);
     }
 
     [Fact]
@@ -145,18 +148,67 @@ public sealed class EmulatorHostTests : IDisposable
         Assert.Equal((GameBoy.ScreenWidth, GameBoy.ScreenHeight), (width, height));
 
         host.Reset(); // the session's options still say "border on"; the switch wins
-        Assert.False(host.Session.GameBoy.Sgb!.BorderEnabled);
+        Assert.False(Gb(host.Session).Sgb!.BorderEnabled);
+    }
+
+    [Fact]
+    public void Frames_Have_The_Emulators_Size()
+    {
+        using var host = new EmulatorHost(SgbSession(border: true)) { SoundEnabled = false };
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 1);
+        host.Pause();
+        uint[] frame = [];
+        host.CopyFrame(ref frame, out int width, out int height);
+        var emulator = host.Session.Emulator;
+        Assert.Equal((emulator.FrameWidth, emulator.FrameHeight), (width, height));
+        Assert.Equal((256, 224), (width, height));
+        Assert.Equal(width * height, frame.Length);
+    }
+
+    private EmulatorSession FakeSession() =>
+        new(FakeEmulatorCore.Rom(), Path.Combine(_folder, "fake.sav"), new EmulatorOptions(), new EmulatorFactory(new FakeEmulatorCore()));
+
+    [Fact]
+    public void Any_Emulator_Runs_With_Its_Own_Frame_Size_And_Buttons()
+    {
+        var session = FakeSession();
+        var fake = (FakeEmulatorCore.Emulator)session.Emulator;
+        using var host = new EmulatorHost(session) { SoundEnabled = false };
+        host.SetButton(InputSource.Touch, Button.Start, true);
+        host.SetButton(InputSource.Touch, Button.L, true); // beyond the Game Boy's buttons: not passed on
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 3);
+        host.Pause();
+
+        uint[] frame = [];
+        long version = host.CopyFrame(ref frame, out int width, out int height);
+        Assert.Equal((240, 160), (width, height));
+        Assert.True(version > 0);
+        Assert.Equal((uint)fake.Frames, frame[0]);
+        Assert.Equal(1 << (int)Button.Start, fake.HeldButtons);
+    }
+
+    [Fact]
+    public void The_Link_Cable_Needs_A_Game_Boy()
+    {
+        using var host = new EmulatorHost(FakeSession()) { SoundEnabled = false };
+        Assert.Throws<InvalidOperationException>(() => host.AttachPartner(LinkSession([0x18, 0xFE], "partner")));
+
+        using var gameBoy = new EmulatorHost(Session()) { SoundEnabled = false };
+        Assert.Throws<InvalidOperationException>(() => gameBoy.AttachPartner(FakeSession()));
+        Assert.Null(gameBoy.Partner);
     }
 
     [Fact]
     public void Reset_With_Options_Changes_The_Hardware_Model()
     {
         using var host = new EmulatorHost(Session()) { SoundEnabled = false };
-        Assert.Same(HardwareModel.Dmg, host.Session.GameBoy.Model);
-        host.Reset(new GameBoyOptions { Model = HardwareModel.Cgb });
-        Assert.Same(HardwareModel.Cgb, host.Session.GameBoy.Model);
+        Assert.Same(HardwareModel.Dmg, Gb(host.Session).Model);
+        host.Reset(new EmulatorOptions { Model = "cgb" });
+        Assert.Same(HardwareModel.Cgb, Gb(host.Session).Model);
         host.Reset(); // keeps the new options
-        Assert.Same(HardwareModel.Cgb, host.Session.GameBoy.Model);
+        Assert.Same(HardwareModel.Cgb, Gb(host.Session).Model);
     }
 
     [Fact]
@@ -167,7 +219,7 @@ public sealed class EmulatorHostTests : IDisposable
         WaitFor(() => host.FrameVersion >= 10);
         host.Pause();
         // Frames shown keep the normal pace; each one stands for four the console ran.
-        long cycles = host.Session.GameBoy.Bus.ElapsedDots;
+        long cycles = Gb(host.Session).Bus.ElapsedDots;
         Assert.True(cycles >= host.FrameVersion * 4 * 70224 - 70224, $"{cycles} dots for {host.FrameVersion} frames");
 
         host.FastForward = 0;
@@ -187,13 +239,13 @@ public sealed class EmulatorHostTests : IDisposable
     // ------------------------------------------------------------------ link cable
 
     private EmulatorSession LinkSession(byte[] program, string name) =>
-        new(TestRoms.Create(0x00, romBanks: 2, program: program, programAt: 0x150), Path.Combine(_folder, name + ".sav"), new GameBoyOptions());
+        new(TestRoms.Create(0x00, romBanks: 2, program: program, programAt: 0x150), Path.Combine(_folder, name + ".sav"), new EmulatorOptions());
 
     private static byte SerialData(EmulatorHost host, int console)
     {
         host.Pause(); // the console is read on this thread, so stop the emulation first
         var session = console == 0 ? host.Session : host.Partner!;
-        return (byte)session.GameBoy.Serial.Read(0xFF01);
+        return (byte)Gb(session).Serial.Read(0xFF01);
     }
 
     [Fact]
@@ -231,8 +283,8 @@ public sealed class EmulatorHostTests : IDisposable
         long version = host.FrameVersion;
         WaitFor(() => host.FrameVersion > version + 1);
         host.Pause();
-        Assert.False(host.Session.GameBoy.Joypad.AnyPressed);
-        Assert.True(host.Partner!.GameBoy.Joypad.AnyPressed);
+        Assert.False(Gb(host.Session).Joypad.AnyPressed);
+        Assert.True(Gb(host.Partner!).Joypad.AnyPressed);
 
         host.ReleaseAll(InputSource.Touch); // every player
         Assert.Equal(0, host.PlayerButtons(1));
@@ -247,7 +299,7 @@ public sealed class EmulatorHostTests : IDisposable
         host.AttachPartner(LinkSession(LinkSteppingTests.Transfer(0x42, 0x81), "master"));
         host.DmgPalette = Ppu.GrayPalette;
         host.Reset();
-        Assert.Same(Ppu.GrayPalette, host.Partner!.GameBoy.Ppu.DmgPalette);
+        Assert.Same(Ppu.GrayPalette, Gb(host.Partner!).Ppu.DmgPalette);
 
         host.Resume();
         WaitFor(() => host.FrameVersion >= 5);
@@ -263,7 +315,7 @@ public sealed class EmulatorHostTests : IDisposable
         host.Resume();
         WaitFor(() => host.FrameVersion >= 10);
         host.Pause();
-        long dots = host.Session.GameBoy.Bus.ElapsedDots;
+        long dots = Gb(host.Session).Bus.ElapsedDots;
         Assert.True(dots < (host.FrameVersion + 1) * 70224 + 1000, $"{dots} dots for {host.FrameVersion} frames");
     }
 
@@ -323,7 +375,7 @@ public sealed class EmulatorHostTests : IDisposable
         Assert.Equal(0, Volatile.Read(ref frames)); // nothing ran in lockstep before the partner answered
         partner.Resume();
         WaitFor(() => Volatile.Read(ref frames) >= 5);
-        Assert.Same(host.Session.GameBoy, seen);
+        Assert.Same(Gb(host.Session), seen);
 
         host.DetachLink();
         int after = Volatile.Read(ref frames);
