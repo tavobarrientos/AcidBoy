@@ -1,6 +1,6 @@
 ﻿using System.Text;
-using AcidBoy.Core;
-using AcidBoy.Core.Cartridges;
+using AcidBoy.GB;
+using AcidBoy.GB.Cartridges;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop;

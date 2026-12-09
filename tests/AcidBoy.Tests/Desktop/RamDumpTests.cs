@@ -1,6 +1,6 @@
-using AcidBoy.Core;
+using AcidBoy.GB;
 using AcidBoy.Desktop.Online.Games;
-using AcidBoy.Tests.Core;
+using AcidBoy.Tests.GB;
 
 namespace AcidBoy.Tests.Desktop;
 

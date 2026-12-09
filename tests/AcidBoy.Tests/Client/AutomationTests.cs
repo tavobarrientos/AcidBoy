@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using AcidBoy.Client.Automation;
 using AcidBoy.Core;
+using AcidBoy.GB;
 
 namespace AcidBoy.Tests.Client;
 

@@ -1,5 +1,5 @@
 using System.Text;
-using AcidBoy.Core;
+using AcidBoy.GB;
 
 namespace AcidBoy.Desktop.Online.Games;
 

@@ -5,8 +5,8 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
-using AcidBoy.Core;
-using AcidBoy.Core.Link;
+using AcidBoy.GB;
+using AcidBoy.GB.Link;
 
 namespace AcidBoy.Client.Link;
 

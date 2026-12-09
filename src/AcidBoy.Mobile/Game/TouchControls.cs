@@ -1,5 +1,5 @@
 using AcidBoy.Client.Skins;
-using AcidBoy.Core;
+using AcidBoy.GB;
 using AcidBoy.Mobile.Game.Skins;
 using Button = AcidBoy.Core.Button;
 using SkiaSharp;

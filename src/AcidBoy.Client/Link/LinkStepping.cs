@@ -1,4 +1,4 @@
-using AcidBoy.Core;
+using AcidBoy.GB;
 
 namespace AcidBoy.Client.Link;
 
@@ -12,7 +12,7 @@ public static class LinkStepping
     public const int LocalSlicesPerFrame = 8;
 
     /// <summary>
-    /// Emulates one frame of two consoles joined by a <see cref="AcidBoy.Core.Link.LocalLink"/>,
+    /// Emulates one frame of two consoles joined by a <see cref="AcidBoy.GB.Link.LocalLink"/>,
     /// interleaved in small slices so neither runs far ahead of the other.
     /// </summary>
     public static void RunLocalFrame(GameBoy a, GameBoy b, int slices = LocalSlicesPerFrame)

@@ -1,4 +1,4 @@
-using AcidBoy.Core.Hardware;
+using AcidBoy.GB.Hardware;
 using AcidBoy.Desktop;
 using AcidBoy.Desktop.Input;
 using Raylib_cs;
@@ -134,6 +134,6 @@ public sealed class SettingsTests : IDisposable
     {
         foreach (var (name, colors) in DmgPalettes.All)
             Assert.Same(colors, DmgPalettes.Get(name.ToLowerInvariant()));
-        Assert.Same(AcidBoy.Core.Ppu.GreenPalette, DmgPalettes.Get("unknown"));
+        Assert.Same(AcidBoy.GB.Ppu.GreenPalette, DmgPalettes.Get("unknown"));
     }
 }

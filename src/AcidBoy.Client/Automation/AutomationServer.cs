@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using AcidBoy.Core;
+using AcidBoy.GB;
 
 namespace AcidBoy.Client.Automation;
 

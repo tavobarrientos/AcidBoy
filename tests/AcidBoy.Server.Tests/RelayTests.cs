@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
-using AcidBoy.Core;
-using AcidBoy.Core.Cartridges;
-using AcidBoy.Core.Hardware;
+using AcidBoy.GB;
+using AcidBoy.GB.Cartridges;
+using AcidBoy.GB.Hardware;
 using AcidBoy.Client.Link;
 using AcidBoy.Online;
 using Microsoft.AspNetCore.SignalR.Client;

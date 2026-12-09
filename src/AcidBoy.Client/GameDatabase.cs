@@ -1,8 +1,7 @@
 using System.Text.RegularExpressions;
+using AcidBoy.Core;
 
 namespace AcidBoy.Client;
-
-public enum GamePlatform { GameBoy, GameBoyColor }
 
 /// <summary>A cartridge as the No-Intro database knows it.</summary>
 /// <param name="Name">The full No-Intro name, such as "Pokemon - Red Version (USA, Europe) (SGB Enhanced)".</param>

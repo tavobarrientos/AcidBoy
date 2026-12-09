@@ -1,5 +1,6 @@
 using System.Net;
 using AcidBoy.Client;
+using AcidBoy.Core;
 
 namespace AcidBoy.Tests.Client;
 

@@ -3,6 +3,7 @@
     <RootNamespace>AcidBoy.Core</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="AcidBoy.GB" />
     <InternalsVisibleTo Include="AcidBoy.Tests" />
   </ItemGroup>
 </Project>

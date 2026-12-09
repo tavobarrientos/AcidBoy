@@ -1,10 +1,13 @@
+using AcidBoy.GB.Cartridges;
+
 namespace AcidBoy.Tests;
 
 internal static class TestRoms
 {
     /// <summary>
     /// Builds a ROM image where the first byte of every 16 KiB bank holds the bank number
-    /// (bank 0 holds the header, so its marker lives at 0x0000).
+    /// (bank 0 holds the header, so its marker lives at 0x0000). The header has the Nintendo logo unless
+    /// <paramref name="program"/>, placed at 0x100, is longer than 4 bytes and covers it.
     /// </summary>
     public static byte[] Create(byte cartridgeType, int romBanks, byte ramSizeCode = 0, byte cgbFlag = 0, byte[]? program = null, bool sgb = false)
     {
@@ -15,6 +18,9 @@ internal static class TestRoms
             rom[bank * 0x4000 + 1] = 0xAB;
         }
 
+        // Real cartridges carry the logo; a program longer than 4 bytes overwrites it, so such ROMs
+        // aren't recognized by GameBoyCore (Cartridge.Load still takes them).
+        CartridgeHeader.NintendoLogo.CopyTo(rom.AsSpan(CartridgeHeader.LogoOffset));
         "TESTROM"u8.CopyTo(rom.AsSpan(0x134));
         rom[0x143] = cgbFlag;
         rom[0x147] = cartridgeType;

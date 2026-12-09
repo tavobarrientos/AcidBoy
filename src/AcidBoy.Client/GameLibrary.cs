@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using AcidBoy.Core.Cartridges;
+using AcidBoy.Core;
+using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Client;
 
@@ -93,7 +94,7 @@ public sealed class GameLibrary
     /// Opens a game: a session whose battery save lives in the library. <paramref name="partner"/> opens the second
     /// copy of a game linked with itself, which keeps its own save (<see cref="PartnerSavePath"/>).
     /// </summary>
-    public EmulatorSession Open(GameEntry game, AcidBoy.Core.GameBoyOptions options, bool partner = false) =>
+    public EmulatorSession Open(GameEntry game, AcidBoy.GB.GameBoyOptions options, bool partner = false) =>
         new(File.ReadAllBytes(RomPath(game)), partner ? PartnerSavePath(game) : SavePath(game), options);
 
     public GameEntry MarkPlayed(GameEntry game) => Update(game, g => g with { LastPlayed = Time.GetUtcNow() });
