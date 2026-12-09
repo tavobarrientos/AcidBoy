@@ -342,7 +342,7 @@ public sealed class EmulatorHost : IDisposable
     private void ResetSession(EmulatorSession session, GameBoyOptions? options, Screen screen)
     {
         session.SaveIfDirty();
-        session.Reset(options);
+        if (options is null) session.Reset(); else session.Reset(options);
         session.GameBoy.Ppu.DmgPalette = _palette;
         ApplyBorder(session.GameBoy);
         screen.Blender.Reset();
