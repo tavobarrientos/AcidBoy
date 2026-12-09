@@ -112,6 +112,7 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
 | AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
+| Game Boy Advance | Planned. The emulator cores sit behind one facade (`AcidBoy.Core`), so a GBA core can be added next to the Game Boy one |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 **Verified with:**
@@ -475,7 +476,7 @@ success signature.
 <summary><b>Hardware models</b></summary>
 
 Everything that differs between consoles lives in one shared abstraction,
-`AcidBoy.Core.Hardware.HardwareModel`. Components never ask "is this a Game Boy Color?"; they ask
+`AcidBoy.GB.Hardware.HardwareModel`. Components never ask "is this a Game Boy Color?"; they ask
 the model for a capability:
 
 | Member | Meaning |
@@ -511,7 +512,7 @@ single VRAM bank.
 <details>
 <summary><b>Super Game Boy</b></summary>
 
-The SGB subsystem (`AcidBoy.Core.Sgb`) attaches to the joypad register and the PPU:
+The SGB subsystem (`AcidBoy.GB.Sgb`) attaches to the joypad register and the PPU:
 
 - `SgbPacketReceiver` decodes command packets from P1 writes (reset pulse, 128 bits, stop bit).
 - `SuperGameBoy` executes the commands: PAL01/23/03/12, PAL_SET/PAL_TRN, ATTR_BLK/LIN/DIV/CHR,
@@ -534,14 +535,17 @@ Some features are not emulated:
 <summary><b>Project layout</b></summary>
 
 ```
-src/AcidBoy.Core       Platform-independent emulator (no dependencies)
+src/AcidBoy.Core       The facade (no dependencies): IEmulatorCore, EmulatorFactory, IEmulator, IGameMedia, Button,
+                       EmulatorOptions and capability interfaces; apps reach every emulator core through it
+src/AcidBoy.GB         Game Boy core (platform independent; depends only on the facade): GameBoyCore, GameBoy
   Cpu.cs Bus.cs Ppu.cs Timer.cs Joypad.cs Serial.cs Interrupts.cs GameBoy.cs
   Audio/               APU and channels
   Hardware/            HardwareModel abstraction and the DMG / MGB / CGB / AGB / SGB / SGB2 models
   Sgb/                 Super Game Boy packets, commands, colorization and border
   Link/                Link cable interface and the in-process LocalLink
   Cartridges/          Header parsing, ROM-only / MBC1 / MBC3 (+ RealTimeClock) / MBC5 mappers
-src/AcidBoy.Client     Shared by the desktop and mobile apps: EmulatorSession (ROM + .sav), GameLibrary,
+src/AcidBoy.Client     Shared by the desktop and mobile apps: Emulators.Default (the factory with every core),
+                       EmulatorSession (ROM + .sav), GameLibrary,
                        EmulatorHost (emulation thread paced by audio, link cable), AudioRingBuffer, FrameBlender, DmgPalettes
   Link/                NetworkLink (lockstep link cable over any stream), LinkStepping, LinkDiscovery (LAN search),
                        PacketStream (a stream over Bluetooth LE packets)
@@ -578,12 +582,12 @@ site/                  Website: landing page and these docs (Astro + Starlight; 
 packaging/             Release packaging: macos/Info.plist (AcidBoy.app), linux/ (AppImage AppRun and .desktop)
 tools/                 make_builtin_skins.py: draws the mobile app's built-in skins (Python + Pillow)
 .github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
-                       tests.yml: on pull requests, runs the core, desktop and/or server tests for the code changed
+                       tests.yml: on pull requests, runs the Game Boy core, client, desktop and/or server tests for the code changed
                        mobile.yml: builds the mobile app (Android APK artifact, iOS for the simulator)
                        server.yml: server image to GHCR (amd64 + arm64) and release archives
                        release.yml: run by hand with a version; builds every app and the server, tags vX.Y.Z,
                        publishes the GitHub release with notes (scripts/release-notes.sh)
-tests/AcidBoy.Tests    xUnit tests, in Core/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
+tests/AcidBoy.Tests    xUnit tests, in GB/, Client/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
                        sessions, game library, skin packs and the emulation thread shared with the mobile app)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
                        skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.
@@ -615,7 +619,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 | | |
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, run your first game, play online |
-| [Core](docs/emulator/core.md) | How the emulator works inside |
+| [Core](docs/emulator/core.md) | How the emulator works inside: the facade and the Game Boy core |
 | [Desktop app](docs/emulator/desktop-app.md) | Menus, input, video and audio |
 | [Mobile app](docs/emulator/mobile-app.md) | Android and iOS: installing, touch controls, controllers, link cable, saves |
 | [Mobile skins](docs/emulator/mobile-skins.md) | Choosing and importing play-screen skins, and the skin pack format |
