@@ -111,4 +111,17 @@ public sealed class EmulatorSessionTests : IDisposable
         Assert.Equal(0x5A, ReadRam(session));
         Assert.False(File.Exists(session.SavePath)); // a reset doesn't save by itself
     }
+
+    // TEMP(facade): remove with the GameBoyOptions members once the desktop and mobile apps use EmulatorOptions.
+    [Fact]
+    public void Game_Boy_Options_Keep_Their_Model_Across_Resets()
+    {
+        var session = new EmulatorSession(BatteryRom(), Path.Combine(_folder, "gb.sav"), new GameBoyOptions { Model = HardwareModel.Cgb });
+        Assert.Same(HardwareModel.Cgb, session.GameBoy.Model);
+        session.Reset();
+        Assert.Same(HardwareModel.Cgb, session.GameBoy.Model);
+        session.Reset(new GameBoyOptions { Model = HardwareModel.Sgb });
+        Assert.Same(HardwareModel.Sgb, session.GameBoy.Model);
+        Assert.Same(session.Media, session.Cartridge);
+    }
 }
