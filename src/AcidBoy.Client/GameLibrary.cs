@@ -97,10 +97,6 @@ public sealed class GameLibrary
     public EmulatorSession Open(GameEntry game, EmulatorOptions options, bool partner = false) =>
         new(File.ReadAllBytes(RomPath(game)), partner ? PartnerSavePath(game) : SavePath(game), options);
 
-    // TEMP(facade): Game Boy options, until the mobile app moves to EmulatorOptions.
-    public EmulatorSession Open(GameEntry game, GameBoyOptions options, bool partner = false) =>
-        new(File.ReadAllBytes(RomPath(game)), partner ? PartnerSavePath(game) : SavePath(game), options);
-
     public GameEntry MarkPlayed(GameEntry game) => Update(game, g => g with { LastPlayed = Time.GetUtcNow() });
 
     public GameEntry AddPlayTime(GameEntry game, TimeSpan time) =>

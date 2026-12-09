@@ -331,13 +331,6 @@ public sealed class EmulatorHost : IDisposable
     /// </summary>
     public void Reset(EmulatorOptions? options = null) => Reset(session => session.Reset(options));
 
-    // TEMP(facade): Game Boy options, until the mobile app moves to EmulatorOptions.
-    public void Reset(GameBoyOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        Reset(session => session.Reset(options));
-    }
-
     private void Reset(Action<EmulatorSession> reset)
     {
         lock (_emulation)

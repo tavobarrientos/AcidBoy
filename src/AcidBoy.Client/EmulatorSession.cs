@@ -1,6 +1,4 @@
 using AcidBoy.Core;
-using AcidBoy.GB;
-using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Client;
 
@@ -8,14 +6,13 @@ namespace AcidBoy.Client;
 public sealed class EmulatorSession
 {
     private EmulatorOptions _options;
-    private GameBoyOptions? _gameBoyOptions; // TEMP(facade): set by the GameBoyOptions members, used instead of _options
 
     /// <summary>Loads a ROM file; the save sits next to it with <paramref name="saveExtension"/>.</summary>
     /// <param name="saveExtension">Save file extension; the second copy of a game in a two-game link uses ".2.sav".</param>
     /// <param name="factory">Picks the core; <see cref="Emulators.Default"/> when null.</param>
     /// <exception cref="NotSupportedException">No core recognizes the ROM, or its cartridge isn't supported.</exception>
     public EmulatorSession(string romPath, EmulatorOptions options, string saveExtension = ".sav", EmulatorFactory? factory = null)
-        : this(File.ReadAllBytes(romPath), Path.ChangeExtension(romPath, saveExtension), options, null, factory, romPath)
+        : this(File.ReadAllBytes(romPath), Path.ChangeExtension(romPath, saveExtension), options, factory, romPath)
     {
     }
 
@@ -26,27 +23,13 @@ public sealed class EmulatorSession
     /// <param name="factory">Picks the core; <see cref="Emulators.Default"/> when null.</param>
     /// <exception cref="NotSupportedException">No core recognizes the ROM, or its cartridge isn't supported.</exception>
     public EmulatorSession(byte[] rom, string savePath, EmulatorOptions options, EmulatorFactory? factory = null)
-        : this(rom, savePath, options, null, factory, romPath: null)
+        : this(rom, savePath, options, factory, romPath: null)
     {
     }
 
-    // TEMP(facade): Game Boy options, until the desktop and mobile apps move to EmulatorOptions.
-    public EmulatorSession(string romPath, GameBoyOptions options, string saveExtension = ".sav")
-        : this(File.ReadAllBytes(romPath), Path.ChangeExtension(romPath, saveExtension), new EmulatorOptions(), options, null, romPath)
-    {
-    }
-
-    // TEMP(facade): Game Boy options, until the desktop and mobile apps move to EmulatorOptions.
-    public EmulatorSession(byte[] rom, string savePath, GameBoyOptions options)
-        : this(rom, savePath, new EmulatorOptions(), options, null, romPath: null)
-    {
-    }
-
-    private EmulatorSession(byte[] rom, string savePath, EmulatorOptions options, GameBoyOptions? gameBoyOptions,
-        EmulatorFactory? factory, string? romPath)
+    private EmulatorSession(byte[] rom, string savePath, EmulatorOptions options, EmulatorFactory? factory, string? romPath)
     {
         _options = options;
-        _gameBoyOptions = gameBoyOptions;
         RomPath = romPath;
         SavePath = savePath;
         (Core, Media) = (factory ?? Emulators.Default).Load(rom);
@@ -74,12 +57,6 @@ public sealed class EmulatorSession
     /// <summary>SHA-1 of the ROM as stored on disk; identifies the exact game and revision online.</summary>
     public byte[] RomSha1 { get; }
 
-    // TEMP(facade): the Game Boy behind the facade, until the desktop and mobile apps move to it.
-    public GameBoy GameBoy => Emulator as GameBoy ?? throw new InvalidOperationException("This session is not a Game Boy game.");
-
-    // TEMP(facade): the Game Boy cartridge behind the facade, until the desktop and mobile apps move to it.
-    public Cartridge Cartridge => Media as Cartridge ?? throw new InvalidOperationException("This session is not a Game Boy game.");
-
     public string DisplayName =>
         !string.IsNullOrWhiteSpace(Media.Title) ? Media.Title
         : RomPath is not null ? Path.GetFileNameWithoutExtension(RomPath)
@@ -88,26 +65,11 @@ public sealed class EmulatorSession
     /// <summary>Power-cycles the console, optionally with new options (e.g. a different hardware model). The save stays.</summary>
     public void Reset(EmulatorOptions? options = null)
     {
-        if (options is not null)
-        {
-            _options = options;
-            _gameBoyOptions = null;
-        }
+        if (options is not null) _options = options;
         Emulator = CreateEmulator();
     }
 
-    // TEMP(facade): Game Boy options, until the desktop and mobile apps move to EmulatorOptions.
-    public void Reset(GameBoyOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        _gameBoyOptions = options;
-        Emulator = CreateEmulator();
-    }
-
-    private IEmulator CreateEmulator() =>
-        _gameBoyOptions is { } gameBoy && Media is Cartridge cartridge // TEMP(facade)
-            ? new GameBoy(cartridge, gameBoy)
-            : Core.Create(Media, _options);
+    private IEmulator CreateEmulator() => Core.Create(Media, _options);
 
     /// <summary>
     /// Writes battery-backed state to disk if it changed since the last save. <paramref name="force"/>
