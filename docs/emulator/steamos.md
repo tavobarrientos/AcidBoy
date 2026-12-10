@@ -17,7 +17,8 @@ Do this once, in **Desktop Mode** (Steam button > Power > Switch to Desktop):
    chmod +x ~/Applications/AcidBoy-*-x86_64.AppImage
    ```
 
-3. Double-click it. With no ROM the menu opens; choose **Open ROM...** and pick a `.gb`, `.gbc` or `.sgb` file.
+3. Double-click it. With no ROM the menu opens; choose **Open ROM...** and pick a `.gb`, `.gbc` or `.sgb` file
+   (it lists `.gba` files too, which play once the Game Boy Advance core lands).
 
 To update, download the newer AppImage and point Steam's shortcut at it (below), or give the new file the
 old one's name.
