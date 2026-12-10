@@ -177,7 +177,7 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
 
   | Command | Does |
   |---|---|
-  | `press STEP...` | Holds buttons for exact frame counts, then answers `ok frames=N`. A step is `BUTTONS:FRAMES`, with buttons `none` or `right`, `left`, `up`, `down`, `a`, `b`, `select`, `start` joined by `+` (`down:16 none:2 start:20`). Steps add to what the player holds, run on the emulation thread and count fast-forwarded frames, so timing doesn't depend on speed. |
+  | `press STEP...` | Holds buttons for exact frame counts, then answers `ok frames=N`. A step is `BUTTONS:FRAMES`, with buttons `none` or `right`, `left`, `up`, `down`, `a`, `b`, `select`, `start`, `l`, `r` joined by `+` (`down:16 none:2 start:20`); the Game Boy core ignores `l` and `r`. Steps add to what the player holds, run on the emulation thread and count fast-forwarded frames, so timing doesn't depend on speed. |
   | `peek ADDR [COUNT]` | Reads work RAM or high RAM (hex address, up to 4096 bytes), between frames. |
   | `shot [SCALE]` | Returns the current picture as a base-64 PNG, scaled 1 to 4 times. |
   | `speed N` | Sets fast-forward, 1 to 16. |
@@ -187,6 +187,20 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyAutomation=true -t:Install
   adb forward tcp:5741 tcp:5741
   printf 'press down:16 none:4\npeek D35E 5\n' | nc 127.0.0.1 5741
+  ```
+- **Game Boy Advance preview:** build with `-p:AcidBoyPreviewGba=true` (it defines `ACIDBOY_PREVIEW_GBA`) to check
+  the app's Game Boy Advance side before the real core exists: the touch L and R, the AcidBoy Advance skin, the
+  shoulder rule on controllers and the GBA color correction. It adds `Game/PreviewGbaCore.cs`, a stand-in core that
+  plays any file starting with the 8 bytes `ACIDGBA!` as a 240x160 test pattern: color bars, a box per button that
+  lights while it is held, and a moving strip. It is placed before `Emulators.Default`'s cores in the app's
+  factory; normal builds and CI don't contain it. With the automation port too, `peek C000 4` reads the held buttons
+  (C000-C001) and every button pressed since the game started (C002-C003), one bit per `Button`, low byte first.
+
+  ```sh
+  printf 'ACIDGBA!' > preview.gba        # add it to the library like any game
+  dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyPreviewGba=true -p:AcidBoyAutomation=true -t:Install
+  printf 'press l:120\n' | nc 127.0.0.1 5741 &   # while L is held, in a second connection:
+  printf 'peek C000 4\n' | nc 127.0.0.1 5741     # ok 00010001: L (bit 8) held, and L pressed since the start
   ```
 - **AcidBoy Online against a local server:** phones block plain `http` (Android everywhere, iOS outside the local
   network), so build with `-p:AcidBoyCleartext=true` to reach a development server such as the AppHost's
