@@ -41,7 +41,7 @@ public sealed class SettingsPage : ContentPage
                 Padding = new Thickness(20, 8, 20, 32), Spacing = 10,
                 Children =
                 {
-                    Category("Emulation", "Console, colors, SGB border, fast-forward", EmulationSummary, BuildEmulation),
+                    Category("Emulation", "Console, colors, SGB border, GBA BIOS, fast-forward", EmulationSummary, BuildEmulation),
                     Category("Picture", "Filters and color", PictureSummary, BuildPicture),
                     Category("Sound", "Sound and volume", SoundSummary, BuildSound),
                     Category("Controls", "Touch buttons and controllers", ControlsSummary, BuildControls),
@@ -72,7 +72,8 @@ public sealed class SettingsPage : ContentPage
 
     private static string EmulationSummary() =>
         $"{ModelName(MobileSettings.Model)} · {PaletteName(MobileSettings.Palette)} · "
-        + $"Border {(MobileSettings.SgbBorder ? "on" : "off")} · {MobileSettings.FastForwardSpeed}x";
+        + $"Border {(MobileSettings.SgbBorder ? "on" : "off")} · {MobileSettings.FastForwardSpeed}x"
+        + (MobileSettings.GbaBiosPath.Length > 0 ? " · GBA BIOS file" : "");
 
     private static string PictureSummary()
     {
@@ -138,7 +139,80 @@ public sealed class SettingsPage : ContentPage
                         MakeSwitch(MobileSettings.SgbBorder, on => MobileSettings.SgbBorder = on)),
                     Row("Fast-forward speed", "While you hold the fast-forward button, or a controller's right shoulder or trigger.",
                         fastForward),
+                    BuildGbaBios(),
         ];
+    }
+
+    private static readonly FilePickerFileType AnyFile = new(new Dictionary<DevicePlatform, IEnumerable<string>>
+    {
+        [DevicePlatform.Android] = ["*/*"],
+        [DevicePlatform.iOS] = ["public.data"],
+    });
+
+    /// <summary>
+    /// "GBA BIOS (optional)": the file in use or "Built-in", Choose (any 16 KB file, copied into the app's storage) and
+    /// Clear. Applies when a Game Boy Advance game starts or is reset.
+    /// </summary>
+    private static View BuildGbaBios()
+    {
+        var current = Theme.Text("", 13, soft: true);
+        Button clear = null!;
+        void Show()
+        {
+            bool chosen = MobileSettings.GbaBiosPath.Length > 0;
+            current.Text = chosen ? $"In use: {(MobileSettings.GbaBiosName is { Length: > 0 } name ? name : "a BIOS file")}" : "In use: built-in";
+            clear.IsEnabled = chosen;
+        }
+
+        var choose = ListRows.SmallButton("Choose", async () =>
+        {
+            var page = Application.Current?.Windows.FirstOrDefault()?.Page;
+            try
+            {
+                var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Choose a GBA BIOS (16 KB)", FileTypes = AnyFile });
+                if (file is null) return;
+                await using var stream = await file.OpenReadAsync();
+                if (await GbaBiosFile.InstallAsync(stream, file.FileName, MobileSettings.GbaBiosCopyPath) is { } error)
+                {
+                    if (page is not null) await page.DisplayAlertAsync("Can't use this file", error + ". The BIOS in use stays.", "OK");
+                    return;
+                }
+                MobileSettings.GbaBiosPath = MobileSettings.GbaBiosCopyPath;
+                MobileSettings.GbaBiosName = file.FileName;
+                Show();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PermissionException)
+            {
+                if (page is not null) await page.DisplayAlertAsync("Can't read this file", ex.Message, "OK");
+            }
+        });
+        clear = ListRows.SmallButton("Clear", () =>
+        {
+            MobileSettings.ClearGbaBios();
+            Show();
+        });
+        Show();
+
+        var text = new VerticalStackLayout
+        {
+            Spacing = 2, VerticalOptions = LayoutOptions.Center,
+            Children =
+            {
+                Theme.Text("GBA BIOS (optional)", 16),
+                Theme.Text("A 16 KB Game Boy Advance BIOS file shows its intro when a GBA game starts or is reset. "
+                    + "Without one, AcidBoy's built-in BIOS runs.", 13, soft: true),
+                current,
+            },
+        };
+        var buttons = new HorizontalStackLayout { Spacing = 8, VerticalOptions = LayoutOptions.Center, Children = { choose, clear } };
+        var grid = new Grid
+        {
+            Padding = new Thickness(0, 8), ColumnSpacing = 12, MinimumHeightRequest = 48,
+            ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)],
+        };
+        grid.Add(text);
+        grid.Add(buttons, 1);
+        return grid;
     }
 
     private static View[] BuildPicture()

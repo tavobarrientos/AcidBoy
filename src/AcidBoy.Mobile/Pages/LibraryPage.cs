@@ -57,8 +57,7 @@ public sealed class LibraryPage : ContentPage
                 },
                 Theme.Text("No games yet", 22, bold: true).Centered(),
                 Theme.Text("Add a Game Boy, Game Boy Color or Game Boy Advance ROM (.gb, .gbc, .gba) from your files. "
-                    + "AcidBoy keeps its own copy, and battery saves stay on this device. "
-                    + "Game Boy Advance games will play once the GBA core lands.", 15, soft: true).Centered(),
+                    + "AcidBoy keeps its own copy, and battery saves stay on this device.", 15, soft: true).Centered(),
             },
         };
 
@@ -236,6 +235,8 @@ public sealed class LibraryPage : ContentPage
         try
         {
             var session = App.Library.Open(game, MobileSettings.EmulatorOptions(Game.AudioSinks.SampleRate));
+            if (session.Emulator.Family == AcidBoy.Core.ConsoleFamily.GameBoyAdvance && MobileSettings.TakeGbaBiosMessage() is { } bios)
+                await DisplayAlertAsync("GBA BIOS", bios, "OK");
             App.Library.MarkPlayed(game);
             await Navigation.PushAsync(new PlayPage(game, session));
         }
