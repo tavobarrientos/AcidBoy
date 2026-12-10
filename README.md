@@ -645,7 +645,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
 - The mobile app's AcidBoy Online has no chat, friends, match history or leaderboards yet, and browser sign-in from a phone needs a server newer than 1.0.0. The app has no button remapping or save import/export yet, and the iOS release is unsigned: install it with a sideloading tool (AltStore, Sideloadly) or build and sign it on your own Mac.
-- The Android app needs a 64-bit phone (arm64): the release APK no longer includes 32-bit code, which keeps it at about 60 MB with everything compiled ahead of time.
+- The Android app needs a 64-bit phone (arm64); the APK has no 32-bit code.
 - On iPhone, finding Wi-Fi players needs a multicast entitlement Apple grants on request; without it, join by address. iOS suspends apps in the background, so a phone link closes about 20 s after leaving the app.
 
 ## Documentation
