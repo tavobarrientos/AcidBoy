@@ -43,9 +43,14 @@
     <PartialAppManifest Include="Platforms\iOS\LocalNetworking.plist" />
   </ItemGroup>
 
-  <!-- A single APK that installs by hand (sideloading), instead of the Play Store's bundle. -->
+  <!-- Release on Android: a single APK that installs by hand (sideloading), instead of the Play Store's bundle.
+       Everything is compiled ahead of time (full AOT, not the default profiled AOT, which leaves the emulator cores to
+       the JIT and runs Game Boy Advance games below full speed), for 64-bit phones (arm64) and the x86-64 emulator. -->
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android' and '$(Configuration)' == 'Release'">
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
   </PropertyGroup>
 
   <ItemGroup>
