@@ -1,4 +1,5 @@
-using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace AcidBoy.GBA.Video;
 
@@ -12,6 +13,11 @@ namespace AcidBoy.GBA.Video;
 /// sample point by PA/PC per pixel. Horizontal mosaic is a pass over the finished line; vertical mosaic picks the
 /// line (text) or backs the reference point up to the mosaic block's first line (affine and bitmap). Nothing
 /// allocates.
+/// </para>
+/// <para>
+/// VRAM and palette RAM are read through <see cref="Unsafe"/> without bounds checks; each read says why its index is
+/// in range (VRAM is 0x18000 bytes, palette RAM 0x400). Halfwords are read in the host's byte order, which is little
+/// endian on every platform the apps run on, as on the GBA.
 /// </para>
 /// </summary>
 public sealed class BackgroundRenderer
@@ -52,22 +58,33 @@ public sealed class BackgroundRenderer
         if (y >= 256) rowBase += size == 3 ? 0x1000 : 0x800;
         int tileRow = y & 7;
 
-        var color = output.Color;
-        var pixels = _tileRow;
+        // Map entries: rowBase + 62 + 0x800 is at most 0xF800 + 0x7C0 + 0x1000 + 0x83E, inside VRAM.
+        ref byte vram = ref MemoryMarshal.GetArrayDataReference(_vram);
+        ref ushort color = ref MemoryMarshal.GetArrayDataReference(output.Color);
         int sx = _regs.BgHofs[bg] & widthMask;
         int x = 0;
-        while (x < Lcd.Width)
+
+        // A tile cut by the left edge is decoded aside and its visible part copied; whole tiles go straight into the
+        // line; then the tile cut by the right edge.
+        int fine = sx & 7;
+        if (fine != 0)
         {
-            int at = rowBase + ((sx >> 3) & 31) * 2 + (sx >= 256 ? 0x800 : 0);
-            DecodeTextRow(ReadHalf(_vram, at), charBase, tileRow, colors256, pixels);
-            int fine = sx & 7;
-            int count = Math.Min(8 - fine, Lcd.Width - x);
-            for (int i = 0; i < count; i++) color[x + i] = pixels[fine + i];
-            x += count;
-            sx = (sx + count) & widthMask;
+            ref ushort pixels = ref MemoryMarshal.GetArrayDataReference(_tileRow);
+            DecodeTextRow(ReadHalf(ref vram, TextEntry(rowBase, sx)), charBase, tileRow, colors256, ref pixels);
+            x = 8 - fine;
+            for (int i = 0; i < x; i++) Unsafe.Add(ref color, i) = Unsafe.Add(ref pixels, fine + i);
+            sx = (sx + x) & widthMask;
+        }
+        for (; x <= Lcd.Width - 8; x += 8, sx = (sx + 8) & widthMask)
+            DecodeTextRow(ReadHalf(ref vram, TextEntry(rowBase, sx)), charBase, tileRow, colors256, ref Unsafe.Add(ref color, x));
+        if (x < Lcd.Width)
+        {
+            ref ushort pixels = ref MemoryMarshal.GetArrayDataReference(_tileRow);
+            DecodeTextRow(ReadHalf(ref vram, TextEntry(rowBase, sx)), charBase, tileRow, colors256, ref pixels);
+            for (int i = 0; x + i < Lcd.Width; i++) Unsafe.Add(ref color, x + i) = Unsafe.Add(ref pixels, i);
         }
 
-        if (mosaic) ApplyHorizontalMosaic(color);
+        if (mosaic) ApplyHorizontalMosaic(output.Color);
     }
 
     /// <summary>An affine background (BG2 in modes 1 and 2, BG3 in mode 2), sampled from the internal reference point.</summary>
@@ -176,45 +193,68 @@ public sealed class BackgroundRenderer
         if (width < Lcd.Width) Array.Fill(color, BgLine.Transparent, width, Lcd.Width - width);
     }
 
+    /// <summary>The VRAM offset of the map entry for column <paramref name="sx"/> (0-511) of a text map row.</summary>
+    private static int TextEntry(int rowBase, int sx) => rowBase + ((sx >> 3) & 31) * 2 + (sx >= 256 ? 0x800 : 0);
+
+    private static ushort ReadHalf(ref byte memory, int at) => Unsafe.ReadUnaligned<ushort>(ref Unsafe.Add(ref memory, at));
+
     /// <summary>
     /// Decodes one 8-pixel row of the tile a text map entry names (GBATEK "LCD VRAM Character Data": 4bpp rows are 4
-    /// bytes, low nibble first; 8bpp rows are 8 bytes), flipped as the entry says.
+    /// bytes, low nibble first; 8bpp rows are 8 bytes), flipped as the entry says, into the 8 colors at
+    /// <paramref name="pixels"/>. A row with no opaque pixel is filled with <see cref="BgLine.Transparent"/> at once.
     /// </summary>
-    private void DecodeTextRow(ushort entry, int charBase, int tileRow, bool colors256, ushort[] pixels)
+    private void DecodeTextRow(ushort entry, int charBase, int tileRow, bool colors256, ref ushort pixels)
     {
         int tile = entry & 0x3FF;
         int row = (entry & 0x800) != 0 ? 7 - tileRow : tileRow;
         int flip = (entry & 0x400) != 0 ? 7 : 0; // pixel i lands at i ^ 7 when flipped horizontally
+        ref byte vram = ref MemoryMarshal.GetArrayDataReference(_vram);
+        ref ushort palette = ref Unsafe.As<byte, ushort>(ref MemoryMarshal.GetArrayDataReference(_palette));
         if (colors256)
         {
             int at = charBase + tile * 64 + row * 8;
-            if (at >= BgVramEnd)
+            // at + 7 < BgVramEnd once checked; palette indexes are 0-255.
+            ulong data = at < BgVramEnd ? Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref vram, at)) : 0;
+            if (data == 0)
             {
-                Array.Fill(pixels, BgLine.Transparent);
+                FillTransparent(ref pixels);
                 return;
             }
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 8; i++, data >>= 8)
             {
-                int index = _vram[at + i];
-                pixels[i ^ flip] = index == 0 ? BgLine.Transparent : PaletteColor(index);
+                int index = (int)(data & 0xFF);
+                Unsafe.Add(ref pixels, i ^ flip) = index == 0
+                    ? BgLine.Transparent
+                    : (ushort)(Unsafe.Add(ref palette, index) & 0x7FFF);
             }
         }
         else
         {
             int at = charBase + tile * 32 + row * 4;
-            if (at >= BgVramEnd)
+            // at + 3 < BgVramEnd once checked; bank + index is at most 0xF0 + 15.
+            uint data = at < BgVramEnd ? Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref vram, at)) : 0;
+            if (data == 0)
             {
-                Array.Fill(pixels, BgLine.Transparent);
+                FillTransparent(ref pixels);
                 return;
             }
-            uint data = BinaryPrimitives.ReadUInt32LittleEndian(_vram.AsSpan(at, 4));
             int bank = (entry >> 8) & 0xF0; // palette bank (bits 12-15) times 16
             for (int i = 0; i < 8; i++, data >>= 4)
             {
                 int index = (int)(data & 0xF);
-                pixels[i ^ flip] = index == 0 ? BgLine.Transparent : PaletteColor(bank + index);
+                Unsafe.Add(ref pixels, i ^ flip) = index == 0
+                    ? BgLine.Transparent
+                    : (ushort)(Unsafe.Add(ref palette, bank + index) & 0x7FFF);
             }
         }
+    }
+
+    /// <summary>Eight transparent pixels, as two 64-bit stores.</summary>
+    private static void FillTransparent(ref ushort pixels)
+    {
+        const ulong Four = 0x8000_8000_8000_8000UL;
+        Unsafe.WriteUnaligned(ref Unsafe.As<ushort, byte>(ref pixels), Four);
+        Unsafe.WriteUnaligned(ref Unsafe.As<ushort, byte>(ref Unsafe.Add(ref pixels, 4)), Four);
     }
 
     private ushort PaletteColor(int index) => (ushort)(ReadHalf(_palette, index * 2) & 0x7FFF);
