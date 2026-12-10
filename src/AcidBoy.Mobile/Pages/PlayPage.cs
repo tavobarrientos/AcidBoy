@@ -733,6 +733,9 @@ public sealed class PlayPage : ContentPage
                         // Picks up a changed hardware model, as a reset does on the desktop.
                         _host.Reset(MobileSettings.EmulatorOptions(AudioSinks.SampleRate));
                         _host.DmgPalette = MobileSettings.PaletteColors;
+                        // A BIOS chosen in Settings that can't be used is reported here too, as when the game opens.
+                        if (_host.Session.Emulator.Family == ConsoleFamily.GameBoyAdvance && MobileSettings.TakeGbaBiosMessage() is { } bios)
+                            await DisplayAlertAsync("GBA BIOS", bios, "OK");
                         HidePauseMenu();
                     }
                 }),
