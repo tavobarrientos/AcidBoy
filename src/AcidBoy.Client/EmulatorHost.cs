@@ -6,6 +6,9 @@ using AcidBoy.GB.Link;
 
 namespace AcidBoy.Client;
 
+/// <summary>What <see cref="EmulatorHost.RunBenchmark"/> measured: <see cref="Speed"/> is 1 at real time.</summary>
+public readonly record struct BenchmarkResult(long Frames, double Seconds, double FramesPerSecond, double Speed);
+
 /// <summary>Where a button press comes from; each source keeps its own state, and a button is down if any source holds it.</summary>
 public enum InputSource { Touch, Gamepad }
 
@@ -60,6 +63,16 @@ public sealed class EmulatorHost : IDisposable
     private readonly Queue<ScriptStep> _script = new();
     private ScriptStep? _step;
     private long _framesRun;
+
+    // Benchmark (automation): frames run unpaced until the deadline, the sound discarded.
+    private Benchmark? _bench; // set under _emulation
+
+    private sealed class Benchmark(long ticks, TaskCompletionSource<BenchmarkResult> done)
+    {
+        public readonly long Ticks = ticks;
+        public readonly TaskCompletionSource<BenchmarkResult> Done = done;
+        public long StartedAt, StartFrames;
+    }
 
     private sealed class ScriptStep(int buttons, int frames, TaskCompletionSource? done)
     {
@@ -247,6 +260,52 @@ public sealed class EmulatorHost : IDisposable
     public T Inspect<T>(Func<IEmulator, T> read)
     {
         lock (_emulation) return read(_session.Emulator);
+    }
+
+    /// <summary>
+    /// Runs the game as fast as it goes for <paramref name="duration"/>: no pacing, the sound produced and thrown
+    /// away, the picture still published. Normal play (or the pause) continues afterwards. The task gives the frames
+    /// run and the speed against the console's frame rate; it is cancelled when the host is disposed.
+    /// </summary>
+    public Task<BenchmarkResult> RunBenchmark(TimeSpan duration)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero);
+        var done = new TaskCompletionSource<BenchmarkResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_emulation)
+        {
+            if (!_running) return Task.FromCanceled<BenchmarkResult>(new CancellationToken(true));
+            if (_bench is not null) throw new InvalidOperationException("a benchmark is already running");
+            _bench = new Benchmark((long)(duration.TotalSeconds * Stopwatch.Frequency), done);
+        }
+        _resume.Set(); // wakes a paused loop
+        return done.Task;
+    }
+
+    /// <summary>Runs benchmark frames for up to ~16 ms, under <see cref="_emulation"/>; finishes the benchmark at its end.</summary>
+    private void RunBenchmarkSlice(Benchmark bench)
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (bench.StartedAt == 0)
+        {
+            bench.StartedAt = now;
+            bench.StartFrames = FramesRun;
+            Audio.Clear();
+        }
+        long sliceEnd = now + Stopwatch.Frequency / 60;
+        long end = bench.StartedAt + bench.Ticks;
+        while (now < end && now < sliceEnd)
+        {
+            if (!RunFrame(out _)) break; // waiting for a network partner
+            now = Stopwatch.GetTimestamp();
+        }
+        if (now < end) return;
+        _bench = null;
+        _nextFrameAt = now;
+        double seconds = (double)(now - bench.StartedAt) / Stopwatch.Frequency;
+        long frames = FramesRun - bench.StartFrames;
+        double fps = frames / seconds;
+        if (_paused) _resume.Reset(); // RunBenchmark woke the paused loop
+        bench.Done.TrySetResult(new BenchmarkResult(frames, seconds, fps, fps / _session.Emulator.FramesPerSecond));
     }
 
     /// <summary>The scripted buttons for the frame about to run (0 when nothing is queued).</summary>
@@ -513,7 +572,7 @@ public sealed class EmulatorHost : IDisposable
     {
         while (_running)
         {
-            if (_paused)
+            if (_paused && _bench is null)
             {
                 // A network partner still needs answers and heartbeats; otherwise only wake to notice a new link.
                 if (_net is null) _resume.Wait(250);
@@ -529,7 +588,13 @@ public sealed class EmulatorHost : IDisposable
             long waitTicks = 0;
             lock (_emulation)
             {
-                if (_paused || !_running) continue;
+                if (!_running) continue;
+                if (_bench is { } bench)
+                {
+                    RunBenchmarkSlice(bench);
+                    continue;
+                }
+                if (_paused) continue;
                 _net?.SetActivity(LinkActivity.Running);
                 if (_soundEnabled)
                 {
@@ -607,7 +672,7 @@ public sealed class EmulatorHost : IDisposable
         }
 
         IEmulator heard = second is not null && _audioConsole == 1 ? second : emulator;
-        if (_soundEnabled)
+        if (_soundEnabled && _bench is null)
         {
             int count;
             while ((count = heard.Audio.ReadSamples(_scratch)) > 0)
@@ -679,6 +744,8 @@ public sealed class EmulatorHost : IDisposable
         {
             DetachLocked();
             _session.SaveIfDirty(force: true);
+            _bench?.Done.TrySetCanceled();
+            _bench = null;
         }
         ClearScript();
         _resume.Dispose();
