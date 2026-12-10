@@ -18,8 +18,9 @@ namespace AcidBoy.GBA.Audio;
 /// <item>The sum, plus SOUNDBIAS's level, clamped to 0..0x3FF, minus the level again: -0x200..0x1FF with the usual
 /// bias of 0x200.</item>
 /// </list>
-/// SOUNDCNT_X bit 7 off silences everything. The result is scaled by 1/768 (the 10-bit clamp gives at most +-0.67,
-/// a full-scale Direct Sound channel +-0.33), which leaves headroom for the high-pass filter's overshoot.
+/// SOUNDCNT_X bit 7 off silences everything. The result is scaled by 1/768: the 10-bit clamp gives at most +-0.67 and
+/// a full-scale Direct Sound channel +-0.33, so music stays well inside -1..1 after the high-pass filter (only a jump
+/// from one clamp limit to the other, after the filter has settled on the first, can overshoot to about 1.33).
 /// </para>
 /// <para>
 /// Each 32768 Hz sample is resampled to <see cref="SampleRate"/> by linear interpolation, then a DC-blocking
@@ -134,9 +135,9 @@ public sealed class GbaAudio : IAudioSource
         if ((_io.Read16(SoundCntX) & MasterEnable) == 0) return;
 
         _psg.Sample(out int psgLeft, out int psgRight);
-        int shift = _directSound.PsgVolume switch { 0 => 3, 1 => 2, _ => 1 }; // 25%, 50%, 100% (3, prohibited: 100%)
-        left = psgLeft >> shift;
-        right = psgRight >> shift;
+        int volume = _directSound.PsgVolume;
+        left = ScalePsg(psgLeft, volume);
+        right = ScalePsg(psgRight, volume);
 
         for (int channel = 0; channel < 2; channel++)
         {
@@ -149,6 +150,12 @@ public sealed class GbaAudio : IAudioSource
         left = Math.Clamp(left + bias, 0, 0x3FF) - bias;
         right = Math.Clamp(right + bias, 0, 0x3FF) - bias;
     }
+
+    /// <summary>
+    /// A <see cref="Psg.Sample"/> side at SOUNDCNT_H's PSG <paramref name="volume"/>: 25%, 50% and 100% shift it right
+    /// by 3, 2 and 1; 3 (prohibited) plays at 100%.
+    /// </summary>
+    internal static int ScalePsg(int sample, int volume) => sample >> (volume switch { 0 => 3, 1 => 2, _ => 1 });
 
     private void Output(float left, float right)
     {
