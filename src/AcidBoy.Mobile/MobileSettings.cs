@@ -84,8 +84,28 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(SkinGameBoyColor), value ?? "");
     }
 
+    /// <summary>The built-in skin Game Boy Advance games use until the player picks another.</summary>
+    public const string DefaultGameBoyAdvanceSkin = "advance";
+
+    /// <summary>
+    /// The skin for Game Boy Advance games; empty uses <see cref="Skin"/>. Until it is set, GBA games get the built-in
+    /// <see cref="DefaultGameBoyAdvanceSkin"/>, unless the player chose a skin for all games, which then applies to them too.
+    /// </summary>
+    public static string SkinGameBoyAdvance
+    {
+        get => Preferences.Default.ContainsKey(nameof(SkinGameBoyAdvance))
+            ? Preferences.Default.Get(nameof(SkinGameBoyAdvance), "")
+            : Preferences.Default.ContainsKey(nameof(Skin)) && Skin != Client.Skins.SkinChoice.Default ? "" : DefaultGameBoyAdvanceSkin;
+        set => Preferences.Default.Set(nameof(SkinGameBoyAdvance), value ?? "");
+    }
+
     /// <summary>The console's own skin choice, or empty.</summary>
-    public static string SkinFor(GamePlatform platform) => platform == GamePlatform.GameBoyColor ? SkinGameBoyColor : SkinGameBoy;
+    public static string SkinFor(GamePlatform platform) => platform switch
+    {
+        GamePlatform.GameBoyColor => SkinGameBoyColor,
+        GamePlatform.GameBoyAdvance => SkinGameBoyAdvance,
+        _ => SkinGameBoy,
+    };
 
     /// <summary>Hide the touch controls while a controller is connected.</summary>
     public static bool HideControlsWithGamepad

@@ -54,6 +54,9 @@ public sealed class SkinsPage : ContentPage
             ConsolePicker(() => MobileSettings.SkinGameBoy, id => MobileSettings.SkinGameBoy = id)));
         stack.Children.Add(SettingsPage.Row("Game Boy Color games", "Overrides the skin above for Game Boy Color games.",
             ConsolePicker(() => MobileSettings.SkinGameBoyColor, id => MobileSettings.SkinGameBoyColor = id)));
+        stack.Children.Add(SettingsPage.Row("Game Boy Advance games", "Overrides the skin above for Game Boy Advance games. "
+            + "Only a skin made for them has L and R buttons.",
+            ConsolePicker(() => MobileSettings.SkinGameBoyAdvance, id => MobileSettings.SkinGameBoyAdvance = id)));
         var note = Theme.Text("A game can have its own skin too: tap ••• next to it in the library, or Skin in the pause menu.", 13, soft: true);
         note.Margin = new Thickness(0, 4, 0, 0);
         stack.Children.Add(note);
