@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA;
 
 /// <summary>
@@ -59,6 +61,21 @@ public sealed class IoRegisters
             return;
         }
         _write[slot]?.Invoke(value, mask);
+    }
+
+    /// <summary>The unregistered halfwords, which act as plain memory; registered ones belong to their components' states.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("IO  ", 1);
+        writer.Write(_plain);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("IO  ", 1);
+        reader.ReadInto<ushort>(_plain);
+        reader.EndChunk();
     }
 
     /// <summary>Merges a masked write into a register's current value: the usual body of a write handler.</summary>

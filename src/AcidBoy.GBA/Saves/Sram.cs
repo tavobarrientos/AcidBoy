@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA.Saves;
 
 /// <summary>
@@ -25,6 +27,22 @@ public sealed class Sram : ISaveChip
         ref byte cell = ref _data[address & (Size - 1)];
         if (cell == value) return;
         cell = value;
+        Dirty = true;
+    }
+
+    /// <summary>The data; loading marks it dirty, so the apps write the .sav the state brought back.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("SRAM", 1);
+        writer.Write(_data);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("SRAM", 1);
+        reader.ReadInto<byte>(_data);
+        reader.EndChunk();
         Dirty = true;
     }
 

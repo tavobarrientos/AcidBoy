@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA.Saves;
 
 /// <summary>
@@ -46,6 +48,12 @@ public sealed class Eeprom : ISaveChip
 
     /// <summary>6 (512 bytes) or 14 (8 KB) once known, otherwise 0.</summary>
     public int AddressBits => _addressBits;
+
+    /// <summary>True while a request is being shifted in (for tests).</summary>
+    internal bool InRequest => _bitCount > 0;
+
+    /// <summary>True while a read is being shifted out (for tests).</summary>
+    internal bool Reading => _readPos < ReadLength;
 
     /// <summary>The size the chip turned out to be; 8 KB while it isn't known (the most it can hold).</summary>
     public int Size => _addressBits == 6 ? SmallSize : LargeSize;
@@ -150,6 +158,44 @@ public sealed class Eeprom : ISaveChip
     {
         EndRequest();
         _readPos = ReadLength;
+    }
+
+    /// <summary>The data, the size it learnt and the request or read in progress; loading marks the data dirty.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("EEPR", 1);
+        writer.Write(_data);
+        writer.Write(_addressBits);
+        writer.Write(_sizeFromGame);
+        writer.Write(_written);
+        writer.Write(_bitCount);
+        writer.Write(_command);
+        writer.Write(_width);
+        writer.Write(_address);
+        writer.Write(_value);
+        writer.Write(_readBlock);
+        writer.Write(_readPos);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("EEPR", 1);
+        reader.ReadInto<byte>(_data);
+        int bits = reader.ReadInt32();
+        _addressBits = bits is 6 or 14 ? bits : 0;
+        _sizeFromGame = reader.ReadBool();
+        _written = reader.ReadBool();
+        _bitCount = Math.Max(reader.ReadInt32(), 0);
+        _command = reader.ReadInt32();
+        int width = reader.ReadInt32();
+        _width = width is 0 or 6 or 14 ? width : 14; // 0 until the first request
+        _address = reader.ReadUInt32();
+        _value = reader.ReadUInt64();
+        _readBlock = reader.ReadInt32() & 0x3FF;
+        _readPos = Math.Clamp(reader.ReadInt32(), 0, ReadLength);
+        reader.EndChunk();
+        Dirty = true;
     }
 
     /// <summary>A copy of the chip at its size; empty while the size is unknown and nothing was written.</summary>

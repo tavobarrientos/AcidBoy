@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using AcidBoy.Core;
 using AcidBoy.GBA.Saves;
 
 namespace AcidBoy.GBA;
@@ -451,6 +452,40 @@ public sealed class GbaBus : IArmBus
             0x04 when (address & 0x00FFFFFF) < IoRegisters.Size => Load8(address),
             _ => 0,
         };
+    }
+
+    // ---- Save states ----
+
+    /// <summary>The memories, WAITCNT and the open-bus and BIOS latches. The save chip and GPIO save their own.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("BUS ", 1);
+        writer.Write(_ewram);
+        writer.Write(_iwram);
+        writer.Write(_palette);
+        writer.Write(_vram);
+        writer.Write(_oam);
+        writer.Write(_waitCnt);
+        writer.Write(_openBus);
+        writer.Write(_biosLatch);
+        writer.Write(_executingBios);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("BUS ", 1);
+        reader.ReadInto<byte>(_ewram);
+        reader.ReadInto<byte>(_iwram);
+        reader.ReadInto<byte>(_palette);
+        reader.ReadInto<byte>(_vram);
+        reader.ReadInto<byte>(_oam);
+        WaitCnt = reader.ReadUInt16(); // the setter rebuilds the access timings
+        _openBus = reader.ReadUInt32();
+        _biosLatch = reader.ReadUInt32();
+        _executingBios = reader.ReadBool();
+        reader.EndChunk();
+        SideEffects++;
     }
 
     // ---- Timing ----

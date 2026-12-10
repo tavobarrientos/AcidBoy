@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using AcidBoy.Core;
 
 namespace AcidBoy.GBA;
 
@@ -155,6 +156,49 @@ public sealed class Dma
     /// The EEPROM uses DMA3's to tell its address width.
     /// </summary>
     public int LatchedCount(int ch) => _latchedCount[ch];
+
+    /// <summary>
+    /// The registers, every channel's latches and pending start, and the transfer latch. States are taken between
+    /// frames, where no transfer is moving (they run to the end inside the event that starts them).
+    /// </summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("DMA ", 1);
+        writer.Write(_sad);
+        writer.Write(_dad);
+        writer.Write(_count);
+        writer.Write(_control);
+        writer.Write(_source);
+        writer.Write(_dest);
+        writer.Write(_remaining);
+        writer.Write(_latchedCount);
+        writer.Write(_fresh);
+        writer.Write(_fifo);
+        writer.Write(_startAt);
+        writer.Write(_active);
+        writer.Write(_latch);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("DMA ", 1);
+        reader.ReadInto<uint>(_sad);
+        reader.ReadInto<uint>(_dad);
+        reader.ReadInto<ushort>(_count);
+        reader.ReadInto<ushort>(_control);
+        reader.ReadInto<uint>(_source);
+        reader.ReadInto<uint>(_dest);
+        reader.ReadInto<int>(_remaining);
+        reader.ReadInto<int>(_latchedCount);
+        reader.ReadInto<bool>(_fresh);
+        reader.ReadInto<bool>(_fifo);
+        reader.ReadInto<long>(_startAt);
+        _active = reader.ReadInt32() & 0xF;
+        _latch = reader.ReadUInt32();
+        reader.EndChunk();
+        _running = false;
+    }
 
     private int CountOf(int ch)
     {
