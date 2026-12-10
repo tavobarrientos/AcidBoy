@@ -9,6 +9,8 @@ The skin format is described in docs/emulator/mobile-skins.md.
 - classic: a gray handheld with every control drawn as a picture (with pressed pictures).
 - berry:   a berry-colored body with only a background picture; the buttons use the app's vector style in the
            skin's colors, which shows the fallback.
+- advance: an indigo body for Game Boy Advance games (format 2): a 3:2 screen, L and R shoulder buttons, every
+           control drawn as a picture like classic.
 """
 
 import json
@@ -53,6 +55,44 @@ def landscape_geometry():
         "start": (1765, 880, 170, 56),
         "pause": (2040, 30, 90, 90),
         "fastForward": (1930, 30, 90, 90),
+        "speaker": None,
+    }
+
+
+def advance_portrait_geometry():
+    # The shoulders sit at the top corners of the controls, under the screen, where the thumbs reach them.
+    return {
+        "bezel": (60, 140, 960, 760),
+        "screen": (120, 190, 840, 560),     # 240:160
+        "logo": (90, 935),
+        "l": (40, 1040, 340, 110),
+        "r": (700, 1040, 340, 110),
+        "dpad": (100, 1270, 380, 380),
+        "a": (810, 1290, 190, 190),
+        "b": (590, 1400, 190, 190),
+        "select": (330, 1800, 170, 56),
+        "start": (580, 1800, 170, 56),
+        "pause": (960, 30, 90, 90),
+        "fastForward": (850, 30, 90, 90),
+        "speaker": (770, 1900),
+    }
+
+
+def advance_landscape_geometry():
+    # The shoulders take the top corners, so pause and fast-forward go under the screen.
+    return {
+        "bezel": (490, 60, 1180, 840),
+        "screen": (540, 110, 1080, 720),    # 240:160
+        "logo": (520, 952),
+        "l": (40, 30, 340, 110),
+        "r": (1780, 30, 340, 110),
+        "dpad": (70, 340, 400, 400),
+        "a": (1910, 360, 200, 200),
+        "b": (1690, 470, 200, 200),
+        "select": (185, 880, 170, 56),
+        "start": (1825, 880, 170, 56),
+        "pause": (1090, 950, 90, 90),
+        "fastForward": (980, 950, 90, 90),
         "speaker": None,
     }
 
@@ -190,6 +230,20 @@ def fast_forward_icon(size, fill, rim, ink):
     return image
 
 
+def shoulder(size, fill, rim, label, ink, side):
+    """A wide shoulder button with grip ridges."""
+    image, draw = canvas(size)
+    w, h = size
+    draw.rounded_rectangle(s(0, 0, w, h), radius=h * 0.4 * SS, fill=rim)
+    draw.rounded_rectangle(s(5, 5, w - 5, h - 9), radius=(h * 0.4 - 5) * SS, fill=fill)
+    # Grip ridges toward the inner end, and the letter toward the outer one.
+    for i in range(3):
+        rx = w * (0.72 + i * 0.07) if side == "l" else w * (0.28 - i * 0.07)
+        draw.rounded_rectangle(s(rx - 3, h * 0.3, rx + 3, h * 0.7), radius=3 * SS, fill=rim)
+    text(draw, (w * (0.32 if side == "l" else 0.68), h / 2), label, int(h * 0.42), ink, anchor="mm")
+    return image
+
+
 def save(image, path, size):
     image.resize(size, Image.LANCZOS).save(path, optimize=True)
 
@@ -312,6 +366,71 @@ def berry():
     })
 
 
+def advance():
+    out = ROOT / "advance"
+    out.mkdir(parents=True, exist_ok=True)
+    body_color, rim = (78, 64, 160, 255), (58, 46, 124, 255)
+    ink = (226, 220, 255, 255)
+
+    layouts = {}
+    for name, size, g in (("portrait", PORTRAIT, advance_portrait_geometry()), ("landscape", LANDSCAPE, advance_landscape_geometry())):
+        image, draw = body(size, body_color, rim)
+        bezel(draw, g["bezel"], g["screen"], (34, 32, 46, 255), (120, 230, 150, 255))
+        text(draw, g["logo"], "AcidBoy", 54, ink)
+        speaker(draw, g["speaker"], rim)
+        labels(draw, g, ink)
+        finish(image, size, out / f"{name}.png")
+        layouts[name] = g
+
+    g = advance_portrait_geometry()
+    dpad_size = size_of(g["dpad"])
+    save(dpad_image(dpad_size, (44, 40, 60, 255), (24, 22, 34, 255)), out / "dpad.png", dpad_size)
+    for direction in ("up", "down", "left", "right"):
+        save(dpad_image(dpad_size, None, None, highlight=(0, 0, 0, 120), direction=direction), out / f"dpad-{direction}.png", dpad_size)
+    button = size_of(g["a"])
+    save(round_button(button, (214, 210, 232, 255), (160, 154, 196, 255), "", ink), out / "button.png", button)
+    save(round_button(button, (172, 166, 204, 255), (130, 124, 170, 255), "", ink), out / "button-down.png", button)
+    small = size_of(g["select"])
+    save(pill(small, (44, 40, 60, 255), (28, 26, 38, 255)), out / "pill.png", small)
+    save(pill(small, (24, 22, 34, 255), (16, 14, 24, 255)), out / "pill-down.png", small)
+    wide = size_of(g["l"])
+    for side in ("l", "r"):
+        save(shoulder(wide, (168, 162, 204, 255), (118, 110, 164, 255), side.upper(), (40, 34, 90, 255), side), out / f"shoulder-{side}.png", wide)
+        save(shoulder(wide, (128, 120, 172, 255), (92, 84, 136, 255), side.upper(), (24, 20, 60, 255), side), out / f"shoulder-{side}-down.png", wide)
+    icon = size_of(g["pause"])
+    save(pause_icon(icon, (104, 90, 186, 255), rim, ink), out / "pause.png", icon)
+    save(fast_forward_icon(icon, (104, 90, 186, 255), rim, ink), out / "fast-forward.png", icon)
+    save(fast_forward_icon(icon, (255, 200, 61, 255), (200, 150, 30, 255), (26, 20, 48, 255)), out / "fast-forward-down.png", icon)
+
+    def layout(name, size, g):
+        return {
+            "size": list(size),
+            "align": "bottom" if name == "portrait" else "center",
+            "background": f"{name}.png",
+            "screen": list(g["screen"]),
+            "elements": [
+                {"type": "dpad", "rect": list(g["dpad"]), "image": "dpad.png",
+                 "pressed": {d: f"dpad-{d}.png" for d in ("up", "down", "left", "right")}},
+                {"type": "button", "input": "a", "rect": list(g["a"]), "image": "button.png", "pressedImage": "button-down.png", "extend": [25, 25, 25, 25]},
+                {"type": "button", "input": "b", "rect": list(g["b"]), "image": "button.png", "pressedImage": "button-down.png", "extend": [25, 25, 25, 25]},
+                {"type": "button", "input": "l", "rect": list(g["l"]), "image": "shoulder-l.png", "pressedImage": "shoulder-l-down.png", "extend": [20, 20, 20, 20]},
+                {"type": "button", "input": "r", "rect": list(g["r"]), "image": "shoulder-r.png", "pressedImage": "shoulder-r-down.png", "extend": [20, 20, 20, 20]},
+                {"type": "button", "input": "select", "rect": list(g["select"]), "image": "pill.png", "pressedImage": "pill-down.png", "extend": [20, 25, 20, 40]},
+                {"type": "button", "input": "start", "rect": list(g["start"]), "image": "pill.png", "pressedImage": "pill-down.png", "extend": [20, 25, 20, 40]},
+                {"type": "pause", "rect": list(g["pause"]), "image": "pause.png", "extend": [15, 15, 15, 15]},
+                {"type": "fastForward", "rect": list(g["fastForward"]), "image": "fast-forward.png", "pressedImage": "fast-forward-down.png", "extend": [10, 15, 10, 15]},
+            ],
+        }
+
+    write_json(out, {
+        "format": 2, "id": "advance", "name": "AcidBoy Advance", "author": "AcidBoy",
+        "colors": {"background": "#4E40A0", "accent": "#FFC83D", "onAccent": "#1A1430",
+                   "fill": "#685AB8", "edge": "#3A2E7C", "ink": "#E2DCFF"},
+        "portrait": layout("portrait", PORTRAIT, layouts["portrait"]),
+        "landscape": layout("landscape", LANDSCAPE, layouts["landscape"]),
+    })
+
+
 def write_json(out, skin):
     (out / "skin.json").write_text(json.dumps(skin, indent=2) + "\n", encoding="utf-8", newline="\n")
 
@@ -319,4 +438,5 @@ def write_json(out, skin):
 if __name__ == "__main__":
     classic()
     berry()
+    advance()
     print(f"Skins written to {ROOT}")
