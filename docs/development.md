@@ -200,8 +200,8 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   namespaces are `AcidBoy.Mobile.Droid` and `AcidBoy.Mobile.Apple`, because `...Platforms.Android` would hide
   the `Android.*` namespaces.
 - **Automation port:** build with `-p:AcidBoyAutomation=true` to drive a game from a computer (scripted play,
-  repeatable checks). While a game is open, the app listens on `127.0.0.1:5741`; `adb forward tcp:5741 tcp:5741`
-  reaches it over USB. It is off in normal builds, since any app on the phone could connect to it.
+  repeatable checks, speed measurements). While the app runs, it listens on `127.0.0.1:5741`; `adb forward tcp:5741 tcp:5741`
+  reaches it over USB. Commands about the game answer `error no game open` until one is open. It is off in normal builds, since any app on the phone could connect to it.
   `AutomationServer` (`src/AcidBoy.Client/Automation`) takes one command per line and answers `ok ...` or `error ...`:
 
   | Command | Does |
@@ -210,13 +210,31 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   | `peek ADDR [COUNT]` | Reads work RAM or high RAM (hex address, up to 4096 bytes), between frames. |
   | `shot [SCALE]` | Returns the current picture as a base-64 PNG, scaled 1 to 4 times. |
   | `speed N` | Sets fast-forward, 1 to 16. |
-  | `state`, `pause`, `resume`, `ping` | Status and control. |
+  | `load PATH` | Adds the game file at `PATH` (the rest of the line) to the library and plays it, quitting any game open; its save lives in the library like any game's. Answers `ok loaded SHA1 NAME`. The app reads its own folder `/sdcard/Android/data/io.barrientos.acidboy/files/` without permissions, and `adb push` can write there. |
+  | `bench SECONDS` | Runs the game as fast as it goes for 1 to 600 seconds (no pacing, the sound thrown away, the picture still drawn), then goes back to normal play, or stays paused, and answers `ok bench frames=N seconds=S fps=F speed=X`, where `X` is the speed against real time (1 is full speed). |
+  | `state`, `pause`, `resume`, `ping` | Status and control. `ping` answers the protocol version, 2. |
 
   ```sh
   dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyAutomation=true -t:Install
   adb forward tcp:5741 tcp:5741
   printf 'press down:16 none:4\npeek D35E 5\n' | nc 127.0.0.1 5741
   ```
+- **Measuring speed on a phone:** use a Release build, the one players get. Release builds for Android compile
+  everything ahead of time (`RunAOTCompilation`, with `AndroidEnableProfiledAot` off), for `android-arm64` and
+  `android-x64` only: the default profiled AOT leaves the emulator cores to Mono's JIT, which is far slower. Debug
+  builds use the JIT and are only for deploying quickly. With the automation port, push a ROM, load it, let it run
+  into the part you want to measure, and `bench`:
+
+  ```sh
+  dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyAutomation=true -t:Run
+  adb push game.gba /sdcard/Android/data/io.barrientos.acidboy/files/
+  adb forward tcp:5741 tcp:5741
+  printf 'load /storage/emulated/0/Android/data/io.barrientos.acidboy/files/game.gba\n' | nc 127.0.0.1 5741
+  printf 'press start:2 none:600\nbench 20\n' | nc 127.0.0.1 5741    # ok bench frames=... speed=1.43
+  ```
+
+  A phone slows down as it warms up, so compare runs of the same length, one after another. The desktop's
+  equivalent is `--benchmark` (above).
 - **AcidBoy Online against a local server:** phones block plain `http` (Android everywhere, iOS outside the local
   network), so build with `-p:AcidBoyCleartext=true` to reach a development server such as the AppHost's
   `http://<your-pc>:5280` (the Android emulator reaches the PC at `10.0.2.2`). Password and developer sign-in work
