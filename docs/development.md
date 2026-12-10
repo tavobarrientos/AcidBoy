@@ -23,7 +23,7 @@ AcidBoy/
 │   │   ├── Link/                     ISerialLink and the in-process LocalLink
 │   │   └── Sgb/                      Super Game Boy packets, commands, colorization, border
 │   │
-│   ├── AcidBoy.GBA/                  The Game Boy Advance core, in development: depends only on the facade
+│   ├── AcidBoy.GBA/                  The Game Boy Advance core: depends only on the facade
 │   │   ├── GbaCore.cs  GbaCartridge.cs  GameBoyAdvance.cs   IEmulatorCore, IGameMedia, IEmulator
 │   │   ├── IArmBus.cs  GbaBus.cs     The CPU's view of memory; the memory map and its waitstates
 │   │   ├── Scheduler.cs              The cycle clock and its events (drives all timing)
