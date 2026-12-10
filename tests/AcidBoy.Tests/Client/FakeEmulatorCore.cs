@@ -4,7 +4,7 @@ namespace AcidBoy.Tests.Client;
 
 /// <summary>
 /// A core for ROMs that start with "FAKE": a 240x160 console at 60 fps that paints every pixel with its frame count
-/// and remembers player 0's buttons. It shows that the client code runs any <see cref="IEmulator"/>, not just the
+/// and remembers player 0's buttons. Its state (the frame count and picture) saves and loads. It shows that the client code runs any <see cref="IEmulator"/>, not just the
 /// Game Boy.
 /// </summary>
 internal sealed class FakeEmulatorCore : IEmulatorCore
@@ -31,7 +31,7 @@ internal sealed class FakeEmulatorCore : IEmulatorCore
         public bool RumbleActive => false;
     }
 
-    public sealed class Emulator(Media media) : IEmulator, IAudioSource
+    public sealed class Emulator(Media media) : IEmulator, IAudioSource, ISaveStates
     {
         private readonly uint[] _frame = new uint[240 * 160];
 
@@ -61,5 +61,21 @@ internal sealed class FakeEmulatorCore : IEmulatorCore
         public int AvailableFrames => 0;
         public int ReadSamples(Span<float> destination) => 0;
         public void DiscardSamples() { }
+
+        public void SaveState(StateWriter writer)
+        {
+            writer.BeginChunk("FAKE", 1);
+            writer.Write(Frames);
+            writer.Write(_frame);
+            writer.EndChunk();
+        }
+
+        public void LoadState(StateReader reader)
+        {
+            reader.OpenChunk("FAKE", 1);
+            Frames = reader.ReadInt32();
+            reader.ReadInto<uint>(_frame);
+            reader.EndChunk();
+        }
     }
 }
