@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace AcidBoy.GBA;
 
 /// <summary>The scheduled events. One slot each, so scheduling never allocates.</summary>
@@ -27,11 +29,12 @@ public sealed class Scheduler
     private readonly long[] _at = new long[(int)EventId.Count];
     private readonly Action<long>?[] _handlers = new Action<long>?[(int)EventId.Count];
     private long _next = long.MaxValue;
+    private long _now;
 
     public Scheduler() => Array.Fill(_at, long.MaxValue);
 
     /// <summary>Cycles since power-on.</summary>
-    public long Now { get; private set; }
+    public long Now => _now;
 
     /// <summary>The cycle of the next event, or <see cref="long.MaxValue"/>.</summary>
     public long NextEvent => _next;
@@ -45,43 +48,54 @@ public sealed class Scheduler
     /// <summary>Schedules (or moves) <paramref name="id"/> to the absolute cycle <paramref name="at"/>.</summary>
     public void Schedule(EventId id, long at)
     {
+        long old = _at[(int)id];
         _at[(int)id] = at;
         if (at < _next) _next = at;
-        else UpdateNext();
+        else if (old == _next) UpdateNext(); // only the slot holding the next event can move it later
     }
 
     /// <summary>Schedules <paramref name="id"/> <paramref name="cycles"/> from now.</summary>
-    public void ScheduleIn(EventId id, long cycles) => Schedule(id, Now + cycles);
+    public void ScheduleIn(EventId id, long cycles) => Schedule(id, _now + cycles);
 
     public void Cancel(EventId id)
     {
+        long old = _at[(int)id];
         _at[(int)id] = long.MaxValue;
-        UpdateNext();
+        if (old == _next) UpdateNext();
     }
 
     public bool IsScheduled(EventId id) => _at[(int)id] != long.MaxValue;
 
     /// <summary>Lets <paramref name="cycles"/> pass, running every event that falls due, in time order.</summary>
+    /// <remarks>Runs on every memory access: kept small enough to inline, with the events out of line.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Advance(int cycles)
     {
-        Now += cycles;
-        while (Now >= _next) RunNext();
+        long now = _now + cycles;
+        _now = now;
+        if (now >= _next) RunDue();
     }
 
     /// <summary>Jumps to the next event and runs it (a halted CPU); does nothing when none is scheduled.</summary>
     public void SkipToNextEvent()
     {
         if (_next == long.MaxValue) return;
-        if (_next > Now) Now = _next;
-        while (Now >= _next) RunNext();
+        if (_next > _now) _now = _next;
+        RunDue();
+    }
+
+    private void RunDue()
+    {
+        while (_now >= _next) RunNext();
     }
 
     private void RunNext()
     {
+        // The due event is the lowest-numbered slot at _next: ties run in EventId order.
+        long due = _next;
         int id = 0;
-        for (int i = 1; i < _at.Length; i++)
-            if (_at[i] < _at[id]) id = i;
-        long late = Now - _at[id];
+        while (_at[id] != due) id++;
+        long late = _now - due;
         _at[id] = long.MaxValue;
         UpdateNext();
         _handlers[id]?.Invoke(late);
