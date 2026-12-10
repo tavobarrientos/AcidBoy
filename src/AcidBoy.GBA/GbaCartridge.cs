@@ -1,9 +1,13 @@
 using System.Text;
 using AcidBoy.Core;
+using AcidBoy.GBA.Saves;
 
 namespace AcidBoy.GBA;
 
-/// <summary>A Game Boy Advance game pak (GBATEK "GBA Cartridge Header"). No saves until a later phase.</summary>
+/// <summary>
+/// A Game Boy Advance game pak (GBATEK "GBA Cartridge Header") and its backup memory, held in memory: the save data
+/// can be exported and imported, but <see cref="HasBattery"/> stays false until the apps write .sav files for it.
+/// </summary>
 public sealed class GbaCartridge : IGameMedia
 {
     public const int HeaderSize = 0xC0;
@@ -19,6 +23,15 @@ public sealed class GbaCartridge : IGameMedia
         Rom = rom;
         Title = ReadText(rom, TitleOffset, TitleLength);
         GameCode = ReadText(rom, GameCodeOffset, GameCodeLength);
+        SaveType = DetectSaveType(rom);
+        SaveChip = SaveType switch
+        {
+            SaveType.Sram => new Sram(),
+            SaveType.Flash64 => new Flash(1),
+            SaveType.Flash128 => new Flash(2),
+            SaveType.Eeprom => new Eeprom(),
+            _ => null,
+        };
     }
 
     /// <summary>The ROM as loaded.</summary>
@@ -30,12 +43,65 @@ public sealed class GbaCartridge : IGameMedia
     /// <summary>The four-letter game code at 0xAC, such as "AXVE".</summary>
     public string GameCode { get; }
 
+    /// <summary>The backup memory, from the ID string the save library left in the ROM.</summary>
+    public SaveType SaveType { get; }
+
+    /// <summary>The backup memory itself, or null without one.</summary>
+    public ISaveChip? SaveChip { get; }
+
     public GamePlatform Platform => GamePlatform.GameBoyAdvance;
     public string RomExtension => ".gba";
+
+    // TODO (phase 6): true when there is a save chip, so the apps write .sav files.
     public bool HasBattery => false;
-    public bool SaveDirty { get; set; }
-    public byte[] ExportSaveData() => [];
-    public void ImportSaveData(ReadOnlySpan<byte> data) { }
+
+    public bool SaveDirty
+    {
+        get => SaveChip?.Dirty ?? false;
+        set
+        {
+            if (SaveChip is not null) SaveChip.Dirty = value;
+        }
+    }
+
+    public byte[] ExportSaveData() => SaveChip?.Export() ?? [];
+
+    public void ImportSaveData(ReadOnlySpan<byte> data) => SaveChip?.Import(data);
+
+    // GBATEK "GBA Cart Backup IDs": the string sits at a word-aligned offset. FRAM ("SRAM_F_V") works like SRAM.
+    private static readonly (byte[] Id, SaveType Type)[] SaveIds =
+    [
+        ("EEPROM_V"u8.ToArray(), SaveType.Eeprom),
+        ("SRAM_V"u8.ToArray(), SaveType.Sram),
+        ("SRAM_F_V"u8.ToArray(), SaveType.Sram),
+        ("FLASH_V"u8.ToArray(), SaveType.Flash64),
+        ("FLASH512_V"u8.ToArray(), SaveType.Flash64),
+        ("FLASH1M_V"u8.ToArray(), SaveType.Flash128),
+    ];
+
+    /// <summary>The save type named by the first backup ID string at a word-aligned offset; <see cref="SaveType.None"/> without one.</summary>
+    public static SaveType DetectSaveType(ReadOnlySpan<byte> rom)
+    {
+        for (int i = 0; i + 6 <= rom.Length; i += 4)
+        {
+            byte first = rom[i];
+            if (first is not ((byte)'E' or (byte)'S' or (byte)'F')) continue;
+            var rest = rom[i..];
+            foreach (var (id, type) in SaveIds)
+                if (rest.StartsWith(id)) return type;
+        }
+        return SaveType.None;
+    }
+
+    /// <summary>A new console starts: the chip forgets half-sent commands but keeps its data.</summary>
+    internal void ResetSaveState()
+    {
+        switch (SaveChip)
+        {
+            case Flash flash: flash.ResetState(); break;
+            case Eeprom eeprom: eeprom.ResetState(); break;
+        }
+    }
     public bool RumbleActive => false;
 
     /// <summary>True for a GBA header: see <see cref="GbaCore.Recognizes"/>.</summary>

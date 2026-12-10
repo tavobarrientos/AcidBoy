@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using AcidBoy.Core;
 using AcidBoy.GBA;
 using AcidBoy.GBA.Bios;
+using AcidBoy.GBA.Saves;
 
 namespace AcidBoy.Tests.GBA;
 
@@ -18,6 +19,35 @@ public class GameBoyAdvanceTests
             BinaryPrimitives.WriteUInt32LittleEndian(rom.AsSpan(0xC0 + i * 4), program[i]);
         rom[0xBD] = GbaCartridge.HeaderComplement(rom);
         return GbaCartridge.Load(rom);
+    }
+
+    [Fact]
+    public void The_Cartridges_Save_Chip_Is_On_The_Bus_And_A_New_Console_Resets_Its_Commands()
+    {
+        var rom = CartridgeTests.Rom(0x1000);
+        "FLASH1M_V103"u8.CopyTo(rom.AsSpan(0x800));
+        var cartridge = GbaCartridge.Load(rom);
+        var gba = new GameBoyAdvance(cartridge, new EmulatorOptions());
+        Assert.Same(cartridge.SaveChip, gba.Bus.SaveChip);
+
+        gba.Bus.Write8(0x0E005555, 0xAA, Access.NonSequential);
+        gba.Bus.Write8(0x0E002AAA, 0x55, Access.NonSequential);
+        gba.Bus.Write8(0x0E005555, 0x90, Access.NonSequential);
+        Assert.Equal(0x62, gba.Peek(0x0E000000));
+
+        var again = new GameBoyAdvance(cartridge, new EmulatorOptions());
+        Assert.False(((Flash)cartridge.SaveChip!).IdMode);
+        Assert.Equal(0xFF, again.Peek(0x0E000000));
+    }
+
+    [Fact]
+    public void An_Eeprom_Learns_Its_Size_From_Dma3()
+    {
+        var rom = CartridgeTests.Rom(0x1000);
+        "EEPROM_V124"u8.CopyTo(rom.AsSpan(0x800));
+        var gba = new GameBoyAdvance(GbaCartridge.Load(rom), new EmulatorOptions());
+        var eeprom = Assert.IsType<Eeprom>(gba.Cartridge.SaveChip);
+        Assert.NotNull(eeprom.DmaCount);
     }
 
     [Fact]
