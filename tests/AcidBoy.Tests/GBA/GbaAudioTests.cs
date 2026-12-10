@@ -130,6 +130,17 @@ public class GbaAudioTests
         }
     }
 
+    [Theory]
+    [InlineData(0, 60)]
+    [InlineData(1, 120)]
+    [InlineData(2, 240)]
+    [InlineData(3, 240)] // prohibited: 100%
+    public void The_Psg_Volume_Scales_Its_Full_Swing(int volume, int expected)
+    {
+        Assert.Equal(expected, GbaAudio.ScalePsg(480, volume));
+        Assert.Equal(-expected, GbaAudio.ScalePsg(-480, volume));
+    }
+
     [Fact]
     public void Output_Runs_At_The_Host_Rate()
     {
