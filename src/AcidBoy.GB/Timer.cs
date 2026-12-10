@@ -1,4 +1,5 @@
 using AcidBoy.Core;
+
 namespace AcidBoy.GB;
 
 /// <summary>

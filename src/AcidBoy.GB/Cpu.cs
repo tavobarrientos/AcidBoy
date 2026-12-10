@@ -1,5 +1,5 @@
-using AcidBoy.Core;
 using System.Numerics;
+using AcidBoy.Core;
 using AcidBoy.GB.Hardware;
 
 namespace AcidBoy.GB;

@@ -1,5 +1,5 @@
-using AcidBoy.Core;
 using System.Buffers.Binary;
+using AcidBoy.Core;
 
 namespace AcidBoy.GB.Cartridges;
 
