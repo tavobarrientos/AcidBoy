@@ -603,7 +603,8 @@ internal sealed class DesktopApp
         main.Items.Add(new MenuItem
         {
             Label = "Link cable...",
-            Hint = "Connect two games: side by side in this window, or over the network",
+            Hint = LinkAllowed ? "Connect two games: side by side in this window, or over the network" : LinkGameBoyOnly,
+            Enabled = () => LinkAllowed,
             Activate = () => _menu.Push(CreateLinkMenu()),
         });
         main.Items.Add(new MenuItem
@@ -1030,15 +1031,31 @@ internal sealed class DesktopApp
     /// <summary>Online matches always cross the internet, so they get the loose setting.</summary>
     private long LinkMaxLead => LinkStepping.MaxLead(internet: _settings.LinkInternetSync || _onlineMatch is not null);
 
+    /// <summary>The link cable (local, network and online) is Game Boy only: no game yet, or a Game Boy game.</summary>
+    private bool LinkAllowed => _session is null || _session.Emulator.Family == ConsoleFamily.GameBoy;
+
+    private const string LinkGameBoyOnly = "The link cable works with Game Boy games only";
+
     private bool StartLocalLink(string path)
     {
         if (_session is null) return false;
+        if (!LinkAllowed)
+        {
+            ShowMessage(LinkGameBoyOnly);
+            return false;
+        }
         CloseLinks();
         try
         {
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             bool sameRom = _session.RomPath is { } current && string.Equals(Path.GetFullPath(path), Path.GetFullPath(current), comparison);
-            _partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav");
+            var partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav");
+            if (partner.Emulator.Family != ConsoleFamily.GameBoy)
+            {
+                ShowMessage(LinkGameBoyOnly);
+                return false;
+            }
+            _partner = partner;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
         {
@@ -1066,6 +1083,11 @@ internal sealed class DesktopApp
 
     private void StartHost(int port)
     {
+        if (!LinkAllowed)
+        {
+            ShowMessage(LinkGameBoyOnly);
+            return;
+        }
         CloseLinks();
         try
         {
@@ -1082,6 +1104,11 @@ internal sealed class DesktopApp
 
     private void StartJoin(string address)
     {
+        if (!LinkAllowed)
+        {
+            ShowMessage(LinkGameBoyOnly);
+            return;
+        }
         CloseLinks();
         try
         {
@@ -1220,8 +1247,9 @@ internal sealed class DesktopApp
 
     // ------------------------------------------------------------------ online
 
+    /// <summary>The game shown to the lobby; only Game Boy games can be challenged (the link cable is Game Boy only).</summary>
     private GameInfo? CurrentGame =>
-        _session is null ? null : new GameInfo(_session.DisplayName, Convert.ToHexStringLower(_session.RomSha1));
+        _session is null || !LinkAllowed ? null : new GameInfo(_session.DisplayName, Convert.ToHexStringLower(_session.RomSha1));
 
     private void SetUpOnline()
     {
