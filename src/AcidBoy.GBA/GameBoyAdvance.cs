@@ -1,10 +1,11 @@
 using AcidBoy.Core;
+using AcidBoy.GBA.Bios;
 
 namespace AcidBoy.GBA;
 
 /// <summary>
-/// A Game Boy Advance: the CPU, bus, BIOS layer and system components, behind the facade. CONTRACT (phase 3, T0):
-/// the public surface below is shared by the tests and the headless runner; task T2 assembles it.
+/// A Game Boy Advance: the CPU, bus, BIOS layer and system components, behind the facade. Its components are
+/// public for the tests and the headless runner.
 /// </summary>
 public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
 {
@@ -13,11 +14,20 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
     public const int ClockRate = 16_777_216;
 
     private readonly uint[] _frame = new uint[ScreenWidth * ScreenHeight];
+    private readonly SilentAudio _audio;
 
+    /// <exception cref="InvalidDataException"><see cref="EmulatorOptions.GbaBiosPath"/> isn't a 16K file.</exception>
     public GameBoyAdvance(GbaCartridge cartridge, EmulatorOptions options)
     {
         Cartridge = cartridge;
         Options = options;
+        Bios = new GbaBios(options.GbaBiosPath);
+        Interrupts.Attach(Io);
+        Bus = new GbaBus(Scheduler, Io, Interrupts, cartridge.Rom, Bios.Image);
+        Cpu = new Arm7Tdmi(Bus);
+        Interrupts.HaltRequested += _ => Cpu.Halted = true; // Stop waits like Halt until there is a low-power state
+        Bios.Boot(Cpu, Bus, Interrupts, Io);
+        _audio = new SilentAudio(options.AudioSampleRate, FramesPerSecond);
     }
 
     public GbaCartridge Cartridge { get; }
@@ -27,10 +37,14 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
     public IoRegisters Io { get; } = new();
     public InterruptController Interrupts { get; } = new();
 
-    /// <summary>The CPU; built by the constructor (T2).</summary>
-    public Arm7Tdmi Cpu { get; } = null!;
+    /// <summary>The CPU.</summary>
+    public Arm7Tdmi Cpu { get; }
 
-    // T2 adds: GbaBus Bus, GbaBios Bios. T3 adds: Timers, Dma, Keypad, Lcd.
+    /// <summary>The memory map.</summary>
+    public GbaBus Bus { get; }
+
+    /// <summary>The BIOS: a real image, or the HLE one with its SWI emulation.</summary>
+    public GbaBios Bios { get; }
 
     IGameMedia IEmulator.Media => Cartridge;
     public ConsoleFamily Family => ConsoleFamily.GameBoyAdvance;
@@ -41,13 +55,61 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
     public double FramesPerSecond => (double)ClockRate / CyclesPerFrame;
     public int MaxPlayers => 1;
     public ColorCorrection ColorCorrection => ColorCorrection.Gba;
-    public IAudioSource Audio => throw new NotImplementedException("T2: silent audio");
+    public IAudioSource Audio => _audio;
 
-    public void SetButton(int player, Button button, bool pressed) => throw new NotImplementedException("T2/T3: keypad");
+    public void SetButton(int player, Button button, bool pressed)
+    {
+    }
 
     /// <summary>Runs until the LCD enters VBlank, or one frame's worth of cycles.</summary>
-    public void RunFrame() => throw new NotImplementedException("T2: GameBoyAdvance");
+    public void RunFrame()
+    {
+        long end = Scheduler.Now + CyclesPerFrame;
+        while (Scheduler.Now < end)
+            Cpu.Step();
+        _audio.Produce();
+    }
 
     /// <summary>Reads memory without side effects or time (automation, the headless runner).</summary>
-    public byte Peek(uint address) => throw new NotImplementedException("T2: GbaBus.Peek");
+    public byte Peek(uint address) => Bus.Peek(address);
+
+    /// <summary>
+    /// Silence at the right rate: the hosts pace emulation by the audio they get, so each frame makes
+    /// SampleRate / FramesPerSecond stereo frames of it, until there is sound emulation.
+    /// </summary>
+    private sealed class SilentAudio(int sampleRate, double framesPerSecond) : IAudioSource
+    {
+        private readonly Lock _lock = new();
+        private readonly double _perFrame = sampleRate / framesPerSecond;
+        private double _pending;
+
+        public int SampleRate => sampleRate;
+
+        public int AvailableFrames
+        {
+            get { lock (_lock) return (int)_pending; }
+        }
+
+        public void Produce()
+        {
+            lock (_lock) _pending = Math.Min(_pending + _perFrame, sampleRate);
+        }
+
+        public int ReadSamples(Span<float> destination)
+        {
+            int frames;
+            lock (_lock)
+            {
+                frames = Math.Min(destination.Length / 2, (int)_pending);
+                _pending -= frames;
+            }
+            destination[..(frames * 2)].Clear();
+            return frames * 2;
+        }
+
+        public void DiscardSamples()
+        {
+            lock (_lock) _pending = 0;
+        }
+    }
 }
