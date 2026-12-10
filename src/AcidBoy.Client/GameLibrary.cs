@@ -15,10 +15,11 @@ namespace AcidBoy.Client;
 /// <param name="PlayTime">Time spent playing, not counting pauses.</param>
 /// <param name="InfoChecked">The name and cover were looked up (found or not), so the lookup isn't repeated.</param>
 /// <param name="Skin">The skin chosen for this game alone (see <see cref="Skins.SkinChoice"/>); null follows the console's or the global one.</param>
+/// <param name="RomExtension">The extension of the ROM copy, such as ".gba"; null in libraries made before it was kept, whose copies are all ".gb".</param>
 public sealed record GameEntry(
     string Sha1, string Title, string FileName, DateTimeOffset Added, DateTimeOffset? LastPlayed = null,
     string? Name = null, GamePlatform? Platform = null, TimeSpan PlayTime = default, bool InfoChecked = false,
-    string? Skin = null)
+    string? Skin = null, string? RomExtension = null)
 {
     /// <summary>The name to show: the database's, else a No-Intro style file name's, else the header title's, without region tags.</summary>
     [JsonIgnore]
@@ -28,17 +29,21 @@ public sealed record GameEntry(
 
 /// <summary>
 /// The games an app keeps in its own storage (the mobile app, where a picked file can't be reopened later):
-/// <c>roms/&lt;sha1&gt;.gb</c>, <c>saves/&lt;sha1&gt;.sav</c> and the list in <c>library.json</c>, all under one folder.
+/// <c>roms/&lt;sha1&gt;.gb</c> (or the game's own extension, such as <c>.gba</c>), <c>saves/&lt;sha1&gt;.sav</c> and the
+/// list in <c>library.json</c>, all under one folder.
 /// </summary>
 public sealed class GameLibrary
 {
     private readonly string _root;
     private readonly string _listPath;
+    private readonly EmulatorFactory _factory;
     private List<GameEntry> _games;
 
-    public GameLibrary(string root, TimeProvider? time = null)
+    /// <param name="factory">The cores that read added games and open them; <see cref="Emulators.Default"/> if null.</param>
+    public GameLibrary(string root, TimeProvider? time = null, EmulatorFactory? factory = null)
     {
         _root = root;
+        _factory = factory ?? Emulators.Default;
         _listPath = Path.Combine(root, "library.json");
         Time = time ?? TimeProvider.System;
         _games = LoadList();
@@ -50,7 +55,7 @@ public sealed class GameLibrary
     public IReadOnlyList<GameEntry> Games =>
         _games.OrderByDescending(g => g.LastPlayed ?? DateTimeOffset.MinValue).ThenByDescending(g => g.Added).ToList();
 
-    public string RomPath(GameEntry game) => Path.Combine(_root, "roms", game.Sha1 + ".gb");
+    public string RomPath(GameEntry game) => Path.Combine(_root, "roms", game.Sha1 + (game.RomExtension ?? ".gb"));
     public string SavePath(GameEntry game) => Path.Combine(_root, "saves", game.Sha1 + ".sav");
 
     /// <summary>The save of a game's second copy, when it is linked with itself on one device (the desktop's ".2.sav").</summary>
@@ -74,7 +79,7 @@ public sealed class GameLibrary
     /// </summary>
     public GameEntry Add(byte[] rom, string fileName)
     {
-        var (_, media) = Emulators.Default.Load(rom); // validates the header and the mapper
+        var (_, media) = _factory.Load(rom); // validates the header and the mapper
         string sha1 = Convert.ToHexStringLower(SHA1.HashData(rom));
         if (_games.FirstOrDefault(g => g.Sha1 == sha1) is { } existing) return existing;
 
@@ -82,7 +87,7 @@ public sealed class GameLibrary
             ? Path.GetFileNameWithoutExtension(fileName)
             : media.Title.Trim();
         var platform = media.Platform;
-        var game = new GameEntry(sha1, title, Path.GetFileName(fileName), Time.GetUtcNow(), Platform: platform);
+        var game = new GameEntry(sha1, title, Path.GetFileName(fileName), Time.GetUtcNow(), Platform: platform, RomExtension: media.RomExtension);
         Directory.CreateDirectory(Path.Combine(_root, "roms"));
         File.WriteAllBytes(RomPath(game), rom);
         _games.Add(game);
@@ -95,7 +100,7 @@ public sealed class GameLibrary
     /// copy of a game linked with itself, which keeps its own save (<see cref="PartnerSavePath"/>).
     /// </summary>
     public EmulatorSession Open(GameEntry game, EmulatorOptions options, bool partner = false) =>
-        new(File.ReadAllBytes(RomPath(game)), partner ? PartnerSavePath(game) : SavePath(game), options);
+        new(File.ReadAllBytes(RomPath(game)), partner ? PartnerSavePath(game) : SavePath(game), options, _factory);
 
     public GameEntry MarkPlayed(GameEntry game) => Update(game, g => g with { LastPlayed = Time.GetUtcNow() });
 
@@ -128,7 +133,7 @@ public sealed class GameLibrary
     {
         try
         {
-            return Emulators.Default.Load(File.ReadAllBytes(RomPath(game))).Media.Platform;
+            return _factory.Load(File.ReadAllBytes(RomPath(game))).Media.Platform;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
         {
