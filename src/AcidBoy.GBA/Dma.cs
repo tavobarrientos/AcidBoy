@@ -205,7 +205,7 @@ public sealed class Dma
         {
             size = 4;
             if (source >= 0x0200_0000) _latch = _bus.Read32(source, access);
-            else _bus.Idle(1); // BIOS and unused memory: the DMA writes its last value again
+            else _bus.Idle(1); // BIOS and unused memory: the DMA writes its last value again (hardware behaviour, not in GBATEK)
             _bus.Write32(dest, _latch, access);
         }
         else
@@ -220,7 +220,7 @@ public sealed class Dma
             _bus.Write16(dest, (ushort)(_latch >> (int)((dest & 2) * 8)), access);
         }
 
-        // GBATEK: a game pak ROM source always increments.
+        // Hardware behaviour (as mGBA and NanoBoyAdvance emulate it, not stated in GBATEK): a game pak ROM source always increments.
         int sourceStep = source is >= 0x0800_0000 and < 0x0E00_0000
             ? size
             : Step((control & SourceControl) >> 7, size);

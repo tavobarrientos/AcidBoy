@@ -145,6 +145,20 @@ public class DmaTests
         Assert.Equal([w0, w1, w2], _bus.Writes.Select(w => w.Address));
     }
 
+    [Theory]
+    [InlineData(0, 0x0200_0000u, 0x0200_0004u, 0x0300_0000u, 0x0300_0004u)]
+    [InlineData(SrcDec | DestDec, 0x0200_0008u, 0x0200_0004u, 0x0300_0008u, 0x0300_0004u)]
+    [InlineData(SrcFixed | DestFixed, 0x0200_0008u, 0x0200_0008u, 0x0300_0008u, 0x0300_0008u)]
+    [InlineData(SrcDec | DestReload, 0x0200_0008u, 0x0200_0004u, 0x0300_0008u, 0x0300_000Cu)]
+    public void Word_Address_Controls_Step_By_Four(ushort mode, uint r0, uint r1, uint w0, uint w1)
+    {
+        Setup(3, r0, w0, 2, (ushort)(Enable | Word | mode));
+        _scheduler.Advance(2);
+
+        Assert.Equal([r0, r1], _bus.Reads.Select(r => r.Address));
+        Assert.Equal([w0, w1], _bus.Writes.Select(w => w.Address));
+    }
+
     [Fact]
     public void A_Game_Pak_Source_Always_Increments()
     {
