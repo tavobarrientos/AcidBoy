@@ -2,6 +2,8 @@ using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GB.Cartridges;
 using AcidBoy.GB.Hardware;
+using AcidBoy.GBA;
+using AcidBoy.Tests.GBA;
 
 namespace AcidBoy.Tests.Client;
 
@@ -111,4 +113,73 @@ public sealed class EmulatorSessionTests : IDisposable
         Assert.Equal(0x5A, ReadRam(session));
         Assert.False(File.Exists(session.SavePath)); // a reset doesn't save by itself
     }
+    /// <summary>
+    /// A GBA ROM with an SRAM ID string whose program adds 1 to the SRAM byte at 0x10 and stops: a fresh SRAM (0xFF)
+    /// becomes 0x00, and a save loaded before the first frame becomes 0x01.
+    /// </summary>
+    internal static byte[] GbaSramRom()
+    {
+        var rom = GbaTestRoms.Create(
+        [
+            ArmAsm.Mov(0, 0x0E000000),
+            ArmAsm.Ldrb(1, 0, 0x10),
+            ArmAsm.Add(1, 1, ArmAsm.Imm(1)),
+            ArmAsm.Strb(1, 0, 0x10),
+            GbaTestRoms.ArmBranchToSelf,
+        ]);
+        "SRAM_V113"u8.CopyTo(rom.AsSpan(0x300));
+        return rom;
+    }
+
+    private static byte GbaSram(EmulatorSession session, uint address) =>
+        ((GbaCartridge)session.Media).SaveChip!.Peek(address);
+
+    [Fact]
+    public void A_Gba_Session_Writes_Its_Save_Next_To_The_Rom_And_Loads_It_Before_The_First_Frame()
+    {
+        string romPath = Path.Combine(_folder, "game.gba");
+        File.WriteAllBytes(romPath, GbaSramRom());
+
+        var session = new EmulatorSession(romPath, new EmulatorOptions(), factory: Emulators.WithExperimental);
+        Assert.Equal(Path.Combine(_folder, "game.sav"), session.SavePath);
+        Assert.True(session.Media.HasBattery);
+        session.SaveIfDirty();
+        Assert.False(File.Exists(session.SavePath)); // nothing written yet
+
+        session.Emulator.RunFrame();
+        Assert.Equal(0x00, GbaSram(session, 0x10));
+        Assert.True(session.Media.SaveDirty);
+        session.SaveIfDirty();
+        Assert.False(session.Media.SaveDirty);
+        byte[] file = File.ReadAllBytes(session.SavePath);
+        Assert.Equal(0x8000, file.Length);
+        Assert.Equal(0x00, file[0x10]);
+
+        var reloaded = new EmulatorSession(romPath, new EmulatorOptions(), factory: Emulators.WithExperimental);
+        Assert.Equal(0x00, GbaSram(reloaded, 0x10));
+        reloaded.Emulator.RunFrame();
+        Assert.Equal(0x01, GbaSram(reloaded, 0x10));
+        reloaded.SaveIfDirty();
+        Assert.Equal(0x01, File.ReadAllBytes(session.SavePath)[0x10]);
+    }
+
+    [Fact]
+    public void A_Gba_Eeprom_Of_Unknown_Size_Writes_No_File_Even_When_Forced()
+    {
+        var rom = GbaTestRoms.Create();
+        "EEPROM_V124"u8.CopyTo(rom.AsSpan(0x300));
+        string savePath = Path.Combine(_folder, "eeprom.sav");
+
+        var session = new EmulatorSession(rom, savePath, new EmulatorOptions(), Emulators.WithExperimental);
+        Assert.True(session.Media.HasBattery);
+        session.SaveIfDirty(force: true);
+        Assert.False(File.Exists(savePath));
+
+        File.WriteAllBytes(savePath, new byte[Eeprom512]);
+        var reloaded = new EmulatorSession(rom, savePath, new EmulatorOptions(), Emulators.WithExperimental);
+        reloaded.SaveIfDirty(force: true);
+        Assert.Equal(Eeprom512, new FileInfo(savePath).Length); // a 512-byte save stays 512 bytes
+    }
+
+    private const int Eeprom512 = 0x200;
 }
