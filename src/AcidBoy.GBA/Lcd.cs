@@ -123,6 +123,16 @@ public sealed class Lcd
 
     private void RenderLine(int line) => Ppu.RenderLine(line, _dispCnt, FrameBuffer.AsSpan(line * Width, Width));
 
+    /// <summary><see cref="Color"/> of every BGR555 value (bit 15 clear), built once: index it with <c>color &amp; 0x7FFF</c>.</summary>
+    internal static readonly uint[] ColorTable = BuildColorTable();
+
+    private static uint[] BuildColorTable()
+    {
+        var table = new uint[0x8000];
+        for (int i = 0; i < table.Length; i++) table[i] = Color((ushort)i);
+        return table;
+    }
+
     /// <summary>BGR555 to 0xAABBGGRR, expanding each 5-bit channel to 8 bits.</summary>
     public static uint Color(ushort bgr555)
     {
