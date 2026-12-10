@@ -18,9 +18,10 @@ public sealed class GbaCartridge : IGameMedia
     private const int FixedValueOffset = 0xB2, FixedValue = 0x96;
     private const int ComplementOffset = 0xBD;
 
-    private GbaCartridge(byte[] rom)
+    private GbaCartridge(byte[] rom, TimeProvider time)
     {
         Rom = rom;
+        Time = time;
         Title = ReadText(rom, TitleOffset, TitleLength);
         GameCode = ReadText(rom, GameCodeOffset, GameCodeLength);
         SaveType = DetectSaveType(rom);
@@ -42,6 +43,15 @@ public sealed class GbaCartridge : IGameMedia
 
     /// <summary>The four-letter game code at 0xAC, such as "AXVE".</summary>
     public string GameCode { get; }
+
+    /// <summary>Wall-clock time for the game pak's real-time clock (the system clock unless a test passes one).</summary>
+    public TimeProvider Time { get; }
+
+    /// <summary>
+    /// True when the game pak has the Seiko S-3511 real-time clock on its GPIO port (Pokemon Ruby, Sapphire, Emerald,
+    /// Boktai...). CONTRACT (phase 5, T0): agent D detects it; until then false.
+    /// </summary>
+    public bool HasRtc => false;
 
     /// <summary>The backup memory, from the ID string the save library left in the ROM.</summary>
     public SaveType SaveType { get; }
@@ -118,14 +128,14 @@ public sealed class GbaCartridge : IGameMedia
     }
 
     /// <exception cref="NotSupportedException">The ROM isn't a GBA ROM or is larger than 32 MiB.</exception>
-    public static GbaCartridge Load(byte[] rom)
+    public static GbaCartridge Load(byte[] rom, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(rom);
         if (!HasValidHeader(rom))
             throw new NotSupportedException("Not a Game Boy Advance ROM.");
         if (rom.Length > MaxRomSize)
             throw new NotSupportedException("The ROM is larger than 32 MiB, the most a Game Boy Advance game pak can hold.");
-        return new GbaCartridge(rom);
+        return new GbaCartridge(rom, time ?? TimeProvider.System);
     }
 
     private static string ReadText(byte[] rom, int offset, int length)
