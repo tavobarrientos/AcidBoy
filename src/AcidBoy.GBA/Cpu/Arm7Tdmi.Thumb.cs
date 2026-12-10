@@ -107,16 +107,19 @@ public sealed partial class Arm7Tdmi
             case 0x1: d ^= s; SetNZ(d); break;
             case 0x2:
                 _bus.Idle(1);
+                _fetchAccess = CodeN;
                 d = ShiftByRegister(0, d, (int)(s & 0xFF), ref carry);
                 SetNZC(d, carry);
                 break;
             case 0x3:
                 _bus.Idle(1);
+                _fetchAccess = CodeN;
                 d = ShiftByRegister(1, d, (int)(s & 0xFF), ref carry);
                 SetNZC(d, carry);
                 break;
             case 0x4:
                 _bus.Idle(1);
+                _fetchAccess = CodeN;
                 d = ShiftByRegister(2, d, (int)(s & 0xFF), ref carry);
                 SetNZC(d, carry);
                 break;
@@ -124,6 +127,7 @@ public sealed partial class Arm7Tdmi
             case 0x6: d = SubtractWithCarry(d, s, true); break;
             case 0x7:
                 _bus.Idle(1);
+                _fetchAccess = CodeN;
                 d = ShiftByRegister(3, d, (int)(s & 0xFF), ref carry);
                 SetNZC(d, carry);
                 break;
@@ -135,6 +139,7 @@ public sealed partial class Arm7Tdmi
             case 0xD:
                 // MUL Rd, Rs = MULS Rd, Rs, Rd: the early termination looks at Rd.
                 _bus.Idle(MultiplyCycles(d, true));
+                _fetchAccess = CodeN;
                 d *= s;
                 SetNZ(d);
                 break;

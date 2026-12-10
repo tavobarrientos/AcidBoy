@@ -522,4 +522,45 @@ public class CpuArmTests
     }
 
     private static uint Mvn(int rd, Operand operand) => Data(Op.Mvn, rd, 0, operand);
+
+    [Fact]
+    public void Ldr_From_Pc_Reads_Plus_8()
+    {
+        var h = CpuHarness.Arm(Ldr(0, Pc, 4), Nop, Nop, 0x12345678).Run();
+        Assert.Equal(0x12345678u, h.R[0]);
+    }
+
+    [Fact]
+    public void S_To_Pc_In_User_Mode_Sets_The_Flags()
+    {
+        // User and System have no SPSR to restore: MOVS PC sets N, Z and C as any MOVS.
+        var h = CpuHarness.Arm(CpuMode.User, Data(Op.Mov, Pc, 0, Imm(0), s: true));
+        h.Run();
+        Assert.True(h.Flag(FlagZ));
+        Assert.Equal(CpuMode.User, h.Cpu.Mode);
+        Assert.Equal(0u, h.Cpu.ExecutingAddress);
+    }
+
+    [Fact]
+    public void Msr_Keeps_Mode_Bit_4_Set()
+    {
+        var h = CpuHarness.Arm(CpuMode.Supervisor, Msr(0, fields: 1));
+        h.R[0] = 0x02; // IRQ without bit 4
+        h.Run();
+        Assert.Equal(CpuMode.Irq, h.Cpu.Mode);
+    }
+
+    [Fact]
+    public void Multiplies_And_Swp_Read_Pc_As_Plus_12()
+    {
+        var h = CpuHarness.Arm(Mla(0, 1, 2, Pc));
+        (h.R[1], h.R[2]) = (0, 0);
+        h.Run();
+        Assert.Equal(CpuHarness.CodeAddress + 12, h.R[0]);
+
+        h = CpuHarness.Arm(Swp(1, Pc, 0));
+        h.R[0] = Data;
+        h.Run();
+        Assert.Equal(CpuHarness.CodeAddress + 12, h.Bus.Peek32(Data));
+    }
 }

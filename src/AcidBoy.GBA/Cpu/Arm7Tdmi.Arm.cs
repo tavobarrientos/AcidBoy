@@ -89,6 +89,7 @@ public sealed partial class Arm7Tdmi
     {
         // The shift amount is read in an extra internal cycle, by which time PC has moved on: PC reads as + 12.
         _bus.Idle(1);
+        _fetchAccess = CodeN;
         uint rm = op & 0xF, rn = (op >> 16) & 0xF;
         uint m = rm == 15 ? _r[15] + 4 : _r[rm];
         uint n = rn == 15 ? _r[15] + 4 : _r[rn];
@@ -159,6 +160,7 @@ public sealed partial class Arm7Tdmi
             cycles++;
         }
         _bus.Idle(cycles);
+        _fetchAccess = CodeN;
         if ((op & (1u << 20)) != 0) SetNZ(result);
         WriteRegister((int)((op >> 16) & 0xF), result);
     }
@@ -176,9 +178,11 @@ public sealed partial class Arm7Tdmi
             cycles++;
         }
         _bus.Idle(cycles);
+        _fetchAccess = CodeN;
         if ((op & (1u << 20)) != 0)
             _cpsr = (_cpsr & ~(FlagN | FlagZ)) | ((uint)(result >> 32) & FlagN) | (result == 0 ? FlagZ : 0);
-        WriteRegister(lo, (uint)result);
+        // RdHi is written last, so it wins when both name the same register (and PC refills once).
+        if (lo != hi) WriteRegister(lo, (uint)result);
         WriteRegister(hi, (uint)(result >> 32));
     }
 

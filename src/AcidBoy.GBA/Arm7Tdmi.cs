@@ -25,8 +25,9 @@ public enum CpuMode : uint
 /// </para>
 /// <para>
 /// Fetch access rule (the bus's ROM timing depends on it): a code fetch is sequential, except the first fetch after
-/// an instruction that accessed data memory (LDR/STR/LDM/STM/SWP and the Thumb equivalents), which is
-/// non-sequential, and the refill after a branch, which is non-sequential then sequential.
+/// an instruction that accessed data memory (LDR/STR/LDM/STM/SWP and the Thumb equivalents) or spent internal
+/// cycles (shifts by register, multiplies), which is non-sequential, and the refill after a branch, which is
+/// non-sequential then sequential. This matches NanoBoyAdvance, checked with the SingleStepTests vectors.
 /// </para>
 /// <para>Decoding goes through lookup tables built once (see <c>Cpu/</c>): 4096 ARM entries, 1024 Thumb entries.</para>
 /// </remarks>

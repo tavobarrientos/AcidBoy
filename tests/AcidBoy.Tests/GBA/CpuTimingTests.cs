@@ -114,4 +114,20 @@ public class CpuTimingTests
         h.Run();
         Assert.Equal((1L, 1L, 0L), Cycles(h));
     }
+
+    [Fact]
+    public void Internal_Cycles_Make_The_Next_Fetch_Nonsequential()
+    {
+        var h = CpuHarness.Arm(Mov(0, RegShift(1, Shift.Lsl, 2)), Mul(3, 1, 2), Mov(0, 1), Nop);
+        h.Bus.Record = true;
+        h.Run(4);
+
+        var fetches = h.Bus.Accesses.Where(a => (a.Access & Access.Code) != 0).Select(a => a.Access & Access.Sequential).ToArray();
+        Assert.Equal([Access.Sequential, Access.NonSequential, Access.NonSequential, Access.Sequential], fetches);
+
+        var t = CpuHarness.Thumb(T.Alu(T.AluOp.Lsl, 0, 1), T.Mov(0, 1));
+        t.Bus.Record = true;
+        t.Run(2);
+        Assert.Equal(Access.NonSequential | Access.Code, t.Bus.Accesses[^1].Access);
+    }
 }
