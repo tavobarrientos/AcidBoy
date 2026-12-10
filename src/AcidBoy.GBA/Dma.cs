@@ -43,6 +43,7 @@ public sealed class Dma
     private readonly uint[] _source = new uint[4];
     private readonly uint[] _dest = new uint[4];
     private readonly int[] _remaining = new int[4];
+    private readonly int[] _latchedCount = new int[4];
     private readonly bool[] _fresh = new bool[4];
     private readonly long[] _startAt = new long[4];
 
@@ -105,7 +106,7 @@ public sealed class Dma
             int size = (value & Word) != 0 ? 4 : 2;
             _source[ch] = _sad[ch] & SourceMask[ch] & (uint)~(size - 1);
             _dest[ch] = _dad[ch] & DestMask[ch] & (uint)~(size - 1);
-            _remaining[ch] = LatchedCount(ch);
+            _remaining[ch] = _latchedCount[ch] = CountOf(ch);
             if (TimingOf(value) == TimingImmediate)
             {
                 _startAt[ch] = _scheduler.Now + StartDelay;
@@ -123,7 +124,13 @@ public sealed class Dma
         }
     }
 
-    private int LatchedCount(int ch)
+    /// <summary>
+    /// The number of units the channel latched when it was last enabled (0 in the count register means the maximum).
+    /// The EEPROM uses DMA3's to tell its address width.
+    /// </summary>
+    public int LatchedCount(int ch) => _latchedCount[ch];
+
+    private int CountOf(int ch)
     {
         int count = _count[ch] & CountMask[ch];
         return count == 0 ? CountMask[ch] + 1 : count;
@@ -241,7 +248,7 @@ public sealed class Dma
         ushort control = _control[ch];
         if ((control & Repeat) != 0 && TimingOf(control) != TimingImmediate)
         {
-            _remaining[ch] = LatchedCount(ch);
+            _remaining[ch] = _latchedCount[ch] = CountOf(ch);
             if ((control & DestControl) >> 5 == IncrementReload)
                 _dest[ch] = _dad[ch] & DestMask[ch] & (uint)~((control & Word) != 0 ? 3 : 1);
         }
