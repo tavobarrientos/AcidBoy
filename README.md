@@ -112,7 +112,7 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
 | AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
-| Game Boy Advance | The core is planned, and `.gba` files are refused with "Not a Game Boy ROM" until it lands. The apps are ready for it: the file browser and the mobile library take `.gba` files, L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. The cores sit behind one facade (`AcidBoy.Core`), so the GBA core only has to be registered next to the Game Boy one |
+| Game Boy Advance | The core is planned, and `.gba` files are refused with "Not a Game Boy ROM" until it lands. The apps are ready for it: the desktop file browser lists `.gba` files, the mobile library has room for them (32 MiB, the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. The cores sit behind one facade (`AcidBoy.Core`), so the GBA core only has to be registered next to the Game Boy one |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 **Verified with:**
