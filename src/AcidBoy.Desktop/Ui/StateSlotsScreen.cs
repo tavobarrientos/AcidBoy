@@ -14,6 +14,8 @@ internal sealed class StateSlotsScreen(string title, Func<int, SaveStateHeader?>
 
     protected override float SideWidth(float panelWidth) => MathF.Round(panelWidth * 0.42f);
 
+    protected override int MinRows => 6; // room for the picture
+
     protected override void DrawSide(Rectangle area)
     {
         if (Items.Count == 0 || headerAt(Math.Clamp(Selected, 0, Items.Count - 1)) is not { } header)

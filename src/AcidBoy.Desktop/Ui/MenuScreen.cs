@@ -149,12 +149,15 @@ internal class MenuScreen
 
     // ------------------------------------------------------------------ layout & drawing
 
-    private static Rectangle Panel(int itemCount)
+    /// <summary>The panel is at least this many rows tall (room for <see cref="DrawSide"/>).</summary>
+    protected virtual int MinRows => 1;
+
+    private Rectangle Panel(int itemCount)
     {
         int screenWidth = Raylib.GetRenderWidth();
         int screenHeight = Raylib.GetRenderHeight();
         float width = Math.Min(MaxPanelWidth, screenWidth - 32);
-        float wanted = HeaderHeight + Math.Max(itemCount, 1) * RowHeight + FooterHeight + 16;
+        float wanted = HeaderHeight + Math.Max(itemCount, MinRows) * RowHeight + FooterHeight + 16;
         float height = Math.Min(wanted, screenHeight - 32);
         return new Rectangle((screenWidth - width) / 2f, (screenHeight - height) / 2f, width, height);
     }
