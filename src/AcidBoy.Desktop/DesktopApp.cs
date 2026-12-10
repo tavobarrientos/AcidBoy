@@ -151,6 +151,7 @@ internal sealed class DesktopApp
         {
             HandleDroppedFiles();
             _input.Update();
+            _input.ShouldersAreButtons = _session is { } running && Buttons.HasShoulders(running.Emulator.Family);
             _ui.Poll(_input);
             if (_menu.IsOpen) _menu.Update(_ui);
             else if (_chat.IsOpen) _chat.Update(_ui);
@@ -324,17 +325,9 @@ internal sealed class DesktopApp
     /// <summary>Copies one input player's controls to a console's joypad. Returns true if anything is held.</summary>
     private bool SetButtons(IEmulator emulator, int inputPlayer, int gamePlayer = 0)
     {
-        Span<bool> state = stackalloc bool[Buttons.GameBoyCount];
-        bool Down(InputAction a) => _input.ActionDown(a, inputPlayer);
-
-        state[(int)Button.Right] = Down(InputAction.Right);
-        state[(int)Button.Left] = Down(InputAction.Left);
-        state[(int)Button.Up] = Down(InputAction.Up);
-        state[(int)Button.Down] = Down(InputAction.Down);
-        state[(int)Button.A] = Down(InputAction.A);
-        state[(int)Button.B] = Down(InputAction.B);
-        state[(int)Button.Start] = Down(InputAction.Start);
-        state[(int)Button.Select] = Down(InputAction.Select);
+        // Every button: the Game Boy core ignores L and R.
+        Span<bool> state = stackalloc bool[Buttons.Count];
+        for (int b = 0; b < state.Length; b++) state[b] = _input.ActionDown(InputActions.ForButton((Button)b), inputPlayer);
 
         bool anyHeld = false;
         foreach (bool held in state) anyHeld |= held;

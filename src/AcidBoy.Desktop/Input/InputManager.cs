@@ -144,12 +144,18 @@ internal sealed class InputManager : IDisposable
     /// <summary>True while any key or controller button bound to the action is held by the player.</summary>
     public bool ActionDown(InputAction action, int player = 0) => ActionDown(action, player, includeKeyboard: player == 0);
 
+    /// <summary>
+    /// True while the running game has the L and R buttons (Game Boy Advance games). Their keys and controls then
+    /// drive only L and R, not the hotkeys they share (by default the right shoulder also fast-forwards).
+    /// </summary>
+    public bool ShouldersAreButtons { get; set; }
+
     /// <summary>Like <see cref="ActionDown(InputAction, int)"/>, choosing whether the keyboard counts.</summary>
     public bool ActionDown(InputAction action, int player, bool includeKeyboard)
     {
         if (includeKeyboard)
             foreach (var key in _settings.KeysFor(action))
-                if (Raylib.IsKeyDown(key)) return true;
+                if (Raylib.IsKeyDown(key) && !TakenByShoulders(action, key)) return true;
 
         var inputs = _settings.PadInputsFor(action);
         if (inputs.Length == 0) return false;
@@ -157,7 +163,7 @@ internal sealed class InputManager : IDisposable
         {
             if (pad.Player != player) continue;
             foreach (var input in inputs)
-                if (pad.IsDown(input)) return true;
+                if (pad.IsDown(input) && !TakenByShoulders(action, input)) return true;
         }
         return false;
     }
@@ -167,17 +173,26 @@ internal sealed class InputManager : IDisposable
     {
         if (player == 0)
             foreach (var key in _settings.KeysFor(action))
-                if (Raylib.IsKeyPressed(key)) return true;
+                if (Raylib.IsKeyPressed(key) && !TakenByShoulders(action, key)) return true;
 
         var inputs = _settings.PadInputsFor(action);
         foreach (var pad in _pads)
         {
             if (pad.Player != player) continue;
             foreach (var input in inputs)
-                if (pad.Pressed(input)) return true;
+                if (pad.Pressed(input) && !TakenByShoulders(action, input)) return true;
         }
         return false;
     }
+
+    /// <summary>True when a hotkey's key is also L's or R's while the game uses them (see <see cref="ShouldersAreButtons"/>).</summary>
+    private bool TakenByShoulders(InputAction action, KeyboardKey key) =>
+        ShouldersAreButtons && !action.IsGameButton()
+        && (_settings.KeysFor(InputAction.L).Contains(key) || _settings.KeysFor(InputAction.R).Contains(key));
+
+    private bool TakenByShoulders(InputAction action, PadInput input) =>
+        ShouldersAreButtons && !action.IsGameButton()
+        && (_settings.PadInputsFor(InputAction.L).Contains(input) || _settings.PadInputsFor(InputAction.R).Contains(input));
 
     /// <summary>True if any player is using a controller (players 2-4 only matter in SGB games).</summary>
     public bool HasPlayer(int player) => player == 0 || _pads.Any(p => p.Player == player);

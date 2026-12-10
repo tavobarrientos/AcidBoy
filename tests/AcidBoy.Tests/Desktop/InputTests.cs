@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.Desktop;
 using AcidBoy.Desktop.Input;
 
@@ -102,6 +103,58 @@ public class InputManagerTests
         p1.Held.Add(PadInput.LeftStickLeft);
         input.Update();
         Assert.True(input.ActionDown(InputAction.Left, 0));
+    }
+
+    [Fact]
+    public void Shoulders_Fast_Forward_In_Game_Boy_Games()
+    {
+        var (input, backend, _) = Create(); // default bindings: the right shoulder is R and fast-forward
+        var pad = new FakePad("pad");
+        backend.Pads.Add(pad);
+        input.Update();
+
+        pad.Held.Add(PadInput.RightShoulder);
+        input.Update();
+        Assert.True(input.ActionDown(InputAction.FastForward));
+        Assert.True(input.ActionPressed(InputAction.FastForward));
+    }
+
+    [Fact]
+    public void Shoulders_Are_L_And_R_In_Games_That_Have_Them()
+    {
+        var (input, backend, settings) = Create();
+        settings.PadBindings[InputAction.Pause] = [PadInput.LeftShoulder];
+        var pad = new FakePad("pad");
+        backend.Pads.Add(pad);
+        input.ShouldersAreButtons = true;
+        input.Update();
+
+        pad.Held.UnionWith([PadInput.RightShoulder, PadInput.LeftShoulder]);
+        input.Update();
+        Assert.True(input.ActionDown(InputAction.R));
+        Assert.True(input.ActionDown(InputAction.L));
+        Assert.False(input.ActionDown(InputAction.FastForward));
+        Assert.False(input.ActionPressed(InputAction.FastForward));
+        Assert.False(input.ActionPressed(InputAction.Pause)); // no hotkey on a shoulder
+
+        pad.Held.Add(PadInput.RightTrigger); // fast-forward keeps its trigger
+        input.Update();
+        Assert.True(input.ActionDown(InputAction.FastForward));
+
+        input.ShouldersAreButtons = false;
+        Assert.True(input.ActionDown(InputAction.Pause)); // back to a Game Boy game
+    }
+
+    [Fact]
+    public void Game_Buttons_Match_The_Console_Buttons()
+    {
+        for (int b = 0; b < Buttons.Count; b++)
+        {
+            var action = InputActions.ForButton((Button)b);
+            Assert.Equal(((Button)b).ToString(), action.ToString());
+            Assert.True(action.IsGameButton());
+        }
+        Assert.False(InputAction.FastForward.IsGameButton());
     }
 
     [Fact]
