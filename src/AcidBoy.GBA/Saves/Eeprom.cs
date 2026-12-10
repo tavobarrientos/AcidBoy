@@ -9,6 +9,12 @@ namespace AcidBoy.GBA.Saves;
 /// </list>
 /// The chip doesn't say its size: the address is 6 bits wide (512 bytes) or 14 bits (8 KB, of which the lower
 /// 10 count). It is told by DMA3's latched count at the first request: 9 or 73 units mean 6 bits, 17 or 81 mean 14.
+/// An imported .sav also tells it (512 bytes or less: 6 bits; more: 14) until the game's first request says otherwise.
+/// <para>
+/// .sav layout: the raw chip, 512 bytes or 8 KB, as mGBA, VBA-M and NanoBoyAdvance write it. While the size is still
+/// unknown (nothing imported, no request the DMA count explains) and nothing was written, <see cref="Export"/> gives
+/// nothing, so no file is created and a later 512-byte save isn't turned into 8 KB.
+/// </para>
 /// </summary>
 public sealed class Eeprom : ISaveChip
 {
@@ -18,6 +24,8 @@ public sealed class Eeprom : ISaveChip
 
     private readonly byte[] _data = new byte[LargeSize];
     private int _addressBits; // 0 until known
+    private bool _sizeFromGame; // told by the DMA count, which overrides an imported file's size
+    private bool _written;
 
     // The request being shifted in.
     private int _bitCount, _command, _width;
@@ -39,7 +47,7 @@ public sealed class Eeprom : ISaveChip
     /// <summary>6 (512 bytes) or 14 (8 KB) once known, otherwise 0.</summary>
     public int AddressBits => _addressBits;
 
-    /// <summary>The size the chip turned out to be; 8 KB while it isn't known.</summary>
+    /// <summary>The size the chip turned out to be; 8 KB while it isn't known (the most it can hold).</summary>
     public int Size => _addressBits == 6 ? SmallSize : LargeSize;
 
     public byte Read(uint address)
@@ -91,6 +99,7 @@ public sealed class Eeprom : ISaveChip
         }
 
         int offset = (int)(_address & BlockMask()) * 8;
+        _written = true;
         for (int i = 0; i < 8; i++)
         {
             byte b = (byte)(_value >> (56 - 8 * i));
@@ -109,14 +118,19 @@ public sealed class Eeprom : ISaveChip
             return;
         }
         _readPos = ReadLength; // a new request ends any read in progress
-        if (_addressBits == 0)
+        if (!_sizeFromGame)
         {
-            _addressBits = (DmaCount?.Invoke() ?? 0) switch
+            int bits = (DmaCount?.Invoke() ?? 0) switch
             {
                 9 or 73 => 6,
                 17 or 81 => 14,
                 _ => 0,
             };
+            if (bits != 0)
+            {
+                _addressBits = bits;
+                _sizeFromGame = true;
+            }
         }
         _width = _addressBits == 0 ? 14 : _addressBits;
     }
@@ -138,12 +152,17 @@ public sealed class Eeprom : ISaveChip
         _readPos = ReadLength;
     }
 
-    public byte[] Export() => _data.AsSpan(0, Size).ToArray();
+    /// <summary>A copy of the chip at its size; empty while the size is unknown and nothing was written.</summary>
+    public byte[] Export() => _addressBits == 0 && !_written ? [] : _data.AsSpan(0, Size).ToArray();
 
-    /// <summary>Loads a .sav image; a 512-byte one also tells the chip's size.</summary>
+    /// <summary>
+    /// Loads a .sav image: shorter images fill the start, longer ones are cut at 8 KB. Unless the game already told
+    /// the size, 512 bytes or less make a 512-byte chip and more an 8 KB one.
+    /// </summary>
     public void Import(ReadOnlySpan<byte> data)
     {
-        if (_addressBits == 0 && data.Length > 0) _addressBits = data.Length <= SmallSize ? 6 : 14;
+        if (data.Length == 0) return;
+        if (!_sizeFromGame) _addressBits = data.Length <= SmallSize ? 6 : 14;
         data[..Math.Min(data.Length, LargeSize)].CopyTo(_data);
     }
 }

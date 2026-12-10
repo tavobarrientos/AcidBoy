@@ -99,9 +99,10 @@ public class CartridgeTests
     }
 
     [Fact]
-    public void Save_Data_Goes_Through_The_Chip_But_There_Is_No_Battery_Yet()
+    public void Save_Data_Goes_Through_The_Chip_And_A_Chip_Means_A_Battery()
     {
         var cartridge = GbaCartridge.Load(RomWithId("SRAM_V113", 0x1000));
+        Assert.True(cartridge.HasBattery);
         var image = new byte[Sram.Size];
         image[5] = 0x42;
         cartridge.ImportSaveData(image);
@@ -113,13 +114,13 @@ public class CartridgeTests
         Assert.Equal(0x43, cartridge.ExportSaveData()[6]);
         cartridge.SaveDirty = false;
         Assert.False(cartridge.SaveChip.Dirty);
-        Assert.False(cartridge.HasBattery); // phase 6 turns it on
     }
 
     [Fact]
     public void Without_A_Chip_There_Is_Nothing_To_Save()
     {
         var cartridge = GbaCartridge.Load(Rom());
+        Assert.False(cartridge.HasBattery);
         Assert.Empty(cartridge.ExportSaveData());
         cartridge.ImportSaveData([1, 2, 3]);
         cartridge.SaveDirty = true;
