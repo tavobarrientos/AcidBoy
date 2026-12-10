@@ -102,9 +102,14 @@ internal static unsafe class Program
             emulator.RunFrame();
             emulator.Audio.DiscardSamples();
 
-            if (gba is not null && jsmolka!.Observe(gba, gba.Cpu.ExecutingAddress, gba.Cpu.Thumb, gba.Interrupts.WakeLine))
+            if (gba is not null && jsmolka is not null && jsmolka.Observe(gba, gba.Cpu.ExecutingAddress, gba.Cpu.Thumb, IrqWillBeTaken(gba)))
             {
                 Console.WriteLine(JsmolkaCheck.Report(gba.Cpu.R[resultRegister]));
+                if (options.Benchmark) // a benchmark runs its whole time; the ROM's final loop still runs the system
+                {
+                    jsmolka = null;
+                    continue;
+                }
                 for (int i = 0; i < 10; i++, frame++) // let the ROM finish drawing its result
                 {
                     emulator.RunFrame();
@@ -141,6 +146,13 @@ internal static unsafe class Program
 
         return 0;
     }
+
+    /// <summary>
+    /// True when an interrupt could still take the CPU off its branch to self: IME on, an enabled flag raised and
+    /// IRQs unmasked in CPSR. bios.gba ends with IME off and the VBlank flag left raised, which never fires.
+    /// </summary>
+    private static bool IrqWillBeTaken(GameBoyAdvance gba) =>
+        gba.Interrupts.IrqLine && (gba.Cpu.Cpsr & Arm7Tdmi.FlagI) == 0;
 
     /// <summary>The <c>--benchmark</c> line: emulated frames, wall time, frames per second and speed against real time.</summary>
     internal static string BenchmarkReport(int frames, double framesPerSecond, TimeSpan wallTime, int gen0Collections)
