@@ -17,7 +17,11 @@ public static class HardwareModels
     public static bool IsValid(string? name) =>
         name is not null && (name.Equals(Auto, StringComparison.OrdinalIgnoreCase) || HardwareModel.FromName(name) is not null);
 
-    /// <summary>"CGB - Game Boy Color", or "Auto".</summary>
-    public static string Describe(string? name) =>
-        Parse(name) is { } model ? $"{model.ShortName} - {model.Name}" : "Auto";
+    /// <summary>"CGB - Game Boy Color", or "Auto". The AGB says it runs Game Boy Color games: it isn't GBA emulation.</summary>
+    public static string Describe(string? name) => Parse(name) switch
+    {
+        null => "Auto",
+        { } model when model == HardwareModel.Agb => $"{model.ShortName} - Game Boy Color games on a GBA",
+        { } model => $"{model.ShortName} - {model.Name}",
+    };
 }
