@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.GB.Hardware;
 
 namespace AcidBoy.GB;
@@ -105,6 +106,63 @@ public sealed class Ppu
 
     /// <summary>Set on entering HBlank; consumed by the CGB HBlank DMA.</summary>
     internal bool HBlankStarted { get; set; }
+
+    /// <summary>
+    /// Saves memory, registers, timing and both frame buffers. The buffers' contents are copied, never their
+    /// references, so <see cref="FrameBuffer"/> spans and the Super Game Boy's view stay valid.
+    /// </summary>
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("PPU ", 1);
+        w.Write(Vram);
+        w.Write(Oam);
+        w.Write(_bgPaletteRam);
+        w.Write(_objPaletteRam);
+        w.Write(_front);
+        w.Write(_back);
+        w.Write(_shadeFront);
+        w.Write(_shadeBack);
+        w.Write(_lcdc); w.Write(_stat); w.Write(_scy); w.Write(_scx); w.Write(_ly); w.Write(_lyc);
+        w.Write(_bgp); w.Write(_obp0); w.Write(_obp1); w.Write(_wy); w.Write(_wx);
+        w.Write(_vramBank);
+        w.Write(_bcps);
+        w.Write(_ocps);
+        w.Write(_dot);
+        w.Write(_statLine);
+        w.Write(_windowLine);
+        w.Write(_windowYTriggered);
+        w.Write((byte)Mode);
+        w.Write(FrameCompleted);
+        w.Write(HBlankStarted);
+        w.EndChunk();
+    }
+
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("PPU ", 1);
+        r.ReadInto<byte>(Vram);
+        r.ReadInto<byte>(Oam);
+        r.ReadInto<byte>(_bgPaletteRam);
+        r.ReadInto<byte>(_objPaletteRam);
+        r.ReadInto<uint>(_front);
+        r.ReadInto<uint>(_back);
+        r.ReadInto<byte>(_shadeFront);
+        r.ReadInto<byte>(_shadeBack);
+        _lcdc = r.ReadByte(); _stat = (byte)(r.ReadByte() & 0x78); _scy = r.ReadByte(); _scx = r.ReadByte();
+        _ly = (byte)Math.Min((int)r.ReadByte(), LinesPerFrame - 1); _lyc = r.ReadByte();
+        _bgp = r.ReadByte(); _obp0 = r.ReadByte(); _obp1 = r.ReadByte(); _wy = r.ReadByte(); _wx = r.ReadByte();
+        _vramBank = r.ReadInt32() & _vramBankMask;
+        _bcps = r.ReadInt32() & 0xBF;
+        _ocps = r.ReadInt32() & 0xBF;
+        _dot = Math.Clamp(r.ReadInt32(), 0, DotsPerLine - 1);
+        _statLine = r.ReadBool();
+        _windowLine = r.ReadInt32() & 0xFF;
+        _windowYTriggered = r.ReadBool();
+        Mode = (PpuMode)(r.ReadByte() & 0x03);
+        FrameCompleted = r.ReadBool();
+        HBlankStarted = r.ReadBool();
+        r.EndChunk();
+    }
 
     internal void InitializePostBoot()
     {

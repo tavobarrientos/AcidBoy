@@ -77,6 +77,31 @@ public abstract class Cartridge : IGameMedia
         RamDirty = false;
     }
 
+    /// <summary>Saves the RAM and the mapper's registers in one chunk.</summary>
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("CART", 1);
+        w.Write(Ram);
+        SaveMapper(w);
+        w.EndChunk();
+    }
+
+    /// <summary>Loads the RAM and the mapper's registers, and marks the battery save as changed.</summary>
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("CART", 1);
+        r.ReadInto<byte>(Ram);
+        LoadMapper(r);
+        r.EndChunk();
+        RamDirty = true;
+    }
+
+    /// <summary>Writes the mapper's own registers (after the RAM).</summary>
+    private protected virtual void SaveMapper(StateWriter w) { }
+
+    /// <summary>Reads what <see cref="SaveMapper"/> wrote.</summary>
+    private protected virtual void LoadMapper(StateReader r) { }
+
     /// <summary>Creates the cartridge for a ROM image.</summary>
     /// <param name="timeProvider">Wall clock used by real-time-clock cartridges (defaults to the system clock).</param>
     public static Cartridge Load(byte[] rom, TimeProvider? timeProvider = null)

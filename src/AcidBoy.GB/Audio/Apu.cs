@@ -71,6 +71,49 @@ public sealed class Apu : IAudioSource
 
     public void DiscardSamples() => _bufferCount = 0;
 
+    /// <summary>Saves the registers, the four channels, the frame sequencer and the mixer; buffered samples are output, not state.</summary>
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("APU ", 1);
+        w.Write(_registers);
+        w.Write(_powered);
+        w.Write(_frameSequencerTimer);
+        w.Write(_frameSequencerStep);
+        w.Write(_sampleTimer);
+        w.Write(_accumulatorLeft);
+        w.Write(_accumulatorRight);
+        w.Write(_accumulatedCycles);
+        w.Write(_capacitorLeft);
+        w.Write(_capacitorRight);
+        _ch1.Save(w, "SQ1 ");
+        _ch2.Save(w, "SQ2 ");
+        _ch3.Save(w, "WAVE");
+        _ch4.Save(w, "NOIS");
+        w.EndChunk();
+    }
+
+    /// <summary>Loads a state and drops the samples not read yet.</summary>
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("APU ", 1);
+        r.ReadInto<byte>(_registers);
+        _powered = r.ReadBool();
+        _frameSequencerTimer = r.ReadInt32();
+        _frameSequencerStep = r.ReadInt32() & 7;
+        _sampleTimer = r.ReadDouble();
+        _accumulatorLeft = r.ReadSingle();
+        _accumulatorRight = r.ReadSingle();
+        _accumulatedCycles = r.ReadInt32();
+        _capacitorLeft = r.ReadSingle();
+        _capacitorRight = r.ReadSingle();
+        _ch1.Load(r, "SQ1 ");
+        _ch2.Load(r, "SQ2 ");
+        _ch3.Load(r, "WAVE");
+        _ch4.Load(r, "NOIS");
+        r.EndChunk();
+        _bufferCount = 0;
+    }
+
     internal void InitializePostBoot()
     {
         Write(0xFF26, 0x80);

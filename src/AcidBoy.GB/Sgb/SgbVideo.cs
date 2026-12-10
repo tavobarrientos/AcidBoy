@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB.Sgb;
 
 /// <summary>
@@ -29,6 +31,22 @@ internal sealed class SgbVideo
     public int Width => BorderEnabled ? BorderWidth : Ppu.Width;
     public int Height => BorderEnabled ? BorderHeight : Ppu.Height;
     public ReadOnlySpan<uint> FrameBuffer => _output.AsSpan(0, Width * Height);
+
+    /// <summary>The colorized screen is state: MASK_EN's freeze keeps showing it.</summary>
+    public void Save(StateWriter w)
+    {
+        w.BeginChunk("SGBV", 1);
+        w.Write(_screen);
+        w.EndChunk();
+    }
+
+    /// <summary>Restores the screen; the caller renders the output once the rest of the console is loaded.</summary>
+    public void Load(StateReader r)
+    {
+        r.OpenChunk("SGBV", 1);
+        r.ReadInto<uint>(_screen);
+        r.EndChunk();
+    }
 
     public void Render()
     {
