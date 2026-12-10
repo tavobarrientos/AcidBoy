@@ -54,6 +54,15 @@ public class VideoRegistersTests
     }
 
     [Fact]
+    public void Affine_Parameters_Start_As_The_Identity_Transform()
+    {
+        Assert.Equal([256, 256], _regs.Pa);
+        Assert.Equal([256, 256], _regs.Pd);
+        Assert.Equal([0, 0], _regs.Pb);
+        Assert.Equal([0, 0], _regs.Pc);
+    }
+
+    [Fact]
     public void Internal_Reference_Points_Step_By_Pb_And_Pd_And_Reload_At_VBlank()
     {
         _io.Write16(0x028, 0x0100); // BG2X = 1.0

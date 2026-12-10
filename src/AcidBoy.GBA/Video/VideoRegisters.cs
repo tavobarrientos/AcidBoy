@@ -24,8 +24,11 @@ public sealed class VideoRegisters
     /// <summary>BGxHOFS and BGxVOFS, 9 bits each.</summary>
     public readonly ushort[] BgHofs = new ushort[4], BgVofs = new ushort[4];
 
-    /// <summary>BG2 (index 0) and BG3 (index 1) PA-PD: signed 8.8 fixed point.</summary>
-    public readonly short[] Pa = new short[2], Pb = new short[2], Pc = new short[2], Pd = new short[2];
+    /// <summary>
+    /// BG2 (index 0) and BG3 (index 1) PA-PD: signed 8.8 fixed point. PA and PD start at 1.0, the identity
+    /// transform the BIOS leaves after boot, so the bitmap modes show the bitmap unscaled until a game writes them.
+    /// </summary>
+    public readonly short[] Pa = [0x100, 0x100], Pb = new short[2], Pc = new short[2], Pd = [0x100, 0x100];
 
     /// <summary>BG2/BG3 X and Y as written: signed 20.8 fixed point (28 bits, sign extended).</summary>
     public readonly int[] RefX = new int[2], RefY = new int[2];
