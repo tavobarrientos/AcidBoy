@@ -106,19 +106,19 @@ public sealed partial class Arm7Tdmi
             case 0x0: d &= s; SetNZ(d); break;
             case 0x1: d ^= s; SetNZ(d); break;
             case 0x2:
-                _bus.Idle(1);
+                BusIdle(1);
                 _fetchAccess = CodeN;
                 d = ShiftByRegister(0, d, (int)(s & 0xFF), ref carry);
                 SetNZC(d, carry);
                 break;
             case 0x3:
-                _bus.Idle(1);
+                BusIdle(1);
                 _fetchAccess = CodeN;
                 d = ShiftByRegister(1, d, (int)(s & 0xFF), ref carry);
                 SetNZC(d, carry);
                 break;
             case 0x4:
-                _bus.Idle(1);
+                BusIdle(1);
                 _fetchAccess = CodeN;
                 d = ShiftByRegister(2, d, (int)(s & 0xFF), ref carry);
                 SetNZC(d, carry);
@@ -126,7 +126,7 @@ public sealed partial class Arm7Tdmi
             case 0x5: d = AddWithCarry(d, s, true); break;
             case 0x6: d = SubtractWithCarry(d, s, true); break;
             case 0x7:
-                _bus.Idle(1);
+                BusIdle(1);
                 _fetchAccess = CodeN;
                 d = ShiftByRegister(3, d, (int)(s & 0xFF), ref carry);
                 SetNZC(d, carry);
@@ -138,7 +138,7 @@ public sealed partial class Arm7Tdmi
             case 0xC: d |= s; SetNZ(d); break;
             case 0xD:
                 // MUL Rd, Rs = MULS Rd, Rs, Rd: the early termination looks at Rd.
-                _bus.Idle(MultiplyCycles(d, true));
+                BusIdle(MultiplyCycles(d, true));
                 _fetchAccess = CodeN;
                 d *= s;
                 SetNZ(d);
@@ -177,8 +177,8 @@ public sealed partial class Arm7Tdmi
     // Format 6: LDR Rd, [PC, #imm8 * 4], with PC word-aligned.
     private void ThumbLoadPcRelative(uint op)
     {
-        uint value = _bus.Read32(((_r[15] & ~2u) + ((op & 0xFF) << 2)) & ~3u, Access.NonSequential);
-        _bus.Idle(1);
+        uint value = BusRead32(((_r[15] & ~2u) + ((op & 0xFF) << 2)) & ~3u, Access.NonSequential);
+        BusIdle(1);
         _fetchAccess = CodeN;
         _r[(op >> 8) & 7] = value;
     }
@@ -199,10 +199,10 @@ public sealed partial class Arm7Tdmi
         switch ((op >> 10) & 3)
         {
             case 0:
-                _bus.Write16(address, (ushort)_r[rd], Access.NonSequential);
+                BusWrite16(address, (ushort)_r[rd], Access.NonSequential);
                 return;
             case 1:
-                _r[rd] = (uint)(sbyte)_bus.Read8(address, Access.NonSequential);
+                _r[rd] = (uint)(sbyte)BusRead8(address, Access.NonSequential);
                 break;
             case 2:
                 _r[rd] = ReadHalfRotated(address);
@@ -211,7 +211,7 @@ public sealed partial class Arm7Tdmi
                 _r[rd] = ReadHalfSigned(address);
                 break;
         }
-        _bus.Idle(1);
+        BusIdle(1);
     }
 
     // Format 9: STR/LDR/STRB/LDRB Rd, [Rb, #imm5 (* 4 for words)].
@@ -230,19 +230,19 @@ public sealed partial class Arm7Tdmi
         switch (kind)
         {
             case 0:
-                _bus.Write32(address, _r[rd], Access.NonSequential);
+                BusWrite32(address, _r[rd], Access.NonSequential);
                 return;
             case 1:
-                _bus.Write8(address, (byte)_r[rd], Access.NonSequential);
+                BusWrite8(address, (byte)_r[rd], Access.NonSequential);
                 return;
             case 2:
                 _r[rd] = ReadWordRotated(address, Access.NonSequential);
                 break;
             default:
-                _r[rd] = _bus.Read8(address, Access.NonSequential);
+                _r[rd] = BusRead8(address, Access.NonSequential);
                 break;
         }
-        _bus.Idle(1);
+        BusIdle(1);
     }
 
     // Format 10: STRH/LDRH Rd, [Rb, #imm5 * 2].
@@ -253,11 +253,11 @@ public sealed partial class Arm7Tdmi
         _fetchAccess = CodeN;
         if ((op & (1u << 11)) == 0)
         {
-            _bus.Write16(address, (ushort)_r[rd], Access.NonSequential);
+            BusWrite16(address, (ushort)_r[rd], Access.NonSequential);
             return;
         }
         _r[rd] = ReadHalfRotated(address);
-        _bus.Idle(1);
+        BusIdle(1);
     }
 
     // Format 11: STR/LDR Rd, [SP, #imm8 * 4].
@@ -298,16 +298,16 @@ public sealed partial class Arm7Tdmi
             _r[13] = address;
             if (empty)
             {
-                _bus.Write32(address, _r[15] + 2, access);
+                BusWrite32(address, _r[15] + 2, access);
                 return;
             }
             for (uint bits = list; bits != 0; bits &= bits - 1)
             {
-                _bus.Write32(address, _r[BitOperations.TrailingZeroCount(bits)], access);
+                BusWrite32(address, _r[BitOperations.TrailingZeroCount(bits)], access);
                 access = Access.Sequential;
                 address += 4;
             }
-            if (extra) _bus.Write32(address, _r[14], access);
+            if (extra) BusWrite32(address, _r[14], access);
         }
         else
         {
@@ -315,19 +315,19 @@ public sealed partial class Arm7Tdmi
             _r[13] = address + size;
             if (empty)
             {
-                uint target = _bus.Read32(address, access);
-                _bus.Idle(1);
+                uint target = BusRead32(address, access);
+                BusIdle(1);
                 Branch(target, true);
                 return;
             }
             for (uint bits = list; bits != 0; bits &= bits - 1)
             {
-                _r[BitOperations.TrailingZeroCount(bits)] = _bus.Read32(address, access);
+                _r[BitOperations.TrailingZeroCount(bits)] = BusRead32(address, access);
                 access = Access.Sequential;
                 address += 4;
             }
-            uint pc = extra ? _bus.Read32(address, access) : 0;
-            _bus.Idle(1);
+            uint pc = extra ? BusRead32(address, access) : 0;
+            BusIdle(1);
             if (extra) Branch(pc, true);
         }
     }
@@ -344,11 +344,11 @@ public sealed partial class Arm7Tdmi
         if (list == 0)
         {
             _r[rb] = address + 0x40;
-            if ((op & (1u << 11)) == 0) _bus.Write32(address & ~3u, _r[15] + 2, access);
+            if ((op & (1u << 11)) == 0) BusWrite32(address & ~3u, _r[15] + 2, access);
             else
             {
-                uint target = _bus.Read32(address & ~3u, access);
-                _bus.Idle(1);
+                uint target = BusRead32(address & ~3u, access);
+                BusIdle(1);
                 Branch(target, true);
             }
             return;
@@ -360,7 +360,7 @@ public sealed partial class Arm7Tdmi
             bool first = true;
             for (uint bits = list; bits != 0; bits &= bits - 1)
             {
-                _bus.Write32(address & ~3u, _r[BitOperations.TrailingZeroCount(bits)], access);
+                BusWrite32(address & ~3u, _r[BitOperations.TrailingZeroCount(bits)], access);
                 access = Access.Sequential;
                 address += 4;
                 if (first)
@@ -375,11 +375,11 @@ public sealed partial class Arm7Tdmi
             _r[rb] = final;
             for (uint bits = list; bits != 0; bits &= bits - 1)
             {
-                _r[BitOperations.TrailingZeroCount(bits)] = _bus.Read32(address & ~3u, access);
+                _r[BitOperations.TrailingZeroCount(bits)] = BusRead32(address & ~3u, access);
                 access = Access.Sequential;
                 address += 4;
             }
-            _bus.Idle(1);
+            BusIdle(1);
         }
     }
 
