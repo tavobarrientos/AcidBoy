@@ -62,6 +62,7 @@ public sealed unsafe partial class Arm7Tdmi
         _bus = bus;
         _gba = bus as GbaBus;
         _interrupts = _gba?.Interrupts;
+        _scheduler = _gba?.Scheduler;
         _r = R;
     }
 
@@ -96,6 +97,7 @@ public sealed unsafe partial class Arm7Tdmi
         {
             int bank = s_bankOfMode[_cpsr & 0x1F];
             if (bank != BankUser) _spsr[bank] = value;
+            _stateChanges++;
         }
     }
 
@@ -107,7 +109,17 @@ public sealed unsafe partial class Arm7Tdmi
     public uint ExecutingAddress => _r[15] - ((_cpsr & FlagT) != 0 ? 4u : 8u);
 
     /// <summary>Set by HALTCNT (or the HLE Halt SWI); cleared by <see cref="IArmBus.WakeLine"/>.</summary>
-    public bool Halted { get; set; }
+    public bool Halted
+    {
+        get => _halted;
+        set
+        {
+            _halted = value;
+            _stateChanges++;
+        }
+    }
+
+    private bool _halted;
 
     /// <summary>When set, SWIs go to it first (HLE BIOS); otherwise they take the exception to 0x08.</summary>
     public ISwiHandler? SwiHandler { get; set; }
@@ -116,6 +128,7 @@ public sealed unsafe partial class Arm7Tdmi
     public void SetBankedRegister(CpuMode mode, int register, uint value)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)register, 15u, nameof(register));
+        _stateChanges++;
         int bank = s_bankOfMode[(uint)mode & 0x1F], current = s_bankOfMode[_cpsr & 0x1F];
         if (register < 8 || register == 15) _r[register] = value;
         else if (register < 13)
@@ -200,6 +213,7 @@ public sealed unsafe partial class Arm7Tdmi
             _flushed = false;
             s_thumb[(op >> 6) & 0x3FF](this, op);
             if (!_flushed) r[15] += 2;
+            else if (_gba is not null) OnBranch();
         }
         else
         {
@@ -211,6 +225,7 @@ public sealed unsafe partial class Arm7Tdmi
             if (((s_conditions[op >> 28] >> (int)(_cpsr >> 28)) & 1) != 0)
                 s_arm[((op >> 16) & 0xFF0) | ((op >> 4) & 0xF)](this, op);
             if (!_flushed) r[15] += 4;
+            else if (_gba is not null) OnBranch();
         }
     }
 
@@ -234,6 +249,7 @@ public sealed unsafe partial class Arm7Tdmi
     {
         int bank = s_bankOfMode[(uint)mode & 0x1F];
         if (bank != BankUser) _spsr[bank] = value;
+        _stateChanges++;
     }
 
     /// <summary>The access type of the next code fetch.</summary>
@@ -242,6 +258,7 @@ public sealed unsafe partial class Arm7Tdmi
     /// <summary>Enters an exception: saves CPSR in the new mode's SPSR, sets LR, disables IRQs, jumps in ARM state.</summary>
     private void Exception(CpuMode mode, uint vector, uint returnAddress)
     {
+        _stateChanges++;
         uint old = _cpsr;
         Cpsr = (old & ~(0x1Fu | FlagT)) | (uint)mode | FlagI;
         _spsr[s_bankOfMode[(uint)mode]] = old;
@@ -252,6 +269,7 @@ public sealed unsafe partial class Arm7Tdmi
     /// <summary>SWI: offered to <see cref="SwiHandler"/> first; LR_svc = the next instruction.</summary>
     private void SoftwareInterrupt(int function, uint returnAddress)
     {
+        _stateChanges++; // an HLE SWI may write memory directly
         if (SwiHandler is { } handler && handler.HandleSwi(this, function)) return;
         Exception(CpuMode.Supervisor, 0x08, returnAddress);
     }
@@ -269,6 +287,7 @@ public sealed unsafe partial class Arm7Tdmi
 
     private void SwitchBank(int from, int to)
     {
+        _stateChanges++;
         uint[] r = _r, spLr = _bankedSpLr;
         spLr[from * 2] = r[13];
         spLr[from * 2 + 1] = r[14];
