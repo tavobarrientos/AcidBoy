@@ -27,7 +27,7 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Item | What it does |
 |---|---|
 | Resume, Reset game, Quit | (Ctrl+Q quits from anywhere) |
-| Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`, drive list on Windows, Backspace for the parent folder, type a letter to jump |
+| Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`/`.gba` (Game Boy Advance games are refused until the GBA core lands), drive list on Windows, Backspace for the parent folder, type a letter to jump |
 | Recent ROMs | The last 10 games |
 | Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)) |
 | Online... | AcidBoy Online ([Online client](online-client.md)) |
@@ -52,10 +52,11 @@ and Greek/Cyrillic letters display. Without one, it falls back to raylib's ASCII
 
 | Setting | Values |
 |---|---|
-| Hardware model | Auto, DMG, MGB, CGB, AGB, SGB, SGB2 (applies on load or reset) |
-| DMG palette | Green, Gray, Pocket, Light |
-| SGB border, window scale, fullscreen, volume, fast-forward speed | |
-| Video effects... | Filter (Scanlines, LCD grid, CRT, Smooth), effect strength, frame blending, GBC color correction |
+| Hardware model | Game Boy games: Auto, DMG, MGB, CGB, AGB, SGB, SGB2 (applies on load or reset). AGB is listed as "Game Boy Color games on a GBA": it runs Game Boy games the way a GBA does, it doesn't emulate the GBA |
+| DMG palette | Green, Gray, Pocket, Light (original, monochrome Game Boy games) |
+| SGB border | The Super Game Boy frame (Game Boy games) |
+| Window scale, fullscreen, volume, fast-forward speed | |
+| Video effects... | Filter (Scanlines, LCD grid, CRT, Smooth), effect strength, frame blending, color correction (below) |
 | Controls... | Remap every action for keyboard and gamepad; swap gamepad A/B |
 | Controllers... | Players 1-4, stick sensitivity, rumble, setup for unrecognized controllers |
 | Restore defaults | Everything except recent ROMs, controller assignments, link addresses and the online sign-in |
@@ -68,6 +69,13 @@ and Greek/Cyrillic letters display. Without one, it falls back to raylib's ASCII
 </table>
 
 Filters run in a GLSL 3.30 shader; if a GPU can't compile it, the picture is drawn unfiltered.
+
+**Color correction** gives a color game the softer colors of its console's screen. The emulator says which screen
+it has (`IEmulator.ColorCorrection`): `Gbc` for a Game Boy game on a color model (CGB or AGB), `Gba` for Game Boy
+Advance games, and `None` for monochrome and Super Game Boy pictures, which are left alone. `VideoEffects.CorrectionFor` combines that with
+the setting, and the shader's `colorCorrection` uniform is 0 (none), 1 (GBC) or 2 (GBA). The GBA matrix comes from
+libretro's [`gba-color`](https://github.com/libretro/slang-shaders/blob/master/handheld/shaders/color/gba-color.slang)
+shader (sRGB profile). The mobile app uses the same formulas.
 
 Settings are saved in `settings.json`:
 
@@ -82,14 +90,23 @@ Command-line options override settings for one run only. New settings fields mus
 
 ## Controls
 
-| Game Boy | Keyboard | Gamepad |
+| Button | Keyboard | Gamepad |
 |---|---|---|
 | D-pad | Arrow keys | D-pad / left stick |
 | A | X | Right face button (Xbox B, Circle, Switch A) |
 | B | Z | Bottom or left face button |
 | Start | Enter | Start / Menu / Options / + |
 | Select | Backspace or Right Shift | Back / View / Share / - |
-| Fast forward (hold) | Tab | Right shoulder or trigger |
+| L (Game Boy Advance games) | A | Left shoulder |
+| R (Game Boy Advance games) | S | Right shoulder |
+| Fast forward (hold) | Tab | Right trigger, and the right shoulder in Game Boy games |
+
+**The shoulder rule.** The right shoulder is bound to both R and Fast forward. In Game Boy games it fast-forwards, as
+it always has, and the left shoulder does nothing (the Game Boy core ignores L and R). In Game Boy Advance games a
+game button wins: while the running game has L and R (`Buttons.HasShoulders`), `DesktopApp` sets
+`InputManager.ShouldersAreButtons`, and a key or control bound to L or R then triggers no hotkey. Fast forward is
+left with the right trigger and Tab. Settings files from older versions get the L and R defaults through
+`Normalize()`.
 
 Other keys:
 
@@ -104,7 +121,10 @@ Other keys:
 | **Y** / **N** | Answer a challenge or invite pop-up |
 | **F9** | RAM dump (Debug builds only) |
 
-All game and hotkey actions can be remapped in **Settings > Controls...**:
+All game and hotkey actions can be remapped in **Settings > Controls...**, where L and R are listed as "L (GBA)" and
+"R (GBA)". A key or control drives at most one game button and one hotkey: binding it to a game button takes it from
+the other game buttons, and binding it to a hotkey takes it from the other hotkeys, so R and Fast forward can share the
+right shoulder.
 
 <img src="../../public/screenshots/controls.png" alt="Controls screen: every action with its keyboard and gamepad bindings" width="480">
 
