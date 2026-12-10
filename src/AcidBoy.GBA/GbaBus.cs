@@ -113,6 +113,9 @@ public sealed class GbaBus : IArmBus
 
     private bool IsEeprom(uint address) => _eeprom is not null && address >= _eepromStart;
 
+    /// <summary>The interrupt controller the CPU polls directly (see <see cref="Arm7Tdmi"/>).</summary>
+    internal InterruptController Interrupts => _interrupts;
+
     public bool IrqLine => _interrupts.IrqLine;
     public bool WakeLine => _interrupts.WakeLine;
 
