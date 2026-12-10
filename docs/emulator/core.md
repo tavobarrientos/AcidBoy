@@ -26,6 +26,7 @@ flowchart BT
 | `IEmulator` | The running console (`GameBoy`): frame buffer and size, `ScreenArea`, `FramesPerSecond`, `RunFrame()`, `SetButton(player, Button, down)`, `Audio`, `ColorCorrection` |
 | `EmulatorOptions` | Sample rate, hardware model (`"auto"` or a model name, parsed by the Game Boy core), SGB border |
 | `Button` | The buttons, with the Game Boy's ordinals 0-7 plus `L` and `R` (which the Game Boy ignores) |
+| `Buttons` | Counts for loops and masks: `Count` (10, every button), `GameBoyCount` (8), `For(family)` (the buttons a `ConsoleFamily` has: 8 for the Game Boy, 10 for the Game Boy Advance) and `HasShoulders(family)` (true when `For` is more than 8) |
 
 The factory can't live next to the cores, because the cores reference the facade. So `AcidBoy.Client`
 composes the default one, `Emulators.Default`, and tests can build a factory with only the cores they need:
@@ -35,6 +36,11 @@ var (core, media) = Emulators.Default.Load("game.gb");
 IEmulator emulator = core.Create(media, new EmulatorOptions());
 emulator.RunFrame();
 ```
+
+The apps pass every button to the core (`EmulatorHost`, `DesktopApp`, the touch controls, the automation port), and a
+core ignores the ones it doesn't have. They use `Buttons.HasShoulders(emulator.Family)` where a console's buttons
+change the controls: L and R take the shoulder buttons from fast-forward, and the touch L and R appear, only when it
+is true.
 
 **Capabilities** are optional interfaces a core implements or not, and the apps test for them with `is`:
 `IHasMonochromePalette` (the DMG palette), `IHasBorder` (the SGB border) and `IMemoryInspector`

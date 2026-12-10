@@ -33,7 +33,7 @@ Load your games, link up with a friend across the room or across the world, and 
 - **AcidBoy Online.** Sign in with GitHub, Discord or Google, then chat, add friends and challenge players without forwarding ports.
 - **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
 - **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
-- **Retro video effects.** Scanlines, LCD grid, CRT curvature, frame blending and GBC color correction.
+- **Retro video effects.** Scanlines, LCD grid, CRT curvature, frame blending and color correction for the Game Boy Color and Game Boy Advance screens.
 - **On your phone too.** An Android and iOS app with touch controls (D-pad or joystick), skins for portrait and landscape (built in or imported), controller support and its own game library ([Mobile app](docs/emulator/mobile-app.md), [skins](docs/emulator/mobile-skins.md)).
 - **Battery saves that work elsewhere.** `.sav` files, including the MBC3 real-time clock, are compatible with VBA-M and BGB.
 
@@ -112,7 +112,7 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
 | AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
-| Game Boy Advance | Planned. The emulator cores sit behind one facade (`AcidBoy.Core`), so a GBA core can be added next to the Game Boy one |
+| Game Boy Advance | The core is planned, and `.gba` files are refused with "Not a Game Boy ROM" until it lands. The apps are ready for it: the desktop file browser lists `.gba` files, the mobile library has room for them (32 MiB, the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. The cores sit behind one facade (`AcidBoy.Core`), so the GBA core only has to be registered next to the Game Boy one |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 **Verified with:**
@@ -132,14 +132,20 @@ Battery-backed RAM is saved next to the ROM as `<rom>.sav`.
 
 Default keys (all remappable in **Settings > Controls**):
 
-| Game Boy | Keyboard | Gamepad |
+| Button | Keyboard | Gamepad |
 |---|---|---|
 | D-pad | Arrow keys | D-pad / left stick |
 | A | X | Right face button (Xbox B, Circle, Switch A) |
 | B | Z | Bottom or left face button (Xbox A/X, Cross/Square, Switch B/Y) |
 | Start | Enter | Start / Menu / Options / + |
 | Select | Backspace or Right Shift | Back / View / Share / - |
-| Fast forward (hold) | Tab | Right shoulder or trigger |
+| L (Game Boy Advance games) | A | Left shoulder |
+| R (Game Boy Advance games) | S | Right shoulder |
+| Fast forward (hold) | Tab | Right trigger, and the right shoulder in Game Boy games |
+
+In Game Boy games the shoulders work as before: the right one fast-forwards and the left one does nothing. In Game Boy
+Advance games they are L and R, so only the right trigger and Tab fast-forward. While a game has L and R, a key or
+control bound to L or R presses only that button, even if a hotkey uses it too.
 
 | Hotkey | Action |
 |---|---|
@@ -190,10 +196,10 @@ Press **Esc** or **F1** to pause and open the menu. On a gamepad, press Guide, o
 
 | Menu item | What it does |
 |---|---|
-| **Open ROM...** | Built-in file browser for folders and `.gb`/`.gbc`/`.sgb` files. It lists drives on Windows. **Backspace** goes to the parent folder; type a letter to jump. |
+| **Open ROM...** | Built-in file browser for folders and `.gb`/`.gbc`/`.sgb`/`.gba` files. It lists drives on Windows. **Backspace** goes to the parent folder; type a letter to jump. |
 | **Recent ROMs** | Your last 10 games |
 | **Link cable...** / **Online...** | Play with someone else (see below) |
-| **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light), SGB border, window scale, fullscreen, volume and fast-forward speed |
+| **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light) and SGB border (these three apply to Game Boy games), window scale, fullscreen, volume and fast-forward speed |
 | **Reset game** / **Quit** | Restart the game, or close AcidBoy |
 
 The menu works with the keyboard, the mouse and any controller:
@@ -212,7 +218,7 @@ All of them are optional and off by default (**Settings > Video effects...**):
 | Filter: Smooth | Bilinear smoothing instead of sharp pixels |
 | Effect strength | Intensity of scanlines / grid / CRT (10-100%) |
 | Frame blending | Mixes consecutive frames like the slow original LCD; fixes games that flicker sprites for transparency |
-| GBC color correction | Softer, warmer colors like the real Game Boy Color screen (color games only) |
+| Color correction | Softer colors like the real Game Boy Color or Game Boy Advance screen, matched to the game's console (color games only; the GBA's comes from libretro's `gba-color`) |
 
 - Filters run in a GLSL 3.30 shader. If your GPU can't compile it, the picture is simply drawn without the filter.
 - Line effects fade out below 3x scale, where they would only cause aliasing.

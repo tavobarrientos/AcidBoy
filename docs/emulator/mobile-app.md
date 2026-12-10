@@ -19,7 +19,8 @@ games and saves, so back them up first.
 
 ## Adding games
 
-Tap **Add game** and pick a `.gb` or `.gbc` file. AcidBoy checks the cartridge header, then keeps its own copy
+Tap **Add game** and pick a `.gb` or `.gbc` file. Game Boy Advance (`.gba`) games are refused with "Not a Game Boy
+ROM" until the GBA core lands; the library (files up to 32 MiB, the GBA database), skins and controls are ready for them. AcidBoy checks the cartridge header, then keeps its own copy
 of the ROM, so the game stays in your library after the original file is moved or deleted. Adding the same
 ROM twice keeps one entry. The library lists the most recently played games first.
 
@@ -34,8 +35,10 @@ it. Pauses don't count toward play time.
   shows as "The Legend of Zelda - Link's Awakening". If a game isn't in the lists, a No-Intro style file name is
   used, and failing that the title in the cartridge header.
 - **Box art:** comes from [libretro-thumbnails](https://github.com/libretro-thumbnails). A game without box art
-  shows the screen as it was when you last left it, or a GB/GBC tile until you've played it.
-- **Downloads:** the two lists (about 1.2 MB) are downloaded once and refreshed monthly. Each box art (a few
+  shows the screen as it was when you last left it, or a GB/GBC/GBA tile until you've played it.
+- **Downloads:** there is one list per console, downloaded the first time one of its games is looked up and
+  refreshed monthly. Game Boy and Game Boy Color games are looked for in both of their lists (about 1.2 MB together),
+  Game Boy Advance games only in theirs, so a Game Boy player never downloads the GBA list. Each box art (a few
   hundred KB) is downloaded once. Offline, the library tries again the next time it opens. Turn this
   off in **Settings > Library > Find names and covers**: only box art requests name a game, but with it off the
   app makes no internet requests at all.
@@ -55,6 +58,7 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 | D-pad or joystick | Bottom left | Left side |
 | A and B | Bottom right | Right side |
 | Select and Start | Under the D-pad and buttons | Bottom corners |
+| L and R (Game Boy Advance games) | Top corners, under the screen | Top of each side (pause and fast-forward move below R) |
 
 - **Touch:** several buttons can be held at once. Slide your thumb around the D-pad to change direction;
   between two arms you press both (diagonals). Touch between A and B to press both.
@@ -62,13 +66,18 @@ Files the emulator can't run are refused with the reason, such as an unsupported
   **Settings > Controls > Directions**. The knob follows your thumb and presses the direction it leans
   toward, diagonals included, with a small dead zone in the middle. Once your thumb is on the stick it keeps
   it until you lift it, even if it slides past the edge.
-- **Fast-forward:** hold the **»** button next to pause (or a controller's right shoulder or trigger), or double-tap it to keep it on without holding (a ring shows it is locked; double-tap again or pause to stop). The game
+- **L and R** appear only in games that have them (Game Boy Advance games), on the generated layout or on a skin with
+  `l`/`r` buttons such as **AcidBoy Advance**. Skins without them (Classic, Berry, older imported ones) have no touch
+  L and R.
+- **Fast-forward:** hold the **»** button next to pause (or a controller's right trigger, or its right shoulder in
+  Game Boy games), or double-tap it to keep it on without holding (a ring shows it is locked; double-tap again or pause to stop). The game
   runs at the **Fast-forward speed** setting, 5x by default; the sound keeps its normal pitch.
 - **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
-  home/menu button. The pause menu has **Resume**, **Reset**, **Directions** (D-pad or joystick), **Skin** (this game's), **Link cable**, **Settings** and **Quit to library**,
-  and shows the link's status.
-- **The picture** is scaled by whole numbers when that fills at least twice the Game Boy's size, so every
-  pixel is the same size. The Super Game Boy border makes the picture 256x224.
+  home/menu button. The pause menu has **Resume**, **Reset**, **Directions** (D-pad or joystick), **Skin** (this game's), **Link cable**, **Online**, **Settings** and **Quit to library**,
+  and shows the link's status. The link cable and AcidBoy Online work with Game Boy games only, so a Game Boy
+  Advance game's pause menu has neither, and it isn't shown to the online lobby.
+- **The picture** is scaled by whole numbers when that fills at least twice the game's size, so every
+  pixel is the same size. The Super Game Boy border makes the picture 256x224, and Game Boy Advance games are 240x160.
 - The game pauses when you leave the app, lock the phone or take a call, and waits on the pause menu when you return.
 
 <table>
@@ -81,11 +90,16 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 ### Skins
 
 The table above is the app's own look, **AcidBoy**. A skin replaces it: a body around the picture, buttons drawn as
-pictures and placed where the skin puts them, with a layout for portrait and one for landscape. Two come with the
-app, **Classic** (a gray handheld) and **Berry**, and you can import more as `.zip` files.
+pictures and placed where the skin puts them, with a layout for portrait and one for landscape. Three come with the
+app: **Classic** (a gray handheld), **Berry**, and **AcidBoy Advance** (an indigo, wide handheld with L and R
+buttons and a 3:2 screen, made for Game Boy Advance games). You can import more as `.zip` files.
 
 - **Choose one** for all games, for each console's games, or for a single game. The most specific choice wins:
   the game's (**•••** in the library, or **Skin** in the pause menu), then its console's, then **Settings > Skins > All games**.
+- **Game Boy Advance games** use **AcidBoy Advance** until you pick another skin for them in **Settings > Skins >
+  Game Boy Advance games**. If you had already chosen a skin for all games before this setting existed, they follow
+  that one instead. Otherwise, choosing a skin for all games later doesn't take AcidBoy Advance (and its L and R
+  buttons) from them. Pick **Same as all games** there to make them follow it.
 - **Import** from **Settings > Skins > Import skin…**, and delete imported skins there too. A game whose skin was
   deleted goes back to the next choice.
 - **Directions: Joystick** and **Button visibility** still apply. The joystick is drawn in the skin's colors.
@@ -188,15 +202,22 @@ Bluetooth and USB controllers work on both platforms (on iOS: the controllers Ap
 framework supports, such as Xbox, PlayStation, Switch Pro and MFi). Buttons map **by position**, as in the
 desktop app:
 
-| Game Boy | Controller |
+| Button | Controller |
 |---|---|
 | D-pad | D-pad or left stick |
 | A | Right face button (Xbox B, Circle, Switch A) |
 | B | Bottom or left face button (Xbox A/X, Cross/Square, Switch B/Y) |
 | Start | Start / Menu / Options / + |
 | Select | Back / View / Share / - |
-| Fast-forward (hold) | Right shoulder or right trigger (RB/RT, R1/R2, R/ZR) |
+| L (Game Boy Advance games) | Left shoulder (LB, L1, L) |
+| R (Game Boy Advance games) | Right shoulder (RB, R1, R) |
+| Fast-forward (hold) | Right trigger (RT, R2, ZR), and the right shoulder in Game Boy games |
 | Pause | Home / Guide, where the system lets the app have it |
+
+In Game Boy games the shoulders work as on the desktop: the right one fast-forwards and the left one does nothing in
+the game. In Game Boy Advance games they are L and R, and only the right trigger fast-forwards. `PlayPage` sets
+`Gamepads.ShouldersAreButtons` from the running game; the platform code reports the raw shoulders and trigger
+(`SetLeftShoulder`, `SetRightShoulder`, `SetRightTrigger`), and `Gamepads` decides what they press.
 
 While a controller is connected the touch buttons are hidden and the picture gets bigger (with two games on one
 phone, once two controllers are connected; controllers take player 1 and 2 in the order they are first used). Turn that off with
@@ -215,14 +236,14 @@ and no game library.
 
 | Page | Setting | What it does | Default |
 |---|---|---|---|
-| Emulation | Hardware model | Auto, or a console: DMG, MGB, CGB, AGB, SGB or SGB2. Auto picks the Game Boy Color for color games, the Super Game Boy for SGB-enhanced games, and the original Game Boy otherwise. Applies when a game starts or is reset | Auto |
+| Emulation | Hardware model | For Game Boy games: Auto, or a console: DMG, MGB, CGB, AGB ("Game Boy Color games on a GBA", not GBA emulation), SGB or SGB2. Auto picks the Game Boy Color for color games, the Super Game Boy for SGB-enhanced games, and the original Game Boy otherwise. Applies when a game starts or is reset | Auto |
 | Emulation | Game Boy colors | Green, Gray, Pocket or Light, for original Game Boy games | Green |
 | Emulation | SGB border | The Super Game Boy frame around the screen. Switches at once | On |
 | Emulation | Fast-forward speed | 2x to 10x | 5x |
 | Picture | Filter | None, Scanlines, LCD grid, CRT or Smooth (bilinear), the same effects as the desktop | None |
 | Picture | Effect strength | How strong scanlines, the LCD grid and the CRT look are | 60% |
 | Picture | Frame blending | Blends each frame with the last, like the slow original LCD. Fixes games that flicker sprites | Off |
-| Picture | GBC color correction | Softer colors like the Game Boy Color screen, for color games | Off |
+| Picture | Color correction | Softer colors like the Game Boy Color or Game Boy Advance screen, matching the game's console, for color games. The same formulas as the desktop ([Desktop app](desktop-app.md#settings)) | Off |
 | Sound | Sound / Volume | Sound on or off, and its volume. On iOS the silent switch also mutes the game | On, 100% |
 | Controls | Directions | The D-pad cross or a joystick for directions. Also switches from the pause menu | D-pad |
 | Controls | Vibrate on press | A short tick when a touch button goes down | On |
@@ -232,6 +253,7 @@ and no game library.
 | Controls | Stick sensitivity | How far a controller's stick or trigger must move to count as pressed | 50% |
 | Skins | All games | The skin every game uses unless its console or the game has one (see [Skins](#skins)) | AcidBoy |
 | Skins | Game Boy games / Game Boy Color games | A skin for each console's games, or **Same as all games** | Same as all games |
+| Skins | Game Boy Advance games | A skin for Game Boy Advance games. Only a skin made for them has L and R buttons | AcidBoy Advance (see [Skins](#skins)) |
 | Skins | Import skin… / Delete | Installs a skin from a `.zip`, or removes an imported one ([Mobile skins](mobile-skins.md#importing)) | |
 | Library | Find names and covers | Look up game names and download box art (see [Adding games](#adding-games)) | On |
 | Link cable | Host port | The TCP port to wait on when hosting over Wi-Fi | 5738 |
@@ -250,7 +272,8 @@ game's own skin and your online servers stay.
 
 ## Saves and storage
 
-Everything stays in the app's private storage: `roms/<sha1>.gb`, `saves/<sha1>.sav` (and `saves/<sha1>.2.sav`
+Everything stays in the app's private storage: `roms/<sha1>.gb` (or `.gbc` or `.gba`: the copy keeps
+the extension of its console, and games added before the library recorded it are all `.gb`), `saves/<sha1>.sav` (and `saves/<sha1>.2.sav`
 for a game's second copy on one phone), the pictures in
 `covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, imported skins in `skins/<id>/`, and the list of games with
 their play time and their own skin in `library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
