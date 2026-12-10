@@ -41,7 +41,7 @@ public sealed class Compositor
     /// when no window is on. Conservative (the outside counts even if the windows cover the whole line); the
     /// <see cref="Ppu"/> skips rendering the backgrounds it leaves out.
     /// </summary>
-    public int VisibleLayers(int line, ushort dispCnt)
+    internal int VisibleLayers(int line, ushort dispCnt)
     {
         if ((dispCnt & AnyWindow) == 0) return 0x1F;
         int layers = _regs.WinOut; // outside
@@ -122,7 +122,7 @@ public sealed class Compositor
             }
 
             ushort color = top;
-            bool secondBelow = (secondTargets & (1 << belowLayer)) != 0 && found > 0;
+            bool secondBelow = (secondTargets & (1 << belowLayer)) != 0 && topLayer != Backdrop;
             // A semi-transparent sprite is a first target whatever BLDCNT and the window say (as mGBA does), and
             // then gets no brightness effect.
             if (topLayer == Obj && (objFlags[x] & ObjLine.SemiTransparent) != 0 && secondBelow)

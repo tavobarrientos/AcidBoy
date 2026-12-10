@@ -419,6 +419,26 @@ public class CompositorTests
     }
 
     [Fact]
+    public void A_Semi_Transparent_Sprite_Over_The_Backdrop_Blends_With_It()
+    {
+        Sprite(Rgb(20, 0, 0), 0, semiTransparent: true);
+        _io.Write16(VideoRegisters.BldCntOffset, 0x2000);
+        _io.Write16(VideoRegisters.BldAlphaOffset, 0x1008);
+        Compose(ObjOn);
+        AssertPixel(Rgb(11, 1, 1), 0);
+    }
+
+    [Fact]
+    public void An_Opaque_Sprite_Over_The_Backdrop_Blends_As_A_First_Target()
+    {
+        Sprite(Rgb(20, 0, 0), 0);
+        _io.Write16(VideoRegisters.BldCntOffset, 0x2000 | 0x40 | 0x10);
+        _io.Write16(VideoRegisters.BldAlphaOffset, 0x1008);
+        Compose(ObjOn);
+        AssertPixel(Rgb(11, 1, 1), 0);
+    }
+
+    [Fact]
     public void An_Opaque_Sprite_Blends_Only_As_A_First_Target()
     {
         Fill(0, Rgb(0, 0, 20));
