@@ -10,13 +10,14 @@
   call, and the sound FIFOs with their special-timing DMA.
 - **Phase 5 (done):** sound (the four PSG channels, Direct Sound A and B, the mixer), `.sav` files on disk, and the
   game pak's GPIO port with its real-time clock.
-- **Next:** making it the apps' default.
+- **Phase 6 (in progress):** the default core in both apps (done), with an optional BIOS file setting (done), and
+  full speed on phones.
 
 The core passes jsmolka's [`gba-tests`](https://github.com/jsmolka/gba-tests) (see [Test ROMs](#test-roms)) and plays
 games with sound and saves: Pokémon Emerald runs from its intro through a new game to an in-game save, and CONTINUE
-brings the save back ([Games](#games)). It is still **not** in `Emulators.Default`, so the apps refuse `.gba` files
-with "Not a Game Boy ROM". `Emulators.WithExperimental` adds it next to the Game Boy core, and only the desktop's
-`--experimental-gba` option uses that factory, for development.
+brings the save back ([Games](#games)). It is in `Emulators.Default`, after the Game Boy core, so both apps open
+`.gba` files: the desktop from its file browser, by drag and drop or on the command line, and the mobile app from its
+library. The desktop's old `--experimental-gba` option is still accepted and does nothing.
 
 ## Overview
 
@@ -217,8 +218,15 @@ written, as on hardware). Every other SWI prints a line to the error output the 
 
 **With a file (a real BIOS).** The file must be exactly 16 KB, or `GameBoyAdvance` throws `InvalidDataException`.
 The image is mapped at 0, the CPU starts at 0 in Supervisor mode with IRQs and FIQs disabled, no SWI handler is
-installed, and the BIOS boots the game itself. Neither app sets `GbaBiosPath` yet, so this path is reached only from
-code (tests or a custom host). jsmolka's `bios.gba` has been run only with the HLE BIOS.
+installed, and the BIOS boots the game itself, showing its intro. jsmolka's `bios.gba` has been run only with the HLE BIOS.
+
+**In the apps.** Both apps have an optional BIOS setting; AcidBoy ships no BIOS. The desktop has **Settings > GBA
+BIOS** (choose a file, any name, or go back to the built-in BIOS) and `--gba-bios <file>` for one run; the mobile app
+has **Settings > Emulation > GBA BIOS (optional)**, which copies the chosen file into the app's storage
+(`bios/gba_bios.bin`). `AcidBoy.Client.GbaBiosFile` checks only the size (exactly 16 KB; no hash of Nintendo's data is
+in the repository). A file that is the wrong size is refused when chosen and the old setting stays. When a GBA game
+loads and the configured file is gone or the wrong size, the game runs with the HLE BIOS and the app says so once.
+Headless runs refuse a `--gba-bios` file that isn't 16 KB.
 
 ## System components
 
@@ -291,7 +299,7 @@ offset (GBATEK "GBA Cart Backup IDs"), and makes the chip, an `ISaveChip` (`Save
 ### Save files
 
 `HasBattery` is true whenever the ROM names a chip, so `EmulatorSession` keeps a `.sav` next to the ROM, as for Game
-Boy games (the mobile app, which doesn't load GBA games yet, would keep it in its library):
+Boy games (the mobile app keeps it in its library, `saves/<sha1>.sav`):
 
 - **Layout:** the raw chip, as mGBA, VBA-M and NanoBoyAdvance write it: 32 KB for SRAM, 64 KB or 128 KB for flash
   (bank 0 first), 512 bytes or 8 KB for EEPROM. A fresh chip exports its full erased size (0xFF). A shorter file
@@ -301,7 +309,7 @@ Boy games (the mobile app, which doesn't load GBA games yet, would keep it in it
   something is written, the export is empty, so no file is made and a 512-byte save isn't later turned into 8 KB.
 - **When:** `SaveDirty` is the chip's `Dirty`, set only by writes that change data (an SRAM or flash byte that gets
   a new value, erasing a sector that wasn't erased, an EEPROM block with new data). The desktop writes a dirty save
-  every 120 frames and on reset, and writes the save whatever its state when another ROM is opened or the app quits. **Headless runs (`--headless`, `--benchmark`) load the ROM without a session, so they never read or
+  every 120 frames (the mobile app at most every two seconds, as for Game Boy games) and on reset, and writes the save whatever its state when another ROM is opened or the app quits. **Headless runs (`--headless`, `--benchmark`) load the ROM without a session, so they never read or
   write `.sav` files.**
 - **Verified:** Pokémon Emerald saved in its truck (START > SAVE), which wrote a 128 KB `.sav` through
   `EmulatorSession`. A new process loading it showed CONTINUE with the saved player, and CONTINUE went back into the
@@ -358,7 +366,7 @@ GBATEK "GBA Sound Control Registers" and "Sound PWM Control (SOUNDBIAS)":
 prints its frames, peak, RMS and clipped samples. It works for Game Boy games too.
 
 ```sh
-dotnet run --project src/AcidBoy.Desktop -c Release -- emerald.gba --experimental-gba --headless --seconds 60 --wav emerald.wav
+dotnet run --project src/AcidBoy.Desktop -c Release -- emerald.gba --headless --seconds 60 --wav emerald.wav
 # [headless] wav: 2879237 frames at 48000 Hz, peak 0.361, RMS 0.0525, 0 clipped samples, saved to emerald.wav
 ```
 
@@ -405,20 +413,19 @@ Emerald put a Seiko S-3511 real-time clock on it.
   the sampling rate.
 - **Clock:** the RTC's state (an offset the game set) isn't saved; other GPIO devices (solar sensor, rumble, gyro)
   aren't emulated.
-- **BIOS:** the apps have no setting for a BIOS file.
 - **Timing:** the game pak prefetch buffer is approximated; Stop has no low-power state; the serial port is not
   emulated, so there is no GBA link cable.
-- **Apps:** the core is not in `Emulators.Default`, so only the desktop's `--experimental-gba` loads it; making it the
-  default is next. The link cable and AcidBoy Online stay Game Boy-only.
+- **Apps:** the link cable and AcidBoy Online stay Game Boy-only. The desktop turns its Link cable item off while a GBA
+  game runs (except to disconnect) and closes any link when one loads; the mobile app hides both for GBA games.
 
 ## Test ROMs
 
 jsmolka's [`gba-tests`](https://github.com/jsmolka/gba-tests) (MIT) are not in the repository. Download the built
 ROMs (`arm/arm.gba`, `thumb/thumb.gba`, `memory/memory.gba`, `bios/bios.gba`, `nes/nes.gba`, `ppu/hello.gba`) and run
-them headless with `--experimental-gba`:
+them headless:
 
 ```sh
-dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --experimental-gba --headless --seconds 10 --screenshot arm.png
+dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --headless --seconds 10 --screenshot arm.png
 ```
 
 Each ROM ends on a branch to itself (ARM 0xEAFFFFFE or Thumb 0xE7FE) with the number of the first failed test in a
@@ -448,7 +455,7 @@ screenshots. `unsafe/*` hasn't been run.
 
 ### Games
 
-Pokémon Emerald (not in the repository), with `--experimental-gba`, shows the GAME FREAK screen, the intro (the
+Pokémon Emerald (not in the repository) shows the GAME FREAK screen, the intro (the
 forest, the mountains, the bike scene, Groudon) and the title screen with their music. After Start it goes straight
 to the NEW GAME menu (no "internal battery has run dry" message: the clock answers) and through Birch's introduction,
 the name entry and the truck. Its in-game save and CONTINUE work ([Save files](#save-files)), its OPTION menu's
@@ -464,7 +471,7 @@ new-game option pages, and one on the FireRed engine, which reads the clock with
 frames, the wall time, the speed against real time and the gen-0 garbage collections:
 
 ```sh
-dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --experimental-gba --benchmark --seconds 10
+dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --benchmark --seconds 10
 # [benchmark] 597 frames in 0.283s: 2108.8 fps, 35.31x real time, 0 gen0 GCs
 ```
 

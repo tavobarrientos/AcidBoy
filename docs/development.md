@@ -23,7 +23,7 @@ AcidBoy/
 │   │   ├── Link/                     ISerialLink and the in-process LocalLink
 │   │   └── Sgb/                      Super Game Boy packets, commands, colorization, border
 │   │
-│   ├── AcidBoy.GBA/                  The Game Boy Advance core, in development: depends only on the facade
+│   ├── AcidBoy.GBA/                  The Game Boy Advance core: depends only on the facade
 │   │   ├── GbaCore.cs  GbaCartridge.cs  GameBoyAdvance.cs   IEmulatorCore, IGameMedia, IEmulator
 │   │   ├── IArmBus.cs  GbaBus.cs     The CPU's view of memory; the memory map and its waitstates
 │   │   ├── Scheduler.cs              The cycle clock and its events (drives all timing)
@@ -33,7 +33,8 @@ AcidBoy/
 │   │   └── Bios/                     HLE BIOS image and SWIs, BIOS math, real-BIOS loading
 │   │
 │   ├── AcidBoy.Client/               Shared by the desktop and mobile apps (no packages)
-│   │   ├── Emulators.cs              Emulators.Default (the Game Boy core) and WithExperimental (plus the GBA core)
+│   │   ├── Emulators.cs              Emulators.Default (the Game Boy and GBA cores)
+│   │   ├── GbaBiosFile.cs            The optional GBA BIOS file: size check, fallback to the built-in BIOS
 │   │   ├── EmulatorSession.cs        One loaded ROM and its .sav file
 │   │   ├── GameLibrary.cs            The mobile app's games: ROM copies, saves, library.json
 │   │   ├── EmulatorHost.cs           Runs a session on its own thread, paced by audio; links a second game or a NetworkLink
@@ -121,15 +122,15 @@ Test ROMs (Blargg, Mooneye, dmg-acid2, cgb-acid2) are not in the repository. Run
 
 ### Game Boy Advance test ROMs
 
-The GBA core is reached only through `--experimental-gba`, which loads ROMs with `Emulators.WithExperimental` (the
-Game Boy and GBA cores) instead of `Emulators.Default`, windowed or headless. Without it, `.gba` files are refused.
+The GBA core is in `Emulators.Default`, so `.gba` files run like Game Boy ROMs, windowed or headless
+(`--experimental-gba` is still accepted and does nothing).
 
 jsmolka's [`gba-tests`](https://github.com/jsmolka/gba-tests) (MIT) are not in the repository either. Download the
 built ROMs from it (`arm/arm.gba`, `thumb/thumb.gba`, `memory/memory.gba`, `bios/bios.gba`, `nes/nes.gba`, and
 `ppu/hello.gba` for the bitmap renderer) and run them headless:
 
 ```sh
-dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --experimental-gba --headless --seconds 10 --screenshot arm.png
+dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --headless --seconds 10 --screenshot arm.png
 ```
 
 A passing run prints `jsmolka: passed` (a failing one `jsmolka: failed test N`) and stops early; all five pass with
@@ -148,7 +149,7 @@ only the tests for the code the pull request changes:
 |---|---|
 | `src/AcidBoy.Core` | Game Boy core, GBA core, client, desktop and server (the facade every core and app is built on) |
 | `src/AcidBoy.GB` | Game Boy core, client and desktop (the shared client code and the desktop app are built on it); also server when `Link/` changes |
-| `src/AcidBoy.GBA` | GBA core, client and desktop (the experimental factory and `--experimental-gba` use it) |
+| `src/AcidBoy.GBA` | GBA core, client and desktop (`Emulators.Default` and both apps use it) |
 | `src/AcidBoy.Client` | Client and desktop (the desktop app runs on it); also server when `Link/` changes (the server tests drive the relay link) |
 | `src/AcidBoy.Online.Client` | Client, desktop and server (both apps and the server tests use the online client) |
 | `src/AcidBoy.Desktop` | Desktop; also server when `Online/` changes |
@@ -215,20 +216,6 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyAutomation=true -t:Install
   adb forward tcp:5741 tcp:5741
   printf 'press down:16 none:4\npeek D35E 5\n' | nc 127.0.0.1 5741
-  ```
-- **Game Boy Advance preview:** build with `-p:AcidBoyPreviewGba=true` (it defines `ACIDBOY_PREVIEW_GBA`) to check
-  the app's Game Boy Advance side before the real core plays games: the touch L and R, the AcidBoy Advance skin, the
-  shoulder rule on controllers and the GBA color correction. It adds `Game/PreviewGbaCore.cs`, a stand-in core that
-  plays any file starting with the 8 bytes `ACIDGBA!` as a 240x160 test pattern: color bars, a box per button that
-  lights while it is held, and a moving strip. It is placed before `Emulators.Default`'s cores in the app's
-  factory; normal builds and CI don't contain it. With the automation port too, `peek C000 4` reads the held buttons
-  (C000-C001) and every button pressed since the game started (C002-C003), one bit per `Button`, low byte first.
-
-  ```sh
-  printf 'ACIDGBA!' > preview.gba        # add it to the library like any game
-  dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyPreviewGba=true -p:AcidBoyAutomation=true -t:Install
-  printf 'press l:120\n' | nc 127.0.0.1 5741 &   # while L is held, in a second connection:
-  printf 'peek C000 4\n' | nc 127.0.0.1 5741     # ok 00010001: L (bit 8) held, and L pressed since the start
   ```
 - **AcidBoy Online against a local server:** phones block plain `http` (Android everywhere, iOS outside the local
   network), so build with `-p:AcidBoyCleartext=true` to reach a development server such as the AppHost's
@@ -330,7 +317,7 @@ npm run build      # static site in site/dist
 
 | To add | Do this |
 |---|---|
-| A console | A new project with an `IEmulatorCore` (and its `IEmulator`, `IGameMedia`), registered in `Emulators.Default`; while it can't play games, in `Emulators.WithExperimental` only. The Game Boy Advance core is at that stage ([Game Boy Advance core](emulator/gba-core.md)) |
+| A console | A new project with an `IEmulatorCore` (and its `IEmulator`, `IGameMedia`), registered in `Emulators.Default` once it plays games (until then, test it through a factory of its own, as the tests do). The [Game Boy Advance core](emulator/gba-core.md) went that way |
 | A cartridge mapper | Subclass `Cartridge`, register its type codes in `Cartridge.Load`. Override `RequiresTick`/`Tick` for hardware with its own clock and `ExportSaveData`/`ImportSaveData` for battery state beyond plain RAM |
 | A hardware model | Derive from `HardwareModel` (or `DmgModel`/`CgbModel`); `Validate()` checks consistency |
 | A game for win detection | See [Win detection › Adding a game](emulator/win-detection.md#adding-a-game) |

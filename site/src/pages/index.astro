@@ -11,9 +11,9 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AcidBoy: a Game Boy emulator with online play</title>
-  <meta name="description" content="AcidBoy plays Game Boy, Game Boy Color and Super Game Boy games, links two games over a cable, your network or the internet, and keeps score of Tetris, Dr. Mario and Pokémon battles.">
+  <meta name="description" content="AcidBoy plays Game Boy, Game Boy Color, Super Game Boy and Game Boy Advance games, links two games over a cable, your network or the internet, and keeps score of Tetris, Dr. Mario and Pokémon battles.">
   <meta property="og:title" content="AcidBoy">
-  <meta property="og:description" content="A Game Boy, Game Boy Color and Super Game Boy emulator, with online play built in.">
+  <meta property="og:description" content="A Game Boy, Game Boy Color, Super Game Boy and Game Boy Advance emulator, with online play built in.">
   <meta property="og:image" content={new URL(`${base}media/social-preview.png`, Astro.site)}>
   <meta name="color-scheme" content="dark light">
   <link rel="icon" href={`${base}media/logo.png`}>
@@ -120,8 +120,8 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
     <section id="features" class="section">
       <div class="split">
         <div>
-          <h2>Three consoles in one</h2>
-          <p class="intro">Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2–4 player multi-tap. AcidBoy picks the right console for each game, or you choose one yourself.</p>
+          <h2>Four consoles in one</h2>
+          <p class="intro">Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2–4 player multi-tap, plus Game Boy Advance games with sound, saves and the cartridge clock. AcidBoy picks the right console for each game, or you choose one yourself.</p>
           <ul class="drops">
             <li><strong>Accurate</strong>Passes Blargg's CPU and timing tests, <code>dmg-acid2</code> and <code>cgb-acid2</code>.</li>
             <li><strong>Saves that travel</strong>Battery saves, including the MBC3 clock, also work in VBA-M and BGB.</li>
