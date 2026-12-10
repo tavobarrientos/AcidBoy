@@ -939,9 +939,14 @@ internal sealed class DesktopApp
             _resumeUnanswered = false;
             return;
         }
-        var screen = new StateSlotsScreen($"Resume {_session?.DisplayName}?", _ => header, _states.Describe)
+        var asked = _session;
+        var screen = new StateSlotsScreen($"Resume {asked?.DisplayName}?", _ => header, _states.Describe)
         {
-            Closing = () => _resumeUnanswered = false, // Esc starts fresh
+            // Esc starts fresh. A game dropped on the window meanwhile has its own question: leave it.
+            Closing = () =>
+            {
+                if (_session == asked) _resumeUnanswered = false;
+            },
         };
         screen.Items.Add(new MenuItem
         {
