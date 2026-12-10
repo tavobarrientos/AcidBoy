@@ -31,7 +31,7 @@ public enum CpuMode : uint
 /// </para>
 /// <para>Decoding goes through lookup tables built once (see <c>Cpu/</c>): 4096 ARM entries, 1024 Thumb entries.</para>
 /// </remarks>
-public sealed partial class Arm7Tdmi
+public sealed unsafe partial class Arm7Tdmi
 {
     public const uint FlagN = 1u << 31, FlagZ = 1u << 30, FlagC = 1u << 29, FlagV = 1u << 28;
     public const uint FlagI = 1u << 7, FlagF = 1u << 6, FlagT = 1u << 5;
@@ -60,6 +60,8 @@ public sealed partial class Arm7Tdmi
     public Arm7Tdmi(IArmBus bus)
     {
         _bus = bus;
+        _gba = bus as GbaBus;
+        _interrupts = _gba?.Interrupts;
         _r = R;
     }
 
@@ -147,16 +149,16 @@ public sealed partial class Arm7Tdmi
         {
             _cpsr |= FlagT;
             address &= ~1u;
-            _pipe0 = _bus.Read16(address, CodeN);
-            _pipe1 = _bus.Read16(address + 2, CodeS);
+            _pipe0 = BusRead16(address, CodeN);
+            _pipe1 = BusRead16(address + 2, CodeS);
             _r[15] = address + 4;
         }
         else
         {
             _cpsr &= ~FlagT;
             address &= ~3u;
-            _pipe0 = _bus.Read32(address, CodeN);
-            _pipe1 = _bus.Read32(address + 4, CodeS);
+            _pipe0 = BusRead32(address, CodeN);
+            _pipe1 = BusRead32(address + 4, CodeS);
             _r[15] = address + 8;
         }
         _fetchAccess = CodeS;
@@ -181,7 +183,7 @@ public sealed partial class Arm7Tdmi
             return;
         }
 
-        if ((_cpsr & FlagI) == 0 && _bus.IrqLine)
+        if ((_cpsr & FlagI) == 0 && IrqLine)
         {
             // LR_irq = the next instruction + 4 in both states (return with SUBS PC, LR, #4).
             Exception(CpuMode.Irq, 0x18, (_cpsr & FlagT) != 0 ? _r[15] : _r[15] - 4);
@@ -193,7 +195,7 @@ public sealed partial class Arm7Tdmi
         {
             uint op = _pipe0;
             _pipe0 = _pipe1;
-            _pipe1 = _bus.Read16(r[15], _fetchAccess);
+            _pipe1 = BusRead16(r[15], _fetchAccess);
             _fetchAccess = CodeS;
             _flushed = false;
             s_thumb[(op >> 6) & 0x3FF](this, op);
@@ -203,7 +205,7 @@ public sealed partial class Arm7Tdmi
         {
             uint op = _pipe0;
             _pipe0 = _pipe1;
-            _pipe1 = _bus.Read32(r[15], _fetchAccess);
+            _pipe1 = BusRead32(r[15], _fetchAccess);
             _fetchAccess = CodeS;
             _flushed = false;
             if (((s_conditions[op >> 28] >> (int)(_cpsr >> 28)) & 1) != 0)

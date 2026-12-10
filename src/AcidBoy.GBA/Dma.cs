@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace AcidBoy.GBA;
 
@@ -35,6 +36,7 @@ public sealed class Dma
     private readonly Scheduler _scheduler;
     private readonly InterruptController _interrupts;
     private readonly IArmBus _bus;
+    private readonly GbaBus? _gba; // the console's bus, called directly (tests pass other buses)
 
     // The registers as written.
     private readonly uint[] _sad = new uint[4];
@@ -60,6 +62,7 @@ public sealed class Dma
         _scheduler = scheduler;
         _interrupts = interrupts;
         _bus = bus;
+        _gba = bus as GbaBus;
         Array.Fill(_startAt, long.MaxValue);
         for (int i = 0; i < 4; i++)
         {
@@ -215,7 +218,7 @@ public sealed class Dma
             {
                 // GBATEK: 2I of processing per transfer, 4I when both ends are in the game pak.
                 _fresh[ch] = false;
-                _bus.Idle(_source[ch] >= 0x0800_0000 && _dest[ch] >= 0x0800_0000 ? 4 : 2);
+                BusIdle(_source[ch] >= 0x0800_0000 && _dest[ch] >= 0x0800_0000 ? 4 : 2);
                 last = -1;
                 continue;
             }
@@ -235,20 +238,20 @@ public sealed class Dma
         if (fifo || (control & Word) != 0)
         {
             size = 4;
-            if (source >= 0x0200_0000) _latch = _bus.Read32(source, access);
-            else _bus.Idle(1); // BIOS and unused memory: the DMA writes its last value again (hardware behaviour, not in GBATEK)
-            _bus.Write32(dest, _latch, access);
+            if (source >= 0x0200_0000) _latch = BusRead32(source, access);
+            else BusIdle(1); // BIOS and unused memory: the DMA writes its last value again (hardware behaviour, not in GBATEK)
+            BusWrite32(dest, _latch, access);
         }
         else
         {
             size = 2;
             if (source >= 0x0200_0000)
             {
-                uint half = _bus.Read16(source, access);
+                uint half = BusRead16(source, access);
                 _latch = half | (half << 16);
             }
-            else _bus.Idle(1);
-            _bus.Write16(dest, (ushort)(_latch >> (int)((dest & 2) * 8)), access);
+            else BusIdle(1);
+            BusWrite16(dest, (ushort)(_latch >> (int)((dest & 2) * 8)), access);
         }
 
         // Hardware behaviour (as mGBA and NanoBoyAdvance emulate it, not stated in GBATEK): a game pak ROM source always increments.
@@ -257,6 +260,35 @@ public sealed class Dma
             : Step((control & SourceControl) >> 7, size);
         _source[ch] = (uint)(source + sourceStep) & SourceMask[ch];
         if (!fifo) _dest[ch] = (uint)(dest + Step((control & DestControl) >> 5, size)) & DestMask[ch];
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ushort BusRead16(uint address, Access access) =>
+        _gba is { } bus ? bus.Read16(address, access) : _bus.Read16(address, access);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private uint BusRead32(uint address, Access access) =>
+        _gba is { } bus ? bus.Read32(address, access) : _bus.Read32(address, access);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void BusWrite16(uint address, ushort value, Access access)
+    {
+        if (_gba is { } bus) bus.Write16(address, value, access);
+        else _bus.Write16(address, value, access);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void BusWrite32(uint address, uint value, Access access)
+    {
+        if (_gba is { } bus) bus.Write32(address, value, access);
+        else _bus.Write32(address, value, access);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void BusIdle(int cycles)
+    {
+        if (_gba is { } bus) bus.Idle(cycles);
+        else _bus.Idle(cycles);
     }
 
     private static int Step(int mode, int size) => mode switch

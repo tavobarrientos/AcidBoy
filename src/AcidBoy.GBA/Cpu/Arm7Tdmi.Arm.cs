@@ -4,69 +4,82 @@ namespace AcidBoy.GBA;
 
 // The ARM instruction set (GBATEK "ARM Instruction Set"). The table is indexed by opcode bits 27-20 and 7-4.
 // Handlers run with R15 = the instruction's address + 8 and the next fetch already done.
-public sealed partial class Arm7Tdmi
+public sealed unsafe partial class Arm7Tdmi
 {
-    private static readonly Action<Arm7Tdmi, uint>[] s_arm = BuildArmTable();
+    // Function pointers to static methods: one indirect call per instruction, with no delegate or closure.
+    private static readonly delegate*<Arm7Tdmi, uint, void>[] s_arm = BuildArmTable();
 
-    private static Action<Arm7Tdmi, uint>[] BuildArmTable()
+    private static delegate*<Arm7Tdmi, uint, void>[] BuildArmTable()
     {
-        var table = new Action<Arm7Tdmi, uint>[4096];
+        var table = new delegate*<Arm7Tdmi, uint, void>[4096];
         for (int i = 0; i < table.Length; i++) table[i] = DecodeArm(i >> 4, i & 0xF);
         return table;
     }
 
     /// <summary>Picks the handler for opcode bits 27-20 (<paramref name="hi"/>) and 7-4 (<paramref name="lo"/>).</summary>
-    private static Action<Arm7Tdmi, uint> DecodeArm(int hi, int lo)
+    private static delegate*<Arm7Tdmi, uint, void> DecodeArm(int hi, int lo)
     {
         switch (hi >> 5)
         {
             case 0:
-                if (hi == 0x12 && lo == 0x1) return static (c, op) => c.ArmBranchExchange(op);
+                if (hi == 0x12 && lo == 0x1) return &OpArmBranchExchange;
                 if (lo == 0x9)
                 {
-                    if ((hi & 0xFC) == 0x00) return static (c, op) => c.ArmMultiply(op);
-                    if ((hi & 0xF8) == 0x08) return static (c, op) => c.ArmMultiplyLong(op);
-                    if ((hi & 0xFB) == 0x10) return static (c, op) => c.ArmSwap(op);
-                    return static (c, _) => c.UndefinedInstruction();
+                    if ((hi & 0xFC) == 0x00) return &OpArmMultiply;
+                    if ((hi & 0xF8) == 0x08) return &OpArmMultiplyLong;
+                    if ((hi & 0xFB) == 0x10) return &OpArmSwap;
+                    return &OpUndefined;
                 }
-                if ((lo & 0x9) == 0x9) return static (c, op) => c.ArmHalfwordTransfer(op);
+                if ((lo & 0x9) == 0x9) return &OpArmHalfwordTransfer;
                 if ((hi & 0x19) == 0x10)
                 {
                     // TST/TEQ/CMP/CMN without S: the PSR transfer space.
-                    if (lo == 0 && (hi & 0xFB) == 0x10) return static (c, op) => c.ArmMrs(op);
-                    if (lo == 0 && (hi & 0xFB) == 0x12) return static (c, op) => c.ArmMsr(op, c._r[op & 0xF]);
-                    return static (c, _) => c.UndefinedInstruction();
+                    if (lo == 0 && (hi & 0xFB) == 0x10) return &OpArmMrs;
+                    if (lo == 0 && (hi & 0xFB) == 0x12) return &OpArmMsrRegister;
+                    return &OpUndefined;
                 }
-                return (lo & 1) == 0
-                    ? static (c, op) => c.ArmDataShiftImmediate(op)
-                    : static (c, op) => c.ArmDataShiftRegister(op);
+                return (lo & 1) == 0 ? &OpArmDataShiftImmediate : &OpArmDataShiftRegister;
             case 1:
                 if ((hi & 0x19) == 0x10)
                 {
-                    if ((hi & 0xFB) == 0x32)
-                        return static (c, op) => c.ArmMsr(op, BitOperations.RotateRight(op & 0xFF, (int)((op >> 7) & 0x1E)));
-                    return static (c, _) => c.UndefinedInstruction();
+                    if ((hi & 0xFB) == 0x32) return &OpArmMsrImmediate;
+                    return &OpUndefined;
                 }
-                return static (c, op) => c.ArmDataImmediate(op);
+                return &OpArmDataImmediate;
             case 2:
-                return static (c, op) => c.ArmSingleTransfer(op);
+                return &OpArmSingleTransfer;
             case 3:
-                return (lo & 1) != 0
-                    ? static (c, _) => c.UndefinedInstruction()
-                    : static (c, op) => c.ArmSingleTransfer(op);
+                return (lo & 1) != 0 ? &OpUndefined : &OpArmSingleTransfer;
             case 4:
-                return static (c, op) => c.ArmBlockTransfer(op);
+                return &OpArmBlockTransfer;
             case 5:
-                return static (c, op) => c.ArmBranch(op);
+                return &OpArmBranch;
             case 6:
                 // Coprocessor data transfers: the GBA has no coprocessor, so they are undefined.
-                return static (c, _) => c.UndefinedInstruction();
+                return &OpUndefined;
             default:
-                return (hi & 0x10) != 0
-                    ? static (c, op) => c.SoftwareInterrupt((int)((op >> 16) & 0xFF), c._r[15] - 4)
-                    : static (c, _) => c.UndefinedInstruction();
+                return (hi & 0x10) != 0 ? &OpArmSoftwareInterrupt : &OpUndefined;
         }
     }
+
+    private static void OpUndefined(Arm7Tdmi c, uint op) => c.UndefinedInstruction();
+    private static void OpArmBranchExchange(Arm7Tdmi c, uint op) => c.ArmBranchExchange(op);
+    private static void OpArmMultiply(Arm7Tdmi c, uint op) => c.ArmMultiply(op);
+    private static void OpArmMultiplyLong(Arm7Tdmi c, uint op) => c.ArmMultiplyLong(op);
+    private static void OpArmSwap(Arm7Tdmi c, uint op) => c.ArmSwap(op);
+    private static void OpArmHalfwordTransfer(Arm7Tdmi c, uint op) => c.ArmHalfwordTransfer(op);
+    private static void OpArmMrs(Arm7Tdmi c, uint op) => c.ArmMrs(op);
+    private static void OpArmMsrRegister(Arm7Tdmi c, uint op) => c.ArmMsr(op, c._r[op & 0xF]);
+    private static void OpArmMsrImmediate(Arm7Tdmi c, uint op) =>
+        c.ArmMsr(op, BitOperations.RotateRight(op & 0xFF, (int)((op >> 7) & 0x1E)));
+    private static void OpArmDataShiftImmediate(Arm7Tdmi c, uint op) => c.ArmDataShiftImmediate(op);
+    private static void OpArmDataShiftRegister(Arm7Tdmi c, uint op) => c.ArmDataShiftRegister(op);
+    private static void OpArmDataImmediate(Arm7Tdmi c, uint op) => c.ArmDataImmediate(op);
+    private static void OpArmSingleTransfer(Arm7Tdmi c, uint op) => c.ArmSingleTransfer(op);
+    private static void OpArmBlockTransfer(Arm7Tdmi c, uint op) => c.ArmBlockTransfer(op);
+    private static void OpArmBranch(Arm7Tdmi c, uint op) => c.ArmBranch(op);
+    private static void OpArmSoftwareInterrupt(Arm7Tdmi c, uint op) =>
+        c.SoftwareInterrupt((int)((op >> 16) & 0xFF), c._r[15] - 4);
 
     // --- Data processing -------------------------------------------------------------------------------------
 
@@ -88,7 +101,7 @@ public sealed partial class Arm7Tdmi
     private void ArmDataShiftRegister(uint op)
     {
         // The shift amount is read in an extra internal cycle, by which time PC has moved on: PC reads as + 12.
-        _bus.Idle(1);
+        BusIdle(1);
         _fetchAccess = CodeN;
         uint rm = op & 0xF, rn = (op >> 16) & 0xF;
         uint m = rm == 15 ? _r[15] + 4 : _r[rm];
@@ -159,7 +172,7 @@ public sealed partial class Arm7Tdmi
             result += ReadLate((op >> 12) & 0xF);
             cycles++;
         }
-        _bus.Idle(cycles);
+        BusIdle(cycles);
         _fetchAccess = CodeN;
         if ((op & (1u << 20)) != 0) SetNZ(result);
         WriteRegister((int)((op >> 16) & 0xF), result);
@@ -177,7 +190,7 @@ public sealed partial class Arm7Tdmi
             result += ((ulong)ReadLate((uint)hi) << 32) | ReadLate((uint)lo);
             cycles++;
         }
-        _bus.Idle(cycles);
+        BusIdle(cycles);
         _fetchAccess = CodeN;
         if ((op & (1u << 20)) != 0)
             _cpsr = (_cpsr & ~(FlagN | FlagZ)) | ((uint)(result >> 32) & FlagN) | (result == 0 ? FlagZ : 0);
@@ -211,18 +224,18 @@ public sealed partial class Arm7Tdmi
         if ((op & (1u << 20)) != 0)
         {
             uint value = byteAccess
-                ? _bus.Read8(address, Access.NonSequential)
+                ? BusRead8(address, Access.NonSequential)
                 : ReadWordRotated(address, Access.NonSequential);
             if (writeBack) _r[rn] = offsetAddress;
-            _bus.Idle(1);
+            BusIdle(1);
             if (rd == 15) Branch(value, false);
             else _r[rd] = value;
         }
         else
         {
             uint value = rd == 15 ? _r[15] + 4 : _r[rd];
-            if (byteAccess) _bus.Write8(address, (byte)value, Access.NonSequential);
-            else _bus.Write32(address, value, Access.NonSequential);
+            if (byteAccess) BusWrite8(address, (byte)value, Access.NonSequential);
+            else BusWrite32(address, value, Access.NonSequential);
             if (writeBack) _r[rn] = offsetAddress;
         }
     }
@@ -245,11 +258,11 @@ public sealed partial class Arm7Tdmi
             uint value = kind switch
             {
                 1 => ReadHalfRotated(address),
-                2 => (uint)(sbyte)_bus.Read8(address, Access.NonSequential),
+                2 => (uint)(sbyte)BusRead8(address, Access.NonSequential),
                 _ => ReadHalfSigned(address),
             };
             if (writeBack) _r[rn] = offsetAddress;
-            _bus.Idle(1);
+            BusIdle(1);
             if (rd == 15) Branch(value, false);
             else _r[rd] = value;
         }
@@ -259,7 +272,7 @@ public sealed partial class Arm7Tdmi
             if (kind == 1)
             {
                 uint value = rd == 15 ? _r[15] + 4 : _r[rd];
-                _bus.Write16(address, (ushort)value, Access.NonSequential);
+                BusWrite16(address, (ushort)value, Access.NonSequential);
             }
             if (writeBack) _r[rn] = offsetAddress;
         }
@@ -310,14 +323,14 @@ public sealed partial class Arm7Tdmi
             for (uint bits = list; bits != 0; bits &= bits - 1)
             {
                 int reg = BitOperations.TrailingZeroCount(bits);
-                uint value = _bus.Read32(address & ~3u, access);
+                uint value = BusRead32(address & ~3u, access);
                 access = Access.Sequential;
                 address += 4;
                 if (reg == 15) pc = value;
                 else if (userBank) SetBankedRegister(CpuMode.User, reg, value);
                 else _r[reg] = value;
             }
-            _bus.Idle(1);
+            BusIdle(1);
             if ((list & 0x8000) != 0)
             {
                 if (s) RestoreCpsr();
@@ -331,7 +344,7 @@ public sealed partial class Arm7Tdmi
             {
                 int reg = BitOperations.TrailingZeroCount(bits);
                 uint value = reg == 15 ? _r[15] + 4 : userBank ? GetBankedRegister(CpuMode.User, reg) : _r[reg];
-                _bus.Write32(address & ~3u, value, access);
+                BusWrite32(address & ~3u, value, access);
                 access = Access.Sequential;
                 address += 4;
                 if (first)
@@ -350,15 +363,15 @@ public sealed partial class Arm7Tdmi
         uint value;
         if ((op & (1u << 22)) != 0)
         {
-            value = _bus.Read8(address, Access.NonSequential);
-            _bus.Write8(address, (byte)source, Access.NonSequential);
+            value = BusRead8(address, Access.NonSequential);
+            BusWrite8(address, (byte)source, Access.NonSequential);
         }
         else
         {
             value = ReadWordRotated(address, Access.NonSequential);
-            _bus.Write32(address & ~3u, source, Access.NonSequential);
+            BusWrite32(address & ~3u, source, Access.NonSequential);
         }
-        _bus.Idle(1);
+        BusIdle(1);
         _fetchAccess = CodeN;
         WriteRegister((int)((op >> 12) & 0xF), value);
     }
@@ -427,15 +440,15 @@ public sealed partial class Arm7Tdmi
 
     /// <summary>A word load: the aligned word rotated right by 8 per misaligned byte.</summary>
     private uint ReadWordRotated(uint address, Access access) =>
-        BitOperations.RotateRight(_bus.Read32(address & ~3u, access), (int)(address & 3) * 8);
+        BitOperations.RotateRight(BusRead32(address & ~3u, access), (int)(address & 3) * 8);
 
     /// <summary>LDRH: a misaligned halfword load reads the aligned halfword rotated right by 8.</summary>
     private uint ReadHalfRotated(uint address) =>
-        BitOperations.RotateRight(_bus.Read16(address & ~1u, Access.NonSequential), (int)(address & 1) * 8);
+        BitOperations.RotateRight(BusRead16(address & ~1u, Access.NonSequential), (int)(address & 1) * 8);
 
     /// <summary>LDRSH: on an odd address it loads the byte sign-extended, as LDRSB.</summary>
     private uint ReadHalfSigned(uint address) =>
         (address & 1) != 0
-            ? (uint)(sbyte)_bus.Read8(address, Access.NonSequential)
-            : (uint)(short)_bus.Read16(address, Access.NonSequential);
+            ? (uint)(sbyte)BusRead8(address, Access.NonSequential)
+            : (uint)(short)BusRead16(address, Access.NonSequential);
 }
