@@ -14,6 +14,7 @@ public class LcdTests
     private readonly Dma _dma;
     private readonly byte[] _palette = new byte[0x400];
     private readonly byte[] _vram = new byte[0x18000];
+    private readonly byte[] _oam = new byte[0x400];
     private readonly Lcd _lcd;
 
     public LcdTests()
@@ -21,7 +22,7 @@ public class LcdTests
         _interrupts.Attach(_io);
         _bus = new DmaTestBus(_scheduler);
         _dma = new Dma(_scheduler, _io, _interrupts, _bus);
-        _lcd = new Lcd(_scheduler, _io, _interrupts, _dma, _palette, _vram);
+        _lcd = new Lcd(_scheduler, _io, _interrupts, _dma, _palette, _vram, _oam);
     }
 
     private ushort DispStat => _io.Read16(0x004);
@@ -270,9 +271,9 @@ public class LcdTests
     }
 
     [Fact]
-    public void Bg_Window_And_Blend_Registers_Stay_Plain_Storage()
+    public void The_Ppu_Owns_The_Bg_Window_And_Blend_Registers()
     {
         for (uint offset = 0x008; offset <= 0x054; offset += 2)
-            Assert.False(_io.IsRegistered(offset));
+            Assert.True(_io.IsRegistered(offset), $"0x{offset:X3}");
     }
 }

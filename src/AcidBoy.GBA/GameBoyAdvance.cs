@@ -27,7 +27,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
         Timers = new Timers(Scheduler, Io, Interrupts);
         Dma = new Dma(Scheduler, Io, Interrupts, Bus);
         Keypad = new Keypad(Io, Interrupts);
-        Lcd = new Lcd(Scheduler, Io, Interrupts, Dma, Bus.Palette, Bus.Vram);
+        Lcd = new Lcd(Scheduler, Io, Interrupts, Dma, Bus.Palette, Bus.Vram, Bus.Oam);
         Interrupts.HaltRequested += _ => Cpu.Halted = true; // Stop waits like Halt until there is a low-power state
         Bios.Boot(Cpu, Bus, Interrupts, Io);
         _audio = new SilentAudio(options.AudioSampleRate, FramesPerSecond);
