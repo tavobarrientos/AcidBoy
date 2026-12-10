@@ -559,7 +559,7 @@ internal sealed class DesktopApp
     {
         var main = new MenuScreen("AcidBoy");
         main.Items.Add(new MenuItem { Label = "Resume", Enabled = () => _session is not null, Activate = _menu.CloseAll });
-        main.Items.Add(new MenuItem { Label = "Open ROM...", Hint = "Browse for a .gb / .gbc file (Ctrl+O)", Activate = () => _menu.Push(CreateFileBrowser()) });
+        main.Items.Add(new MenuItem { Label = "Open ROM...", Hint = "Browse for a .gb / .gbc / .gba file (Ctrl+O)", Activate = () => _menu.Push(CreateFileBrowser()) });
         main.Items.Add(new MenuItem
         {
             Label = "Recent ROMs",
@@ -648,7 +648,7 @@ internal sealed class DesktopApp
         {
             Label = "Hardware model",
             Value = () => _modelOverridden ? $"{HardwareModels.Parse(_modelOverride)?.ShortName ?? "Auto"} (cmd line)" : HardwareModels.Describe(_settings.Model),
-            Hint = "Applies when a ROM is loaded or reset. Auto: CGB for color games, SGB for SGB games, else DMG",
+            Hint = "Applies to Game Boy games when a ROM is loaded or reset. Auto: CGB for color games, SGB for SGB games, else DMG",
             Adjust = d =>
             {
                 string[] choices = HardwareModels.Choices;
@@ -661,7 +661,7 @@ internal sealed class DesktopApp
         {
             Label = "DMG palette",
             Value = () => EffectivePaletteName,
-            Hint = "Colors used for original Game Boy games",
+            Hint = "Colors used for original (monochrome) Game Boy games",
             Adjust = d =>
             {
                 int index = Array.FindIndex(DmgPalettes.All, p => p.Name.Equals(EffectivePaletteName, StringComparison.OrdinalIgnoreCase));
@@ -674,7 +674,7 @@ internal sealed class DesktopApp
         {
             Label = "SGB border",
             Value = () => EffectiveBorder ? "On" : "Off",
-            Hint = "Show the Super Game Boy frame around the screen",
+            Hint = "Show the Super Game Boy frame around the screen (Game Boy games)",
             Adjust = _ => SetBorder(!EffectiveBorder),
         });
         settings.Items.Add(new MenuItem
@@ -1334,7 +1334,7 @@ internal sealed class DesktopApp
         {
             DrawCentered("AcidBoy", height / 2 - 50, 40, UiStyle.Title);
             DrawCentered("Press Ctrl+O to open a ROM, or Esc for the menu", height / 2 + 4, 18, UiStyle.Text);
-            DrawCentered("You can also drop a .gb / .gbc file onto this window", height / 2 + 30, 16, UiStyle.Dim);
+            DrawCentered("You can also drop a .gb / .gbc / .gba file onto this window", height / 2 + 30, 16, UiStyle.Dim);
         }
         else if (_partner is { } partner)
         {
