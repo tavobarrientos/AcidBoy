@@ -45,7 +45,7 @@ flowchart LR
 |---|---|---|
 | Start here | [Getting started](getting-started.md) | Build, run, test; set up a local server with sign-in and two linked emulators |
 | Emulator | [Emulator core](emulator/core.md) | The facade and the factory that picks a core; the Game Boy core's CPU, bus timing, PPU, APU, hardware models, Super Game Boy, cartridges and saves |
-| | [Game Boy Advance core](emulator/gba-core.md) | The GBA core in development: the ARM7TDMI CPU, scheduler, bus timings, IO table, HLE BIOS, system components, the renderer, sound (PSG, Direct Sound, the mixer), save chips and `.sav` files, the GPIO port and real-time clock, what is missing, the test ROMs and games |
+| | [Game Boy Advance core](emulator/gba-core.md) | The GBA core: the ARM7TDMI CPU, scheduler, bus timings, IO table, HLE BIOS, system components, the renderer, sound (PSG, Direct Sound, the mixer), save chips and `.sav` files, the GPIO port and real-time clock, what is missing, the test ROMs and games |
 | | [Desktop app](emulator/desktop-app.md) | Window, main loop, menus, settings, controls, controllers, video effects, command line |
 | | [SteamOS and Steam Deck](emulator/steamos.md) | Installing the AppImage, playing from Gaming Mode, Deck controls, settings, online sign-in |
 | | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, link cable, AcidBoy Online, saves, how it's built |
@@ -73,7 +73,7 @@ flowchart LR
 |---|---|---|
 | `AcidBoy.Core` | `src/AcidBoy.Core` | The facade: the interfaces every emulator core implements and the factory that picks one for a ROM; no dependencies |
 | `AcidBoy.GB` | `src/AcidBoy.GB` | The Game Boy core (DMG, CGB, SGB and the other models); platform independent, depends only on the facade |
-| `AcidBoy.GBA` | `src/AcidBoy.GBA` | The Game Boy Advance core, in development (CPU, system, video, sound, saves, clock); depends only on the facade |
+| `AcidBoy.GBA` | `src/AcidBoy.GBA` | The Game Boy Advance core (CPU, system, video, sound, saves, clock); depends only on the facade |
 | `AcidBoy.Client` | `src/AcidBoy.Client` | Shared by the desktop and mobile apps: sessions and saves, game library, emulation thread, audio buffer, frame blending, palettes, mobile skin packs |
 | `AcidBoy.Online.Client` | `src/AcidBoy.Online.Client` | AcidBoy Online for both apps: `OnlineClient` (sign-in, lobby hub, REST, relay), PKCE, result trackers |
 | `AcidBoy.Desktop` | `src/AcidBoy.Desktop` | The `acidboy` app: window, audio, input, menus, link cable, AcidBoy Online menus and chat |
@@ -95,7 +95,7 @@ flowchart TB
         Online["AcidBoy.Online.Client<br/>online client + SignalR"]
         Client["AcidBoy.Client<br/>shared app code, no packages"]
         GB["AcidBoy.GB<br/>the Game Boy core"]
-        GBA["AcidBoy.GBA<br/>the GBA core, in development"]
+        GBA["AcidBoy.GBA<br/>the GBA core"]
         Core["AcidBoy.Core<br/>the facade, no dependencies"]
     end
     subgraph server["src/server"]
@@ -118,9 +118,8 @@ flowchart TB
 
 `AcidBoy.Core` is the facade the apps talk to: `IEmulator`, `IGameMedia`, `Button`, `EmulatorOptions` and an
 `EmulatorFactory` that hands a ROM to the first `IEmulatorCore` that recognizes it. Each console is a core behind it;
-`AcidBoy.Client` composes the factories: `Emulators.Default` has `AcidBoy.GB`, the Game Boy core, and
-`Emulators.WithExperimental` adds `AcidBoy.GBA`, the Game Boy Advance core, which is in development and used only by
-the desktop's `--experimental-gba`. The link cable and the online result trackers still work on the
+`AcidBoy.Client` composes the factory both apps use: `Emulators.Default` has `AcidBoy.GB`, the Game Boy core, and
+`AcidBoy.GBA`, the Game Boy Advance core. The link cable and the online result trackers still work on the
 Game Boy core directly, so they stay Game Boy-only.
 
 `AcidBoy.Client` holds everything the two apps share that needs no platform code. The desktop uses its session,
