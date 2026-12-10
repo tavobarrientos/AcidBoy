@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GB.Hardware;
 using AcidBoy.Desktop.Input;
@@ -9,11 +10,23 @@ using Raylib_cs;
 
 namespace AcidBoy.Desktop;
 
-/// <summary>Actions that can be bound to keyboard keys and gamepad controls.</summary>
+/// <summary>
+/// Actions that can be bound to keyboard keys and gamepad controls: the game's buttons (Right to R; L and R only on
+/// Game Boy Advance games), then the emulator's hotkeys. Settings store the names, so new actions may go anywhere.
+/// </summary>
 public enum InputAction
 {
-    Right, Left, Up, Down, A, B, Select, Start,
+    Right, Left, Up, Down, A, B, Select, Start, L, R,
     FastForward, Pause, Reset, ToggleBorder, Fullscreen, SwitchLinkSide, Chat,
+}
+
+internal static class InputActions
+{
+    /// <summary>True for the game's buttons, false for the emulator's hotkeys.</summary>
+    public static bool IsGameButton(this InputAction action) => action <= InputAction.R;
+
+    /// <summary>The action for a console button: the game buttons have the same order as <see cref="Button"/>.</summary>
+    public static InputAction ForButton(Button button) => (InputAction)(int)button;
 }
 
 /// <summary>
@@ -86,6 +99,8 @@ internal sealed class Settings
         [InputAction.B] = [KeyboardKey.Z],
         [InputAction.Select] = [KeyboardKey.Backspace, KeyboardKey.RightShift],
         [InputAction.Start] = [KeyboardKey.Enter],
+        [InputAction.L] = [KeyboardKey.A],
+        [InputAction.R] = [KeyboardKey.S],
         [InputAction.FastForward] = [KeyboardKey.Tab],
         [InputAction.Pause] = [KeyboardKey.P],
         [InputAction.Reset] = [KeyboardKey.R],
@@ -109,6 +124,9 @@ internal sealed class Settings
         [InputAction.B] = [PadInput.South, PadInput.West],
         [InputAction.Select] = [PadInput.Back],
         [InputAction.Start] = [PadInput.Start],
+        // The shoulders also fast-forward; on Game Boy Advance games they are L and R instead (InputManager).
+        [InputAction.L] = [PadInput.LeftShoulder],
+        [InputAction.R] = [PadInput.RightShoulder],
         [InputAction.FastForward] = [PadInput.RightShoulder, PadInput.RightTrigger],
         [InputAction.Pause] = [],
         [InputAction.Reset] = [],
