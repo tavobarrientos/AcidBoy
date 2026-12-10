@@ -98,10 +98,14 @@ public class RtcTests
     private byte ReadControl() => ReadCommand(CmdControl, 1)[0];
 
     [Fact]
-    public void The_Chip_Starts_As_After_A_Battery_Failure()
+    public void The_Chip_Starts_Healthy_In_24_Hour_Mode() => Assert.Equal(0x40, ReadControl());
+
+    [Fact]
+    public void The_Power_Off_Flag_Clears_When_Read()
     {
+        _rtc.Control = 0x82; // as after a battery failure
         Assert.Equal(0x82, ReadControl());
-        Assert.Equal(0x82, ReadControl()); // the power-off flag stays until a reset
+        Assert.Equal(0x02, ReadControl());
     }
 
     [Fact]
@@ -121,6 +125,7 @@ public class RtcTests
     [Fact]
     public void Control_Writes_Keep_The_Writable_Bits_And_The_Power_Flag()
     {
+        _rtc.Control = 0x80;
         WriteCommand(CmdControl, 0xFF);
         Assert.Equal(0x80 | 0x6A, ReadControl());
 
@@ -250,7 +255,7 @@ public class RtcTests
     public void Bytes_Without_The_Fixed_Code_Are_Not_Commands()
     {
         WriteCommand(0x22, 0xFF); // fixed code 0010, not 0110
-        Assert.Equal(0x82, ReadControl());
+        Assert.Equal(0x40, ReadControl());
     }
 
     [Fact]

@@ -15,18 +15,22 @@ namespace AcidBoy.GBA;
 /// minute, second, BCD), 3 force IRQ (any access; ignored), 4 control (1 byte), 6 time (3 bytes). 1, 5 and 7 read
 /// 0xFF and ignore writes. The hour has the PM flag in bit 7, read only in 24-hour mode (GBATEK "DS Real-Time
 /// Clock": "PM=1 if hour = 12h..23h"); the day of the week counts from Sunday = 0.</para>
-/// <para>Nothing is kept between sessions, so the chip starts as after a battery failure: control 0x82 (power-off
-/// flag set, 12-hour mode), which stays until the game resets the chip. The clock itself always runs from
+/// <para>The emulated game pak always has a healthy battery: control starts at 0x40 (24-hour mode, power-off flag
+/// clear), as mGBA starts it. The power-off flag clears when the control register is read (GBATEK "GBA Cart
+/// Real-Time Clock": "auto cleared on read"). The clock itself always runs from
 /// <see cref="TimeProvider.GetLocalNow"/>: a date or time the game writes is kept as an offset from it for the
 /// session, and a reset clears that offset and the control register instead of going back to 2000-01-01 as the
-/// real chip does, so games that reset a "dead" chip at every boot still see the real time.</para>
+/// real chip does, so a game that resets the chip still sees the real time.</para>
 /// </remarks>
 public sealed class Rtc : IGpioChip
 {
     public const int Sck = 1, Sio = 2, Cs = 4;
 
-    /// <summary>GBATEK "GBA Cart Real-Time Clock": "Setting after Battery-Shortcut is 82h".</summary>
-    public const byte PowerOnControl = 0x82;
+    /// <summary>
+    /// A healthy chip in 24-hour mode, GBATEK's "(usually 1)" for bit 6; mGBA starts its RTC the same way
+    /// (<c>hw->rtc.control = 0x40</c> in src/gba/cart/gpio.c). After a battery failure it would be 0x82.
+    /// </summary>
+    public const byte PowerOnControl = 0x40;
 
     public const byte PowerOffFlag = 0x80, Hour24Flag = 0x40;
     private const byte WritableControl = 0x6A; // bits 1, 3, 5 and 6
@@ -46,7 +50,7 @@ public sealed class Rtc : IGpioChip
     public Rtc(TimeProvider time) => _time = time;
 
     /// <summary>The control register (GBATEK "Control Register"): bit 6 = 24-hour mode, bit 7 = power was lost.</summary>
-    public byte Control { get; private set; } = PowerOnControl;
+    public byte Control { get; internal set; } = PowerOnControl;
 
     /// <summary>The time the chip counts: the host's local time plus what the game set.</summary>
     public DateTime Now => _time.GetLocalNow().DateTime + _offset;
@@ -159,6 +163,7 @@ public sealed class Rtc : IGpioChip
         {
             case CmdControl:
                 _buffer[0] = Control;
+                Control &= unchecked((byte)~PowerOffFlag); // auto cleared on read
                 break;
             case CmdDateTime:
             {
