@@ -146,7 +146,7 @@ public sealed class AutomationTests : IDisposable
 
         var fields = reply.Split(' ').Skip(2).Select(f => f.Split('=')).ToDictionary(f => f[0], f => double.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture));
         Assert.StartsWith("ok bench frames=", reply);
-        Assert.True(fields["frames"] > 120, reply); // a tiny program runs far faster than 60 fps
+        Assert.True(fields["speed"] > 1.1, reply); // unpaced: faster than real time, even on a busy CI machine
         Assert.InRange(fields["seconds"], 1, 3);
         Assert.Equal(fields["fps"] / GameBoy.FramesPerSecond, fields["speed"], 0.05);
         Assert.True(host.FramesRun - before >= fields["frames"]);
