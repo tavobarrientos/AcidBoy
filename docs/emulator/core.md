@@ -9,7 +9,8 @@ and its tests live in `tests/AcidBoy.Tests/GB` (namespace `AcidBoy.Tests.GB`).
 
 The apps don't use the Game Boy core directly. They talk to `AcidBoy.Core`, a small project with no
 dependencies that defines what any emulator core looks like, so that another console can be added as a
-second core. Today the Game Boy core is the only one; a Game Boy Advance core (`AcidBoy.GBA`) is planned.
+second core. `Emulators.Default` has only the Game Boy core. The [Game Boy Advance core](gba-core.md) (`AcidBoy.GBA`) is in
+development: `Emulators.WithExperimental` adds it, for the desktop's `--experimental-gba` only.
 
 ```mermaid
 flowchart BT

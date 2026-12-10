@@ -20,7 +20,7 @@ games and saves, so back them up first.
 ## Adding games
 
 Tap **Add game** and pick a `.gb` or `.gbc` file. Game Boy Advance (`.gba`) games are refused with "Not a Game Boy
-ROM" until the GBA core lands; the library (files up to 32 MiB, the GBA database), skins and controls are ready for them. AcidBoy checks the cartridge header, then keeps its own copy
+ROM" until the GBA core plays games; the library (files up to 32 MiB, the GBA database), skins and controls are ready for them. AcidBoy checks the cartridge header, then keeps its own copy
 of the ROM, so the game stays in your library after the original file is moved or deleted. Adding the same
 ROM twice keeps one entry. The library lists the most recently played games first.
 
