@@ -103,8 +103,13 @@ public sealed class BackgroundRenderer
         int pa = _regs.Pa[i], pc = _regs.Pc[i];
 
         // GBATEK "LCD VRAM BG Screen Data Format": affine maps are one byte per tile, tiles always 256 colors.
-        // charBase + 255 * 64 + 63 stays below 0x10000, so OBJ VRAM is out of reach here.
-        var color = output.Color;
+        // With px and py in [0, size): map bytes up to 0xF800 + 0x3FFF, tile bytes up to 0xC000 + 255 * 64 + 63, so
+        // OBJ VRAM is out of reach here; palette indexes are 0-255.
+        ref byte vram = ref MemoryMarshal.GetArrayDataReference(_vram);
+        ref byte map = ref Unsafe.Add(ref vram, screenBase);
+        ref byte tiles = ref Unsafe.Add(ref vram, charBase);
+        ref ushort palette = ref Unsafe.As<byte, ushort>(ref MemoryMarshal.GetArrayDataReference(_palette));
+        ref ushort color = ref MemoryMarshal.GetArrayDataReference(output.Color);
         for (int x = 0; x < Lcd.Width; x++, rx += pa, ry += pc)
         {
             int px = rx >> 8, py = ry >> 8;
@@ -115,15 +120,15 @@ public sealed class BackgroundRenderer
             }
             else if ((uint)px >= (uint)size || (uint)py >= (uint)size)
             {
-                color[x] = BgLine.Transparent;
+                Unsafe.Add(ref color, x) = BgLine.Transparent;
                 continue;
             }
-            int tile = _vram[screenBase + ((py >> 3) << tilesShift) + (px >> 3)];
-            int index = _vram[charBase + tile * 64 + (py & 7) * 8 + (px & 7)];
-            color[x] = index == 0 ? BgLine.Transparent : PaletteColor(index);
+            int tile = Unsafe.Add(ref map, ((py >> 3) << tilesShift) + (px >> 3));
+            int index = Unsafe.Add(ref tiles, tile * 64 + (py & 7) * 8 + (px & 7));
+            Unsafe.Add(ref color, x) = index == 0 ? BgLine.Transparent : (ushort)(Unsafe.Add(ref palette, index) & 0x7FFF);
         }
 
-        if (mosaic) ApplyHorizontalMosaic(color);
+        if (mosaic) ApplyHorizontalMosaic(output.Color);
     }
 
     /// <summary>
@@ -169,6 +174,10 @@ public sealed class BackgroundRenderer
 
     internal static ushort ReadHalf(byte[] memory, int at) => (ushort)(memory[at] | (memory[at + 1] << 8));
 
+    /// <summary>
+    /// One bitmap row, unscaled. Rows end at most at 0xA000 + 0x9600 bytes (mode 4) or 0x12C00 bytes (modes 3 and 5,
+    /// 0xA000 + 0xA000 for mode 5's second page): inside VRAM. Widths are multiples of 8.
+    /// </summary>
     private void CopyBitmapRow(int mode, int page, int row, int width, int height, ushort[] color)
     {
         if ((uint)row >= (uint)height)
@@ -176,19 +185,35 @@ public sealed class BackgroundRenderer
             Array.Fill(color, BgLine.Transparent);
             return;
         }
+        ref byte vram = ref MemoryMarshal.GetArrayDataReference(_vram);
+        ref ushort dst = ref MemoryMarshal.GetArrayDataReference(color);
         if (mode == 4)
         {
-            int at = page + row * width;
-            for (int x = 0; x < width; x++)
+            ref byte src = ref Unsafe.Add(ref vram, page + row * width);
+            ref ushort palette = ref Unsafe.As<byte, ushort>(ref MemoryMarshal.GetArrayDataReference(_palette));
+            for (int x = 0; x < width; x += 8)
             {
-                int index = _vram[at + x];
-                color[x] = index == 0 ? BgLine.Transparent : PaletteColor(index);
+                ulong indexes = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref src, x));
+                if (indexes == 0)
+                {
+                    FillTransparent(ref Unsafe.Add(ref dst, x));
+                    continue;
+                }
+                for (int i = 0; i < 8; i++, indexes >>= 8)
+                {
+                    int index = (int)(indexes & 0xFF);
+                    Unsafe.Add(ref dst, x + i) = index == 0 ? BgLine.Transparent : (ushort)(Unsafe.Add(ref palette, index) & 0x7FFF);
+                }
             }
         }
         else
         {
-            int at = page + row * width * 2;
-            for (int x = 0; x < width; x++, at += 2) color[x] = (ushort)(ReadHalf(_vram, at) & 0x7FFF);
+            // Four direct colors per word, bit 15 cleared in each.
+            ref ulong src = ref Unsafe.As<byte, ulong>(ref Unsafe.Add(ref vram, page + row * width * 2));
+            ref ulong words = ref Unsafe.As<ushort, ulong>(ref dst);
+            for (int i = 0; i < width / 4; i++)
+                Unsafe.WriteUnaligned(ref Unsafe.As<ulong, byte>(ref Unsafe.Add(ref words, i)),
+                    Unsafe.ReadUnaligned<ulong>(ref Unsafe.As<ulong, byte>(ref Unsafe.Add(ref src, i))) & 0x7FFF_7FFF_7FFF_7FFFUL);
         }
         if (width < Lcd.Width) Array.Fill(color, BgLine.Transparent, width, Lcd.Width - width);
     }
