@@ -13,8 +13,7 @@ namespace AcidBoy.GBA.Video;
 /// blends the top layer with the one right below it, or brightens or darkens it.
 /// </para>
 /// <para>
-/// A line with no window, no color effect that can apply and no semi-transparent sprite only needs each pixel's top
-/// layer: it is painted back to front, one layer pass at a time, then converted through <see cref="Lcd.ColorTable"/>.
+/// A line with no color effect that can apply and no semi-transparent sprite only needs each pixel's top layer: it is painted back to front, one layer pass at a time, then converted through <see cref="Lcd.ColorTable"/>.
 /// </para>
 /// </summary>
 public sealed class Compositor
@@ -96,12 +95,11 @@ public sealed class Compositor
         int eva = Math.Min(_regs.BldAlpha & 0x1F, 16), evb = Math.Min((_regs.BldAlpha >> 8) & 0x1F, 16);
         int evy = Math.Min(_regs.BldY & 0x1F, 16);
 
-        // Only the top layer matters without windows, without an effect with first targets and without
-        // semi-transparent sprites (which blend whatever BLDCNT says).
-        if (!windows && (effect == EffectNone || firstTargets == 0)
-            && !(showObj && obj.Flags.AsSpan().ContainsAnyExcept((byte)0)))
+        // Only the top layer matters without an effect with first targets and without semi-transparent sprites
+        // (which blend whatever BLDCNT and the windows say).
+        if ((effect == EffectNone || firstTargets == 0) && !(showObj && obj.Flags.AsSpan().ContainsAnyExcept((byte)0)))
         {
-            ComposeTop(count, bgs, showObj, obj, backdrop, row);
+            ComposeTop(count, bgs, windows, showObj, obj, backdrop, row);
             return;
         }
 
@@ -165,9 +163,10 @@ public sealed class Compositor
     /// <summary>
     /// The top layer of each pixel, painted back to front: per priority from 3 to 0, that priority's backgrounds
     /// (higher BG numbers first, so lower ones win ties), then the sprite pixels of that priority (a sprite beats
-    /// backgrounds of its own priority).
+    /// backgrounds of its own priority). With <paramref name="windows"/>, a layer paints only the pixels whose
+    /// <see cref="_window"/> control shows it.
     /// </summary>
-    private void ComposeTop(int count, BgLine[] bgs, bool showObj, ObjLine obj, ushort backdrop, Span<uint> row)
+    private void ComposeTop(int count, BgLine[] bgs, bool windows, bool showObj, ObjLine obj, ushort backdrop, Span<uint> row)
     {
         ushort[] line = _line;
         Array.Fill(line, backdrop);
@@ -182,28 +181,47 @@ public sealed class Compositor
         }
 
         ref ulong dst = ref Unsafe.As<ushort, ulong>(ref MemoryMarshal.GetArrayDataReference(line));
+        ref uint window = ref Unsafe.As<byte, uint>(ref MemoryMarshal.GetArrayDataReference(_window));
         int next = count - 1; // _order index of the backmost background not painted yet
         for (int priority = 3; priority >= 0; priority--)
         {
             for (; next >= 0 && _orderPriority[next] == priority; next--)
             {
                 // Four pixels at a time: a lane whose bit 15 is set (transparent) keeps what is below.
-                ref ulong src = ref Unsafe.As<ushort, ulong>(ref MemoryMarshal.GetArrayDataReference(bgs[_order[next]].Color));
+                int bg = _order[next];
+                ref ulong src = ref Unsafe.As<ushort, ulong>(ref MemoryMarshal.GetArrayDataReference(bgs[bg].Color));
+                if (!windows)
+                {
+                    for (int i = 0; i < Lcd.Width / 4; i++)
+                    {
+                        ulong c = Unsafe.Add(ref src, i);
+                        ulong keep = ((c >> 15) & 0x0001_0001_0001_0001UL) * 0xFFFF;
+                        ref ulong d = ref Unsafe.Add(ref dst, i);
+                        d = (d & keep) | (c & ~keep);
+                    }
+                    continue;
+                }
                 for (int i = 0; i < Lcd.Width / 4; i++)
                 {
+                    // The window bytes of the four pixels: bit bg of each, spread to a 16-bit lane.
+                    ulong shown = (Unsafe.Add(ref window, i) >> bg) & 0x0101_0101u;
+                    shown = (shown | (shown << 16)) & 0x0000_FFFF_0000_FFFFUL;
+                    shown = (shown | (shown << 8)) & 0x00FF_00FF_00FF_00FFUL;
                     ulong c = Unsafe.Add(ref src, i);
-                    ulong keep = ((c >> 15) & 0x0001_0001_0001_0001UL) * 0xFFFF;
+                    ulong keep = ((((c >> 15) & 0x0001_0001_0001_0001UL) | (shown ^ 0x0001_0001_0001_0001UL))) * 0xFFFF;
                     ref ulong d = ref Unsafe.Add(ref dst, i);
                     d = (d & keep) | (c & ~keep);
                 }
             }
             if ((objPriorities & (1 << priority)) == 0) continue;
             ushort[] objColor = obj.Color;
-            byte[] objPriority = obj.Priority;
-            for (int x = 0; x < line.Length && x < objColor.Length && x < objPriority.Length; x++)
+            byte[] objPriority = obj.Priority, control = _window;
+            int objShown = windows ? 1 << Obj : 0; // without windows every _window byte passes the test below
+            for (int x = 0; x < line.Length && x < objColor.Length && x < objPriority.Length && x < control.Length; x++)
             {
                 ushort c = objColor[x];
-                if (objPriority[x] == priority && (c & BgLine.Transparent) == 0) line[x] = c;
+                if (objPriority[x] == priority && (c & BgLine.Transparent) == 0 && (control[x] & objShown) == objShown)
+                    line[x] = c;
             }
         }
 
