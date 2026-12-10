@@ -200,13 +200,71 @@ public static class MobileSettings
 
     public static uint[] PaletteColors => DmgPalettes.Get(Palette);
 
-    /// <summary>The options a game starts with: the hardware model and the SGB border.</summary>
-    public static EmulatorOptions EmulatorOptions(int sampleRate) => new()
+    /// <summary>
+    /// The Game Boy Advance BIOS the player chose, copied into the app's storage (<see cref="GbaBiosCopyPath"/>), or
+    /// empty for the built-in one.
+    /// </summary>
+    public static string GbaBiosPath
     {
-        Model = Model,
-        SgbBorder = SgbBorder,
-        AudioSampleRate = sampleRate,
-    };
+        get => Preferences.Default.Get(nameof(GbaBiosPath), "");
+        set => Preferences.Default.Set(nameof(GbaBiosPath), value ?? "");
+    }
+
+    /// <summary>The name of the file the BIOS was copied from, to show in the settings.</summary>
+    public static string GbaBiosName
+    {
+        get => Preferences.Default.Get(nameof(GbaBiosName), "");
+        set => Preferences.Default.Set(nameof(GbaBiosName), value ?? "");
+    }
+
+    /// <summary>Where a chosen BIOS is copied: the picked file may not stay readable.</summary>
+    public static string GbaBiosCopyPath => Path.Combine(FileSystem.AppDataDirectory, "bios", "gba_bios.bin");
+
+    private static string? s_gbaBiosMessage;
+    private static string? s_gbaBiosWarnedFor;
+
+    /// <summary>The options a game starts with: the hardware model, the SGB border and the GBA BIOS.</summary>
+    public static EmulatorOptions EmulatorOptions(int sampleRate)
+    {
+        var bios = GbaBiosFile.Resolve(GbaBiosPath);
+        s_gbaBiosMessage = bios.Message;
+        return new EmulatorOptions
+        {
+            Model = Model,
+            SgbBorder = SgbBorder,
+            AudioSampleRate = sampleRate,
+            GbaBiosPath = bios.Path,
+        };
+    }
+
+    /// <summary>
+    /// After a GBA game opens: why the chosen BIOS couldn't be used (the built-in one runs instead), once per BIOS
+    /// setting; otherwise null.
+    /// </summary>
+    public static string? TakeGbaBiosMessage()
+    {
+        string? message = s_gbaBiosMessage;
+        s_gbaBiosMessage = null;
+        if (message is null || s_gbaBiosWarnedFor == GbaBiosPath) return null;
+        s_gbaBiosWarnedFor = GbaBiosPath;
+        return message;
+    }
+
+    /// <summary>Back to the built-in BIOS, deleting the copy.</summary>
+    public static void ClearGbaBios()
+    {
+        GbaBiosPath = "";
+        GbaBiosName = "";
+        s_gbaBiosWarnedFor = null;
+        try
+        {
+            File.Delete(GbaBiosCopyPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An unused file left behind; the setting is what counts.
+        }
+    }
 
     /// <summary>
     /// The AcidBoy Online servers added, in order. Their sign-ins are kept apart, in <see cref="SecureStorage"/>
@@ -243,6 +301,7 @@ public static class MobileSettings
     {
         string servers = Preferences.Default.Get(nameof(OnlineServers), "[]");
         string current = OnlineCurrentServer;
+        ClearGbaBios();
         Preferences.Default.Clear();
         Preferences.Default.Set(nameof(OnlineServers), servers);
         OnlineCurrentServer = current;
