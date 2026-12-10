@@ -31,7 +31,7 @@ public enum CpuMode : uint
 /// </para>
 /// <para>Decoding goes through lookup tables built once (see <c>Cpu/</c>): 4096 ARM entries, 1024 Thumb entries.</para>
 /// </remarks>
-public sealed partial class Arm7Tdmi
+public sealed unsafe partial class Arm7Tdmi
 {
     public const uint FlagN = 1u << 31, FlagZ = 1u << 30, FlagC = 1u << 29, FlagV = 1u << 28;
     public const uint FlagI = 1u << 7, FlagF = 1u << 6, FlagT = 1u << 5;

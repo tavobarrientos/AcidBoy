@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>AcidBoy.GBA</RootNamespace>
+    <!-- Function pointers for the CPU's decode tables. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
