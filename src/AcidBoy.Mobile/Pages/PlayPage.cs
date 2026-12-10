@@ -116,6 +116,7 @@ public sealed class PlayPage : ContentPage
         Fullscreen.Set(true);
         DeviceDisplay.Current.KeepScreenOn = true;
         Gamepads.Host = _host;
+        Gamepads.ShouldersAreButtons = HasShoulders; // L and R take the shoulders from fast-forward in games that have them
         Gamepads.MenuPressed += TogglePause;
         Gamepads.ConnectionChanged += Redraw;
         App.Backgrounded += OnBackgrounded;
@@ -135,7 +136,11 @@ public sealed class PlayPage : ContentPage
         Gamepads.MenuPressed -= TogglePause;
         Gamepads.ConnectionChanged -= Redraw;
         App.Backgrounded -= OnBackgrounded;
-        if (Gamepads.Host == _host) Gamepads.Host = null;
+        if (Gamepads.Host == _host)
+        {
+            Gamepads.Host = null;
+            Gamepads.ShouldersAreButtons = false;
+        }
         StopRumble();
     }
 
@@ -274,6 +279,9 @@ public sealed class PlayPage : ContentPage
         !(MobileSettings.HideControlsWithGamepad && Gamepads.ConnectedCount >= (_host.Partner is null ? 1 : 2));
 
     private bool Split => _host.Partner is not null;
+
+    /// <summary>The game has L and R (a Game Boy Advance game): the touch controls and the controllers' shoulders get them.</summary>
+    private bool HasShoulders => Buttons.HasShoulders(_host.Session.Core.Family);
 
     // ------------------------------------------------------------------ link cable
 
