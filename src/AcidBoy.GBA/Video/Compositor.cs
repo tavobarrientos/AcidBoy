@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace AcidBoy.GBA.Video;
 
 /// <summary>
@@ -8,6 +11,10 @@ namespace AcidBoy.GBA.Video;
 /// between backgrounds, and a sprite beats backgrounds of its own priority. The backdrop (palette entry 0) is below
 /// everything. Windows decide which layers and whether the color effect show at each pixel; the effect then alpha
 /// blends the top layer with the one right below it, or brightens or darkens it.
+/// </para>
+/// <para>
+/// A line with no window, no color effect that can apply and no semi-transparent sprite only needs each pixel's top
+/// layer: it is painted back to front, one layer pass at a time, then converted through <see cref="Lcd.ColorTable"/>.
 /// </para>
 /// </summary>
 public sealed class Compositor
@@ -26,6 +33,9 @@ public sealed class Compositor
 
     /// <summary>Per-line window control (WININ/WINOUT bits 0-5) for each pixel; filled only when a window is on.</summary>
     private readonly byte[] _window = new byte[Lcd.Width];
+
+    /// <summary>The fast path's line of BGR555 colors, painted back to front.</summary>
+    private readonly ushort[] _line = new ushort[Lcd.Width];
 
     /// <summary>This line's enabled backgrounds, front to back, and their priorities.</summary>
     private readonly int[] _order = new int[4], _orderPriority = new int[4];
@@ -86,9 +96,19 @@ public sealed class Compositor
         int eva = Math.Min(_regs.BldAlpha & 0x1F, 16), evb = Math.Min((_regs.BldAlpha >> 8) & 0x1F, 16);
         int evy = Math.Min(_regs.BldY & 0x1F, 16);
 
+        // Only the top layer matters without windows, without an effect with first targets and without
+        // semi-transparent sprites (which blend whatever BLDCNT says).
+        if (!windows && (effect == EffectNone || firstTargets == 0)
+            && !(showObj && obj.Flags.AsSpan().ContainsAnyExcept((byte)0)))
+        {
+            ComposeTop(count, bgs, showObj, obj, backdrop, row);
+            return;
+        }
+
         int[] order = _order, orderPriority = _orderPriority;
         ushort[] objColor = obj.Color;
         byte[] objPriority = obj.Priority, objFlags = obj.Flags;
+        ref uint colors = ref MemoryMarshal.GetArrayDataReference(Lcd.ColorTable);
 
         for (int x = 0; x < row.Length; x++)
         {
@@ -138,8 +158,44 @@ public sealed class Compositor
                     _ => Darken(top, evy),
                 };
             }
-            row[x] = Lcd.Color(color);
+            row[x] = Unsafe.Add(ref colors, color & 0x7FFF);
         }
+    }
+
+    /// <summary>
+    /// The top layer of each pixel, painted back to front: per priority from 3 to 0, that priority's backgrounds
+    /// (higher BG numbers first, so lower ones win ties), then the sprite pixels of that priority (a sprite beats
+    /// backgrounds of its own priority).
+    /// </summary>
+    private void ComposeTop(int count, BgLine[] bgs, bool showObj, ObjLine obj, ushort backdrop, Span<uint> row)
+    {
+        ushort[] line = _line;
+        Array.Fill(line, backdrop);
+        int next = count - 1; // _order index of the backmost background not painted yet
+        for (int priority = 3; priority >= 0; priority--)
+        {
+            for (; next >= 0 && _orderPriority[next] == priority; next--)
+            {
+                ushort[] color = bgs[_order[next]].Color;
+                for (int x = 0; x < line.Length; x++)
+                {
+                    ushort c = color[x];
+                    if ((c & BgLine.Transparent) == 0) line[x] = c;
+                }
+            }
+            if (!showObj) continue;
+            ushort[] objColor = obj.Color;
+            byte[] objPriority = obj.Priority;
+            for (int x = 0; x < line.Length; x++)
+            {
+                ushort c = objColor[x];
+                if (objPriority[x] == priority && (c & BgLine.Transparent) == 0) line[x] = c;
+            }
+        }
+
+        ref uint colors = ref MemoryMarshal.GetArrayDataReference(Lcd.ColorTable);
+        for (int x = 0; x < row.Length && x < line.Length; x++)
+            row[x] = Unsafe.Add(ref colors, line[x] & 0x7FFF);
     }
 
     /// <summary>
