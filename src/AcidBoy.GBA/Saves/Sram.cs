@@ -30,5 +30,6 @@ public sealed class Sram : ISaveChip
 
     public byte[] Export() => (byte[])_data.Clone();
 
+    /// <summary>Loads a .sav image: shorter images fill the start, longer ones are cut at 32 KB.</summary>
     public void Import(ReadOnlySpan<byte> data) => data[..Math.Min(data.Length, Size)].CopyTo(_data);
 }
