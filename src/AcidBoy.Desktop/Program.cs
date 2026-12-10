@@ -93,6 +93,19 @@ internal static unsafe class Program
         var jsmolka = gba is not null ? new JsmolkaCheck() : null;
         int resultRegister = gba is not null ? JsmolkaCheck.FindResultRegister(gba.Cartridge.Rom) : 0;
 
+        WavWriter? wavFile = null;
+        try
+        {
+            if (options.WavPath is { } wavPath) wavFile = new WavWriter(wavPath, emulator.Audio.SampleRate);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+        using var wav = wavFile;
+        var audioScratch = new float[8192];
+
         int totalFrames = (int)(options.Seconds * emulator.FramesPerSecond);
         int gcBefore = GC.CollectionCount(0);
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
@@ -100,7 +113,7 @@ internal static unsafe class Program
         for (frame = 0; frame < totalFrames; frame++)
         {
             emulator.RunFrame();
-            emulator.Audio.DiscardSamples();
+            DrainAudio(emulator.Audio, wav, audioScratch);
 
             if (gba is not null && jsmolka is not null && jsmolka.Observe(gba, gba.Cpu.ExecutingAddress, gba.Cpu.Thumb, IrqWillBeTaken(gba)))
             {
@@ -113,7 +126,7 @@ internal static unsafe class Program
                 for (int i = 0; i < 10; i++, frame++) // let the ROM finish drawing its result
                 {
                     emulator.RunFrame();
-                    emulator.Audio.DiscardSamples();
+                    DrainAudio(emulator.Audio, wav, audioScratch);
                 }
                 frame++;
                 break;
@@ -124,6 +137,7 @@ internal static unsafe class Program
             if (text.Contains("Passed") || text.Contains("Failed"))
             {
                 gb.RunDots(Ppu.DotsPerFrame * 10L); // let the ROM finish printing / drawing
+                DrainAudio(emulator.Audio, wav, audioScratch);
                 break;
             }
             if (gb.Cpu is { B: 3, C: 5, D: 8, E: 13, H: 21, L: 34 })
@@ -144,7 +158,25 @@ internal static unsafe class Program
         if (options.ScreenshotPath is not null)
             SaveScreenshot(emulator, options.ScreenshotPath);
 
+        if (wav is not null)
+        {
+            Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"[headless] wav: {wav.Frames} frames at {emulator.Audio.SampleRate} Hz, peak {wav.Peak:F3}, " +
+                $"RMS {wav.Rms:F4}, {wav.Clipped} clipped samples, saved to {options.WavPath}"));
+        }
         return 0;
+    }
+
+    /// <summary>Takes the frame's samples: into the <c>--wav</c> file when there is one, otherwise dropped.</summary>
+    private static void DrainAudio(IAudioSource audio, WavWriter? wav, float[] scratch)
+    {
+        if (wav is not null)
+        {
+            int count;
+            while ((count = audio.ReadSamples(scratch)) > 0)
+                wav.Write(scratch.AsSpan(0, count));
+        }
+        audio.DiscardSamples();
     }
 
     /// <summary>

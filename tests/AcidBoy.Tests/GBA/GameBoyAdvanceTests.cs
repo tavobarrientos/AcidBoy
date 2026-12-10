@@ -107,16 +107,18 @@ public class GameBoyAdvanceTests
     }
 
     [Fact]
-    public void A_Frame_Runs_About_A_Frames_Worth_Of_Cycles_And_Makes_Silent_Audio()
+    public void A_Frame_Runs_About_A_Frames_Worth_Of_Cycles_And_Of_Audio()
     {
         var gba = new GameBoyAdvance(Cartridge(BranchToSelf), new EmulatorOptions { AudioSampleRate = 48000 });
 
         gba.RunFrame();
+        gba.Audio.DiscardSamples();
         long first = gba.Scheduler.Now;
         gba.RunFrame();
 
         Assert.InRange(gba.Scheduler.Now - first, GameBoyAdvance.CyclesPerFrame - 16, GameBoyAdvance.CyclesPerFrame + 16);
-        Assert.InRange(gba.Audio.AvailableFrames, 2 * 803 - 2, 2 * 804);
+        // 48000 / 59.73 = 803.6 frames per frame; no sound registers written, so it is silence.
+        Assert.InRange(gba.Audio.AvailableFrames, 802, 805);
         var samples = new float[4000];
         Assert.Equal(gba.Audio.AvailableFrames * 2, gba.Audio.ReadSamples(samples));
         Assert.All(samples, s => Assert.Equal(0f, s));
