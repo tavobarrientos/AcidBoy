@@ -88,12 +88,14 @@ internal sealed class TestArmBus : IArmBus
 
     public void Write16(uint address, ushort value, Access access)
     {
+        address &= ~1u; // the CPU passes single stores unaligned; the bus aligns them
         Poke16(address, value);
         Charge(true, 2, address, value, access);
     }
 
     public void Write32(uint address, uint value, Access access)
     {
+        address &= ~3u;
         Poke32(address, value);
         Charge(true, 4, address, value, access);
     }

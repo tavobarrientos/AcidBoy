@@ -199,7 +199,7 @@ public sealed partial class Arm7Tdmi
         switch ((op >> 10) & 3)
         {
             case 0:
-                _bus.Write16(address & ~1u, (ushort)_r[rd], Access.NonSequential);
+                _bus.Write16(address, (ushort)_r[rd], Access.NonSequential);
                 return;
             case 1:
                 _r[rd] = (uint)(sbyte)_bus.Read8(address, Access.NonSequential);
@@ -230,7 +230,7 @@ public sealed partial class Arm7Tdmi
         switch (kind)
         {
             case 0:
-                _bus.Write32(address & ~3u, _r[rd], Access.NonSequential);
+                _bus.Write32(address, _r[rd], Access.NonSequential);
                 return;
             case 1:
                 _bus.Write8(address, (byte)_r[rd], Access.NonSequential);
@@ -253,7 +253,7 @@ public sealed partial class Arm7Tdmi
         _fetchAccess = CodeN;
         if ((op & (1u << 11)) == 0)
         {
-            _bus.Write16(address & ~1u, (ushort)_r[rd], Access.NonSequential);
+            _bus.Write16(address, (ushort)_r[rd], Access.NonSequential);
             return;
         }
         _r[rd] = ReadHalfRotated(address);
