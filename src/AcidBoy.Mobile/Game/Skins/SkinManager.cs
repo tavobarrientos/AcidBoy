@@ -16,6 +16,7 @@ public static class SkinManager
     [
         new("classic", "Classic", "AcidBoy", BuiltIn: true),
         new("berry", "Berry", "AcidBoy", BuiltIn: true),
+        new("advance", "AcidBoy Advance", "AcidBoy", BuiltIn: true), // made for Game Boy Advance games: L and R, a 3:2 screen
     ];
 
     public static readonly SkinInfo DefaultSkin = new(SkinChoice.Default, "AcidBoy", "AcidBoy", BuiltIn: true);

@@ -80,10 +80,13 @@ public sealed class PlayPage : ContentPage
         _host = new EmulatorHost(session, AudioSinks.SampleRate);
         _host.LinkClosed += OnLinkClosed;
         _link = new LinkManager(_host);
-        // AcidBoy Online shows this game to the lobby while the page is open, and challenges reach the player here.
-        Online.Client.SetGame(new GameInfo(session.DisplayName, Convert.ToHexStringLower(session.RomSha1)));
-        Online.Client.ChallengeReceived += OnChallengeReceived;
-        Online.Client.MatchReady += OnMatchReady;
+        if (CanLink)
+        {
+            // AcidBoy Online shows this game to the lobby while the page is open, and challenges reach the player here.
+            Online.Client.SetGame(new GameInfo(session.DisplayName, Convert.ToHexStringLower(session.RomSha1)));
+            Online.Client.ChallengeReceived += OnChallengeReceived;
+            Online.Client.MatchReady += OnMatchReady;
+        }
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 #if ACIDBOY_AUTOMATION
@@ -116,6 +119,7 @@ public sealed class PlayPage : ContentPage
         Fullscreen.Set(true);
         DeviceDisplay.Current.KeepScreenOn = true;
         Gamepads.Host = _host;
+        Gamepads.ShouldersAreButtons = HasShoulders; // L and R take the shoulders from fast-forward in games that have them
         Gamepads.MenuPressed += TogglePause;
         Gamepads.ConnectionChanged += Redraw;
         App.Backgrounded += OnBackgrounded;
@@ -135,7 +139,11 @@ public sealed class PlayPage : ContentPage
         Gamepads.MenuPressed -= TogglePause;
         Gamepads.ConnectionChanged -= Redraw;
         App.Backgrounded -= OnBackgrounded;
-        if (Gamepads.Host == _host) Gamepads.Host = null;
+        if (Gamepads.Host == _host)
+        {
+            Gamepads.Host = null;
+            Gamepads.ShouldersAreButtons = false;
+        }
         StopRumble();
     }
 
@@ -216,9 +224,12 @@ public sealed class PlayPage : ContentPage
 #if ACIDBOY_AUTOMATION
         _automation?.Dispose();
 #endif
-        Online.Client.ChallengeReceived -= OnChallengeReceived;
-        Online.Client.MatchReady -= OnMatchReady;
-        Online.Client.SetGame(null);
+        if (CanLink)
+        {
+            Online.Client.ChallengeReceived -= OnChallengeReceived;
+            Online.Client.MatchReady -= OnMatchReady;
+            Online.Client.SetGame(null);
+        }
         _link.Dispose();
         _host.Dispose(); // says goodbye to a link partner and writes the saves
         _audio?.Dispose();
@@ -274,6 +285,15 @@ public sealed class PlayPage : ContentPage
         !(MobileSettings.HideControlsWithGamepad && Gamepads.ConnectedCount >= (_host.Partner is null ? 1 : 2));
 
     private bool Split => _host.Partner is not null;
+
+    /// <summary>
+    /// The link cable and AcidBoy Online work with Game Boy games only for now: other games get neither the pause
+    /// menu's buttons nor the lobby.
+    /// </summary>
+    private bool CanLink => _host.Session.Core.Family == ConsoleFamily.GameBoy;
+
+    /// <summary>The game has L and R (a Game Boy Advance game): the touch controls and the controllers' shoulders get them.</summary>
+    private bool HasShoulders => Buttons.HasShoulders(_host.Session.Core.Family);
 
     // ------------------------------------------------------------------ link cable
 
@@ -390,9 +410,10 @@ public sealed class PlayPage : ContentPage
 
         if (!Split)
         {
-            _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked, skin: skin);
+            _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked, skin: skin,
+                hasShoulders: HasShoulders);
             _controls[0].DrawBackground(canvas);
-            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, IsColor(_host.Session), highlight: false, density, dark);
+            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session, highlight: false, density, dark);
             _controls[0].Draw(canvas, _touchButtons[0], _fastForwarding, opacity, dark, _fastForwardLocked);
         }
         else
@@ -413,16 +434,18 @@ public sealed class PlayPage : ContentPage
                 second = SKRect.Create(0, 0, whole.Width, whole.Height / 2);
                 first = SKRect.Create(0, whole.Height / 2, whole.Width, whole.Height / 2);
             }
-            _controls[0].Layout(first, rotated: false, width, height, density, buttons, portrait: true, showFastForward: false, skin: skin);
+            _controls[0].Layout(first, rotated: false, width, height, density, buttons, portrait: true, showFastForward: false, skin: skin,
+                hasShoulders: HasShoulders);
             _controls[1].Layout(second, rotated: !landscape, partnerWidth, partnerHeight, density, buttons, portrait: true,
-                showPause: false, showFastForward: false, skin: skin);
+                showPause: false, showFastForward: false, skin: skin,
+                hasShoulders: _host.Partner is { } partnerSession && Buttons.HasShoulders(partnerSession.Core.Family));
             _controls[0].DrawBackground(canvas);
             _controls[1].DrawBackground(canvas);
 
             int heard = _host.AudioConsole;
-            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, IsColor(_host.Session), heard == 0, density, dark);
+            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session, heard == 0, density, dark);
             DrawScreen(canvas, _controls[1], _partnerFrame, partnerWidth, partnerHeight, partnerVersion > 0,
-                _host.Partner is { } partner && IsColor(partner), heard == 1, density, dark);
+                _host.Partner ?? _host.Session, heard == 1, density, dark);
             _controls[0].Draw(canvas, _touchButtons[0], fastForward: false, opacity, dark);
             _controls[1].Draw(canvas, _touchButtons[1], fastForward: false, opacity, dark);
 
@@ -441,12 +464,13 @@ public sealed class PlayPage : ContentPage
         return (area.Width, area.Height);
     }
 
-    /// <summary>A color console's picture gets the color correction setting.</summary>
-    private static bool IsColor(EmulatorSession session) => session.Emulator.ColorCorrection != ColorCorrection.None;
-
-    /// <summary>One game's picture in its bezel, in its controls' region (turned round with it). <paramref name="highlight"/>: the one heard.</summary>
+    /// <summary>
+    /// One game's picture in its bezel, in its controls' region (turned round with it). <paramref name="session"/>: the
+    /// game shown, whose console says how its colors are corrected and what its blank screen looks like.
+    /// <paramref name="highlight"/>: the one heard.
+    /// </summary>
     private unsafe void DrawScreen(SKCanvas canvas, TouchControls controls, uint[] frame, int width, int height, bool hasFrame,
-                                   bool isColor, bool highlight, float density, bool dark)
+                                   EmulatorSession session, bool highlight, float density, bool dark)
     {
         canvas.Save();
         controls.ApplyTransform(canvas);
@@ -471,12 +495,15 @@ public sealed class PlayPage : ContentPage
             fixed (uint* pixels = frame)
             {
                 using var image = SKImage.FromPixels(info, (IntPtr)pixels, width * sizeof(uint));
-                _effects.Draw(canvas, image, screen, _filter, _effectStrength, _colorCorrection && isColor);
+                // A color console's picture gets its screen's color correction when the setting is on.
+                var correction = _colorCorrection ? session.Emulator.ColorCorrection : ColorCorrection.None;
+                _effects.Draw(canvas, image, screen, _filter, _effectStrength, correction);
             }
         }
         else
         {
-            using var blank = new SKPaint { Color = SKColor.Parse("#9BBC0F") };
+            // Before the first frame: the Game Boy's green, or a neutral gray for other consoles.
+            using var blank = new SKPaint { Color = session.Core.Family == ConsoleFamily.GameBoy ? SKColor.Parse("#9BBC0F") : SKColor.Parse("#8A8A8A") };
             canvas.DrawRect(screen, blank);
         }
         canvas.Restore();
@@ -560,7 +587,7 @@ public sealed class PlayPage : ContentPage
             if (changed == 0) continue;
             anyChange = true;
             anyPress |= (buttons & changed) != 0;
-            for (int b = 0; b < Buttons.GameBoyCount; b++)
+            for (int b = 0; b < Buttons.Count; b++) // the core ignores buttons it doesn't have
                 if ((changed & (1 << b)) != 0)
                     _host.SetButton(player, InputSource.Touch, (Button)b, (buttons & (1 << b)) != 0);
             _touchButtons[player] = buttons;
@@ -664,6 +691,12 @@ public sealed class PlayPage : ContentPage
         SemanticProperties.SetHint(_directionsButton, "Switches the touch directions between the D-pad and the joystick");
     }
 
+    private View LinkOnly(View view)
+    {
+        view.IsVisible = CanLink;
+        return view;
+    }
+
     private Grid BuildPauseMenu()
     {
         var card = new VerticalStackLayout
@@ -674,7 +707,7 @@ public sealed class PlayPage : ContentPage
             {
                 Theme.Text(_game.DisplayName, 20, bold: true),
                 Theme.Text("Paused", 14, soft: true),
-                _linkStatus,
+                LinkOnly(_linkStatus),
                 Theme.PrimaryButton("Resume", HidePauseMenu),
                 Theme.SecondaryButton("Reset", async () =>
                 {
@@ -688,16 +721,16 @@ public sealed class PlayPage : ContentPage
                 }),
                 (_directionsButton = Theme.SecondaryButton("", ToggleDirections)),
                 (_skinButton = Theme.SecondaryButton("Skin", async () => await ChooseSkinAsync())),
-                Theme.SecondaryButton("Link cable", async () =>
+                LinkOnly(Theme.SecondaryButton("Link cable", async () =>
                 {
                     if (Navigation.NavigationStack.LastOrDefault() is LinkPage) return; // a double tap
                     await Navigation.PushAsync(new LinkPage(_link, _game));
-                }),
-                Theme.SecondaryButton("Online", async () =>
+                })),
+                LinkOnly(Theme.SecondaryButton("Online", async () =>
                 {
                     if (Navigation.NavigationStack.LastOrDefault() is OnlinePage) return; // a double tap
                     await Navigation.PushAsync(new OnlinePage(_link));
-                }),
+                })),
                 Theme.SecondaryButton("Settings", async () => await Navigation.PushAsync(new SettingsPage())),
                 Theme.SecondaryButton("Quit to library", async () => await QuitAsync()),
             },

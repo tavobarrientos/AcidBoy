@@ -1,10 +1,12 @@
 using AcidBoy.Client;
+using AcidBoy.Core;
 using SkiaSharp;
 
 namespace AcidBoy.Mobile.Game;
 
 /// <summary>
-/// Draws the game picture with a <see cref="VideoFilter"/> and Game Boy Color color correction: the desktop's GLSL
+/// Draws the game picture with a <see cref="VideoFilter"/> and the color correction of the console's screen (Game Boy
+/// Color or Game Boy Advance): the desktop's GLSL
 /// shader (<c>AcidBoy.Desktop/Video/VideoEffects.cs</c>) ported to SkSL, so both apps look the same. If the shader
 /// doesn't compile, the picture is drawn plain.
 /// </summary>
@@ -18,7 +20,7 @@ internal sealed class ScreenEffects : IDisposable
         uniform float outputLeft;     // left edge of the picture, in device pixels
         uniform float mode;           // 0 none, 1 scanlines, 2 LCD grid, 3 CRT, 4 smooth
         uniform float strength;       // 0..1
-        uniform float colorCorrection;
+        uniform float colorCorrection; // 0 none, 1 Game Boy Color LCD, 2 Game Boy Advance LCD
 
         // The GBC screen mixes channels and is less saturated than a modern display.
         float3 correctGbc(float3 c) {
@@ -27,6 +29,18 @@ internal sealed class ScreenEffects : IDisposable
                                   dot(lin, float3(0.0, 24.0, 8.0)),
                                   dot(lin, float3(6.0, 4.0, 22.0))) / 32.0;
             return pow(mixed, float3(1.0 / 2.2));
+        }
+
+        // The GBA screen, from libretro's gba-color shader (Pokefan531 and hunterk, public domain), sRGB profile
+        // with no extra darkening: https://github.com/libretro/slang-shaders/blob/master/handheld/shaders/color/gba-color.slang
+        // Columns are the red, green and blue inputs' contributions, as in the original (and the desktop's shader).
+        float3 correctGba(float3 c) {
+            const float3x3 gba = float3x3(0.905, 0.10, 0.1575,
+                                          0.195, 0.65, 0.1425,
+                                          -0.10, 0.25, 0.70);
+            const float lum = 0.91;
+            float3 lin = pow(c, float3(2.2));
+            return pow(clamp(gba * lin * lum, 0.0, 1.0), float3(1.0 / 2.2));
         }
 
         half4 main(float2 p) {
@@ -41,7 +55,8 @@ internal sealed class ScreenEffects : IDisposable
             }
 
             float3 color = float3(image.eval(uv * sourceSize).rgb);
-            if (colorCorrection > 0.5) color = correctGbc(color);
+            if (colorCorrection > 1.5) color = correctGba(color);
+            else if (colorCorrection > 0.5) color = correctGbc(color);
 
             float2 cell = fract(uv * sourceSize);           // position inside the source pixel
             float scale = outputSize.y / sourceSize.y;      // device pixels per source pixel
@@ -89,19 +104,22 @@ internal sealed class ScreenEffects : IDisposable
     /// <summary>False when the shader didn't compile; only Smooth works then.</summary>
     public bool Available => _effect is not null;
 
-    /// <summary>Draws <paramref name="image"/> into <paramref name="screen"/> (device pixels).</summary>
-    public void Draw(SKCanvas canvas, SKImage image, SKRect screen, VideoFilter filter, float strength, bool colorCorrection)
+    /// <summary>
+    /// Draws <paramref name="image"/> into <paramref name="screen"/> (device pixels), corrected for
+    /// <paramref name="colorCorrection"/>'s screen (<see cref="ColorCorrection.None"/> when the setting is off).
+    /// </summary>
+    public void Draw(SKCanvas canvas, SKImage image, SKRect screen, VideoFilter filter, float strength, ColorCorrection colorCorrection)
     {
         lock (_gate) DrawLocked(canvas, image, screen, filter, strength, colorCorrection);
     }
 
-    private void DrawLocked(SKCanvas canvas, SKImage image, SKRect screen, VideoFilter filter, float strength, bool colorCorrection)
+    private void DrawLocked(SKCanvas canvas, SKImage image, SKRect screen, VideoFilter filter, float strength, ColorCorrection colorCorrection)
     {
         var sampling = filter == VideoFilter.Smooth
             ? new SKSamplingOptions(SKFilterMode.Linear)
             : new SKSamplingOptions(SKFilterMode.Nearest);
 
-        if (_effect is null || _disposed || !(colorCorrection || filter.HasStrength()))
+        if (_effect is null || _disposed || !(colorCorrection != ColorCorrection.None || filter.HasStrength()))
         {
             canvas.DrawImage(image, screen, sampling, null);
             return;
@@ -115,7 +133,12 @@ internal sealed class ScreenEffects : IDisposable
             ["outputLeft"] = screen.Left,
             ["mode"] = (float)filter,
             ["strength"] = Math.Clamp(strength, 0f, 1f),
-            ["colorCorrection"] = colorCorrection ? 1f : 0f,
+            ["colorCorrection"] = colorCorrection switch
+            {
+                ColorCorrection.Gbc => 1f,
+                ColorCorrection.Gba => 2f,
+                _ => 0f,
+            },
         };
         using var children = new SKRuntimeEffectChildren(_effect) { ["image"] = source };
         var toScreen = SKMatrix.CreateScaleTranslation(screen.Width / image.Width, screen.Height / image.Height, screen.Left, screen.Top);
