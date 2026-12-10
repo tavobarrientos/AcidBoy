@@ -48,6 +48,7 @@ flowchart LR
 | | [Game Boy Advance core](emulator/gba-core.md) | The GBA core: the ARM7TDMI CPU, scheduler, bus timings, IO table, HLE BIOS, system components, the renderer, sound (PSG, Direct Sound, the mixer), save chips and `.sav` files, the GPIO port and real-time clock, what is missing, the test ROMs and games |
 | | [Desktop app](emulator/desktop-app.md) | Window, main loop, menus, settings, controls, controllers, video effects, command line |
 | | [SteamOS and Steam Deck](emulator/steamos.md) | Installing the AppImage, playing from Gaming Mode, Deck controls, settings, online sign-in |
+| | [Save states](emulator/save-states.md) | Slots, auto resume, the battery save backup, when states are off, compatibility and the file format |
 | | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, link cable, AcidBoy Online, saves, how it's built |
 | | [Mobile skins](emulator/mobile-skins.md) | Choosing and importing skins for the play screen, and the skin pack format |
 | | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 5) |

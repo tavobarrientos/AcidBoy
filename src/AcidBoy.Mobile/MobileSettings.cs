@@ -166,6 +166,16 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(FastForwardSpeed), Math.Clamp(value, 2, 10));
     }
 
+    /// <summary>
+    /// Leaving a game saves a state in its auto slot, and opening it again offers to resume from there (see
+    /// <c>SaveStateStore.AutoSlot</c>).
+    /// </summary>
+    public static bool AutoResume
+    {
+        get => Preferences.Default.Get(nameof(AutoResume), true);
+        set => Preferences.Default.Set(nameof(AutoResume), value);
+    }
+
     /// <summary>Rumble cartridges vibrate the phone.</summary>
     public static bool Rumble
     {

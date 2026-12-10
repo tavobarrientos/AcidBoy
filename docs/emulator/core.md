@@ -46,8 +46,15 @@ change the controls: L and R take the shoulder buttons from fast-forward, and th
 is true.
 
 **Capabilities** are optional interfaces a core implements or not, and the apps test for them with `is`:
-`IHasMonochromePalette` (the DMG palette), `IHasBorder` (the SGB border) and `IMemoryInspector`
-(`Peek`, used by the automation port).
+`IHasMonochromePalette` (the DMG palette), `IHasBorder` (the SGB border), `IMemoryInspector`
+(`Peek`, used by the automation port) and `ISaveStates` (save states, below).
+
+**Save states** go through `ISaveStates`: `SaveState(StateWriter)` and `LoadState(StateReader)`, called between
+frames. The state is a tree of chunks: a 4-character tag, a 16-bit version and a 32-bit length, then the content.
+`StateReader` finds a chunk by tag, refuses a version newer than the reader knows and skips what a chunk holds past
+what was read, so fields appended to a chunk don't break older readers. Every problem throws `StateException`, whose
+message is for the player. The apps wrap the state in a file with a header and a thumbnail
+(`AcidBoy.Client.SaveStates`); the format is in [Save states](save-states.md).
 
 **What stays Game Boy-only:** the link cable (`Serial`, `LocalLink`, `NetworkLink`, `LinkStepping`) and the
 online result trackers work on the concrete `AcidBoy.GB.GameBoy`. The apps reach them with
@@ -152,6 +159,16 @@ differs). `Validate()` rejects inconsistent combinations, such as `TileAttribute
 
 The network link built on this is described in [Link cable](link-cable.md).
 
+## Save states
+
+`GameBoy` implements `ISaveStates`. The state includes the cartridge's battery save, and refuses a state made with
+another game or hardware model.
+
+- A component's state lives in its own save and load code. Adding a field means adding it there and bumping that
+  chunk's version.
+- States are restored in place, into a console built from the same game and options. They never replay IO writes,
+  which could start DMA, sound or link transfers.
+
 ## Tools for watching game state
 
 `Bus.Peek(address)` reads work RAM (any bank, plus echo RAM) and high RAM without side effects.
@@ -161,5 +178,5 @@ The network link built on this is described in [Link cable](link-cable.md).
 
 - Fixed-length mode 3 (no sprite or scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
 - No CGB compatibility mode: monochrome games on the CGB/AGB models use the CGB feature set instead of the boot ROM's colorization.
-- No save states, and no MBC1 multicart (MBC1M) detection.
+- No MBC1 multicart (MBC1M) detection.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.

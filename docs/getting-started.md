@@ -126,6 +126,7 @@ see [Authentication](server/authentication.md).
 | What | Where |
 |---|---|
 | Battery saves | Next to the ROM: `<rom>.sav` (second copy in a local link: `<rom>.2.sav`) |
+| Save states | `states/<sha1>/` next to `settings.json` by default (`auto.state`, `1.state` to `9.state`); the first load in a session backs up the `.sav` to `.sav.bak` ([Save states](emulator/save-states.md)) |
 | Emulator settings | `settings.json` in `%APPDATA%\AcidBoy`, `~/Library/Application Support/AcidBoy` or `~/.config/AcidBoy` |
 | Controller mappings | `gamecontrollerdb.txt` next to `settings.json` |
 | Online sign-in | In `settings.json`: DPAPI-encrypted on Windows; the file is user-only elsewhere |

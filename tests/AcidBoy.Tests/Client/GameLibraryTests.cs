@@ -187,6 +187,39 @@ public sealed class GameLibraryTests : IDisposable
     }
 
     [Fact]
+    public void Save_States_Live_Per_Game_And_Go_With_It()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        var other = library.Add(Rom(1), "b.gb");
+        string folder = library.StatesFolder(game);
+        Assert.Equal(Path.Combine(_root, "states", game.Sha1), folder);
+        Assert.NotEqual(folder, library.StatesFolder(other));
+
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "1.state"), [1]);
+        Directory.CreateDirectory(Path.GetDirectoryName(library.SavePath(game))!);
+        File.WriteAllBytes(library.SavePath(game) + ".bak", [2]);
+        library.Remove(game, deleteSave: false);
+        Assert.False(Directory.Exists(folder));
+        Assert.True(File.Exists(library.SavePath(game) + ".bak")); // part of the battery save, kept with it
+
+        library.Remove(other, deleteSave: false); // no states folder: nothing to delete
+        Assert.False(Directory.Exists(library.StatesFolder(other)));
+    }
+
+    [Fact]
+    public void Deleting_The_Save_Deletes_Its_Backup()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        Directory.CreateDirectory(Path.GetDirectoryName(library.SavePath(game))!);
+        File.WriteAllBytes(library.SavePath(game) + ".bak", [2]);
+        library.Remove(game, deleteSave: true);
+        Assert.False(File.Exists(library.SavePath(game) + ".bak"));
+    }
+
+    [Fact]
     public void A_Games_Skin_Is_Kept()
     {
         var library = new GameLibrary(_root, _time);
