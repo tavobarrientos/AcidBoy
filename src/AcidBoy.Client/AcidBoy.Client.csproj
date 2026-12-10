@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\AcidBoy.GB\AcidBoy.GB.csproj" />
+    <ProjectReference Include="..\AcidBoy.GBA\AcidBoy.GBA.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AcidBoy.Tests" />
