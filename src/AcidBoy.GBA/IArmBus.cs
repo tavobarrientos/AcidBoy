@@ -26,7 +26,14 @@ public interface IArmBus
     uint Read32(uint address, Access access);
 
     void Write8(uint address, byte value, Access access);
+
+    /// <summary>
+    /// Single STR/STRH pass the address unaligned, as it is on the address bus: the bus aligns it itself, except on
+    /// the 8-bit save region, where the raw address picks the byte lane stored (GBATEK "GBA Cart Backup SRAM/FRAM").
+    /// </summary>
     void Write16(uint address, ushort value, Access access);
+
+    /// <inheritdoc cref="Write16"/>
     void Write32(uint address, uint value, Access access);
 
     /// <summary>Internal (I) cycles: multiplies, register shifts, the load's write-back.</summary>

@@ -222,7 +222,7 @@ public sealed partial class Arm7Tdmi
         {
             uint value = rd == 15 ? _r[15] + 4 : _r[rd];
             if (byteAccess) _bus.Write8(address, (byte)value, Access.NonSequential);
-            else _bus.Write32(address & ~3u, value, Access.NonSequential);
+            else _bus.Write32(address, value, Access.NonSequential);
             if (writeBack) _r[rn] = offsetAddress;
         }
     }
@@ -259,7 +259,7 @@ public sealed partial class Arm7Tdmi
             if (kind == 1)
             {
                 uint value = rd == 15 ? _r[15] + 4 : _r[rd];
-                _bus.Write16(address & ~1u, (ushort)value, Access.NonSequential);
+                _bus.Write16(address, (ushort)value, Access.NonSequential);
             }
             if (writeBack) _r[rn] = offsetAddress;
         }
