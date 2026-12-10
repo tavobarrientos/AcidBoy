@@ -249,8 +249,8 @@ public class LcdTests
 
     [Theory]
     [InlineData(0x0003)] // mode 3 without BG2
-    [InlineData(0x0100)] // tile mode 0 (phase 4)
-    [InlineData(0x0402)] // tile mode 2
+    [InlineData(0x0006)] // prohibited mode 6
+    [InlineData(0x0007)] // prohibited mode 7
     public void Other_Modes_Show_The_Backdrop(ushort dispCnt)
     {
         Put16(_palette, 0, 0x03E0);
