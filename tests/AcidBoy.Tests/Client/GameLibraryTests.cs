@@ -210,4 +210,52 @@ public sealed class GameLibraryTests : IDisposable
         Assert.DoesNotContain("Skin", File.ReadAllText(path));
         Assert.Null(new GameLibrary(_root, _time).Find(game.Sha1)!.Skin);
     }
+
+    [Fact]
+    public void Games_Keep_Their_Own_Extension_And_Console()
+    {
+        var factory = new EmulatorFactory(new FakeEmulatorCore());
+        var library = new GameLibrary(_root, _time, factory);
+        var game = library.Add(FakeEmulatorCore.Rom(), "Fake Game.gba");
+
+        Assert.Equal(".gba", game.RomExtension);
+        Assert.Equal(GamePlatform.GameBoyAdvance, game.Platform);
+        Assert.Equal(Path.Combine(_root, "roms", game.Sha1 + ".gba"), library.RomPath(game));
+        Assert.True(File.Exists(library.RomPath(game)));
+
+        var reopened = new GameLibrary(_root, _time, factory);
+        Assert.Equal(game, Assert.Single(reopened.Games));
+        var session = reopened.Open(reopened.Games[0], new EmulatorOptions());
+        Assert.Equal(ConsoleFamily.GameBoyAdvance, session.Emulator.Family);
+    }
+
+    [Fact]
+    public void A_Library_From_Before_Rom_Extensions_Loads_And_Opens()
+    {
+        // Written as the old code did: no RomExtension, the copy at roms/<sha1>.gb, even for a color game.
+        byte[] rom = TestRoms.Create(0x03, romBanks: 4, ramSizeCode: 0x02, cgbFlag: 0x80); // dual-mode: ".gbc" today
+        string sha1 = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(rom));
+        Directory.CreateDirectory(Path.Combine(_root, "roms"));
+        File.WriteAllBytes(Path.Combine(_root, "roms", sha1 + ".gb"), rom);
+        File.WriteAllText(Path.Combine(_root, "library.json"), $$"""
+            [{ "Sha1": "{{sha1}}", "Title": "TESTROM", "FileName": "old.gbc", "Added": "2026-01-01T00:00:00+00:00" }]
+            """);
+
+        var library = new GameLibrary(_root, _time);
+        var game = Assert.Single(library.Games);
+        Assert.Null(game.RomExtension);
+        Assert.Equal(Path.Combine(_root, "roms", sha1 + ".gb"), library.RomPath(game));
+        var session = library.Open(game, new EmulatorOptions());
+        Assert.Equal("TESTROM", session.Media.Title);
+        Assert.Equal(GamePlatform.GameBoyColor, library.SetInfo(game, null).Platform); // read from the old copy
+    }
+
+    [Fact]
+    public void New_Game_Boy_Games_Are_Stored_With_Their_Extension()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        Assert.Equal(".gb", game.RomExtension);
+        Assert.EndsWith(game.Sha1 + ".gb", library.RomPath(game));
+    }
 }
