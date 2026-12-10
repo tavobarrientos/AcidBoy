@@ -1,5 +1,6 @@
 using AcidBoy.Core;
 using AcidBoy.GBA.Bios;
+using AcidBoy.GBA.Saves;
 
 namespace AcidBoy.GBA;
 
@@ -26,6 +27,9 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
         Cpu = new Arm7Tdmi(Bus);
         Timers = new Timers(Scheduler, Io, Interrupts);
         Dma = new Dma(Scheduler, Io, Interrupts, Bus);
+        cartridge.ResetSaveState();
+        Bus.SaveChip = cartridge.SaveChip;
+        if (cartridge.SaveChip is Eeprom eeprom) eeprom.DmaCount = () => Dma.LatchedCount(3);
         Keypad = new Keypad(Io, Interrupts);
         Lcd = new Lcd(Scheduler, Io, Interrupts, Dma, Bus.Palette, Bus.Vram, Bus.Oam);
         Interrupts.HaltRequested += _ => Cpu.Halted = true; // Stop waits like Halt until there is a low-power state

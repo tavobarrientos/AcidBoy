@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using AcidBoy.GBA.Saves;
 
 namespace AcidBoy.GBA;
 
@@ -38,6 +39,12 @@ public sealed class GbaBus : IArmBus
     private uint _biosLatch = 0xE129F000; // what a protected BIOS read gives right after boot
     private bool _executingBios;
 
+    // The save chip, split by where it sits: SRAM and flash on the 8-bit bus at 0x0E-0x0F, EEPROM at 0x0D.
+    private ISaveChip? _saveChip;
+    private ISaveChip? _backup;
+    private ISaveChip? _eeprom;
+    private readonly uint _eepromStart;
+
     public GbaBus(Scheduler scheduler, IoRegisters io, InterruptController interrupts, byte[] rom, byte[] bios)
     {
         if (bios.Length != BiosSize)
@@ -47,6 +54,8 @@ public sealed class GbaBus : IArmBus
         _interrupts = interrupts;
         _rom = rom;
         _bios = bios;
+        // GBATEK "GBA Cart Backup EEPROM": all of 0x0D for ROMs up to 16 MB, only 0x0DFFFF00 and up above that.
+        _eepromStart = rom.Length > 0x100_0000 ? 0x0DFF_FF00u : 0x0D00_0000u;
         io.Register(WaitCntOffset, () => _waitCnt, (v, m) => WaitCnt = IoRegisters.Merge(_waitCnt, v, m));
         BuildTimings();
     }
@@ -74,6 +83,23 @@ public sealed class GbaBus : IArmBus
     /// the value the real one would have left (0xE3A02004 after a SWI).
     /// </summary>
     public uint BiosLatch { get => _biosLatch; set => _biosLatch = value; }
+
+    /// <summary>
+    /// The game pak's backup memory (GBATEK "GBA Cart Backup"): SRAM or flash answer at 0x0E000000-0x0FFFFFFF, the
+    /// EEPROM at 0x0D000000. Without one, the save region reads 0xFF and ignores writes.
+    /// </summary>
+    public ISaveChip? SaveChip
+    {
+        get => _saveChip;
+        set
+        {
+            _saveChip = value;
+            _eeprom = value?.Type == SaveType.Eeprom ? value : null;
+            _backup = value is not null && value.Type is not (SaveType.Eeprom or SaveType.None) ? value : null;
+        }
+    }
+
+    private bool IsEeprom(uint address) => _eeprom is not null && address >= _eepromStart;
 
     public bool IrqLine => _interrupts.IrqLine;
     public bool WakeLine => _interrupts.WakeLine;
@@ -136,13 +162,14 @@ public sealed class GbaBus : IArmBus
             case 0x05: return Palette[address & (PaletteSize - 1)];
             case 0x06: return Vram[VramOffset(address)];
             case 0x07: return Oam[address & (OamSize - 1)];
+            case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
             case >= 0x08 and <= 0x0D:
             {
                 uint offset = address & 0x01FFFFFF;
                 if (offset < (uint)_rom.Length) return _rom[offset];
                 return (byte)(OutOfRomHalf(address) >> (int)((address & 1) * 8));
             }
-            case 0x0E: case 0x0F: return 0xFF;
+            case 0x0E: case 0x0F: return _backup?.Read(address & 0xFFFF) ?? 0xFF;
             case 0x00 when address < BiosSize:
                 return _executingBios ? _bios[address] : (byte)(_biosLatch >> (int)((address & 3) * 8));
             default: return OpenBus8(address);
@@ -163,13 +190,14 @@ public sealed class GbaBus : IArmBus
             case 0x05: return BinaryPrimitives.ReadUInt16LittleEndian(Palette.AsSpan((int)(address & (PaletteSize - 1))));
             case 0x06: return BinaryPrimitives.ReadUInt16LittleEndian(Vram.AsSpan((int)VramOffset(address)));
             case 0x07: return BinaryPrimitives.ReadUInt16LittleEndian(Oam.AsSpan((int)(address & (OamSize - 1))));
+            case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
             case >= 0x08 and <= 0x0D:
             {
                 uint offset = address & 0x01FFFFFF;
                 if (offset + 1 < (uint)_rom.Length) return BinaryPrimitives.ReadUInt16LittleEndian(_rom.AsSpan((int)offset));
                 return OutOfRomHalf(address);
             }
-            case 0x0E: case 0x0F: return 0xFFFF; // the 8-bit SRAM bus repeats its byte
+            case 0x0E: case 0x0F: return (ushort)(Load8(address) * 0x0101u); // the 8-bit bus repeats its byte
             case 0x00 when address < BiosSize:
                 return _executingBios
                     ? BinaryPrimitives.ReadUInt16LittleEndian(_bios.AsSpan((int)address))
@@ -193,13 +221,14 @@ public sealed class GbaBus : IArmBus
             case 0x05: return BinaryPrimitives.ReadUInt32LittleEndian(Palette.AsSpan((int)(address & (PaletteSize - 1))));
             case 0x06: return BinaryPrimitives.ReadUInt32LittleEndian(Vram.AsSpan((int)VramOffset(address)));
             case 0x07: return BinaryPrimitives.ReadUInt32LittleEndian(Oam.AsSpan((int)(address & (OamSize - 1))));
+            case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
             case >= 0x08 and <= 0x0D:
             {
                 uint offset = address & 0x01FFFFFF;
                 if (offset + 3 < (uint)_rom.Length) return BinaryPrimitives.ReadUInt32LittleEndian(_rom.AsSpan((int)offset));
                 return (uint)(Load16(address) | Load16(address + 2) << 16);
             }
-            case 0x0E: case 0x0F: return 0xFFFFFFFF;
+            case 0x0E: case 0x0F: return Load8(address) * 0x01010101u;
             case 0x00 when address < BiosSize:
                 return _executingBios ? BinaryPrimitives.ReadUInt32LittleEndian(_bios.AsSpan((int)address)) : _biosLatch;
             default: return _openBus;
@@ -246,12 +275,21 @@ public sealed class GbaBus : IArmBus
                 if (offset < BgVramEnd()) StoreHalf(Vram, offset & ~1u, (ushort)(value | value << 8));
                 break; // byte writes to OBJ VRAM are ignored
             }
-            // 0x07: byte writes to OAM are ignored; ROM and SRAM writes are ignored until saves.
+            case 0x0D when IsEeprom(address): _eeprom!.Write(address & 0x00FFFFFF, value); break;
+            case 0x0E: case 0x0F: _backup?.Write(address & 0xFFFF, value); break;
+            // 0x07: byte writes to OAM are ignored, and so are ROM writes.
         }
     }
 
     public void Write16(uint address, ushort value, Access access)
     {
+        if (address >> 24 is 0x0E or 0x0F)
+        {
+            // The 8-bit bus stores the byte lane the unaligned address selects.
+            _scheduler.Advance(Cost16(address, access));
+            _backup?.Write(address & 0xFFFF, (byte)(value >> (int)((address & 1) * 8)));
+            return;
+        }
         address &= ~1u;
         _scheduler.Advance(Cost16(address, access));
         Store16(address, value);
@@ -259,6 +297,12 @@ public sealed class GbaBus : IArmBus
 
     public void Write32(uint address, uint value, Access access)
     {
+        if (address >> 24 is 0x0E or 0x0F)
+        {
+            _scheduler.Advance(Cost32(address, access));
+            _backup?.Write(address & 0xFFFF, (byte)(value >> (int)((address & 3) * 8)));
+            return;
+        }
         address &= ~3u;
         _scheduler.Advance(Cost32(address, access));
         switch (address >> 24)
@@ -290,6 +334,7 @@ public sealed class GbaBus : IArmBus
             case 0x05: StoreHalf(Palette, address & (PaletteSize - 1), value); break;
             case 0x06: StoreHalf(Vram, VramOffset(address), value); break;
             case 0x07: StoreHalf(Oam, address & (OamSize - 1), value); break;
+            case 0x0D when IsEeprom(address): _eeprom!.Write(address & 0x00FFFFFF, (byte)value); break; // the bit is bit 0
         }
     }
 
@@ -301,12 +346,14 @@ public sealed class GbaBus : IArmBus
 
     // ---- Inspection ----
 
-    /// <summary>Reads a byte without side effects or time (BIOS reads are never protected here).</summary>
+    /// <summary>Reads a byte without side effects or time (BIOS reads are never protected here, save chips keep their state).</summary>
     public byte Peek(uint address)
     {
         if (address < BiosSize) return _bios[address];
         return (address >> 24) switch
         {
+            0x0D when IsEeprom(address) => _eeprom!.Peek(address & 0x00FFFFFF),
+            0x0E or 0x0F => _backup?.Peek(address & 0xFFFF) ?? 0xFF,
             0x02 or 0x03 or 0x05 or 0x06 or 0x07 or (>= 0x08 and <= 0x0F) => Load8(address),
             0x04 when (address & 0x00FFFFFF) < IoRegisters.Size => Load8(address),
             _ => 0,
