@@ -39,9 +39,12 @@ public interface ISaveChip
     /// <summary>Set by every write that changes the stored data.</summary>
     bool Dirty { get; set; }
 
-    /// <summary>The stored data in the usual .sav layout (raw chip contents).</summary>
+    /// <summary>
+    /// A copy of the stored data in the usual .sav layout (raw chip contents: SRAM 32 KB, flash 64 or 128 KB, EEPROM
+    /// 512 bytes or 8 KB); empty when there is nothing to save yet (an EEPROM of unknown size never written).
+    /// </summary>
     byte[] Export();
 
-    /// <summary>Loads a .sav image; shorter images fill the start.</summary>
+    /// <summary>Loads a .sav image; shorter images fill the start, longer ones are cut.</summary>
     void Import(ReadOnlySpan<byte> data);
 }

@@ -115,11 +115,15 @@ public sealed class Flash : ISaveChip
 
     private void Erase(int offset, int length)
     {
-        _data.AsSpan(offset, length).Fill(0xFF);
+        var area = _data.AsSpan(offset, length);
+        if (!area.ContainsAnyExcept((byte)0xFF)) return; // already erased: nothing changed
+        area.Fill(0xFF);
         Dirty = true;
     }
 
+    /// <summary>A copy of the whole chip (64 or 128 KB), so a host writing it never sees a half-done erase or program.</summary>
     public byte[] Export() => (byte[])_data.Clone();
 
+    /// <summary>Loads a .sav image: shorter images fill the start, longer ones are cut at the chip's size.</summary>
     public void Import(ReadOnlySpan<byte> data) => data[..Math.Min(data.Length, _data.Length)].CopyTo(_data);
 }

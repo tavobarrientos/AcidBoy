@@ -5,8 +5,8 @@ using AcidBoy.GBA.Saves;
 namespace AcidBoy.GBA;
 
 /// <summary>
-/// A Game Boy Advance game pak (GBATEK "GBA Cartridge Header") and its backup memory, held in memory: the save data
-/// can be exported and imported, but <see cref="HasBattery"/> stays false until the apps write .sav files for it.
+/// A Game Boy Advance game pak (GBATEK "GBA Cartridge Header") and its backup memory. A game pak with a save chip
+/// <see cref="HasBattery"/>, so the apps write its .sav file: the raw chip image (see <see cref="ISaveChip.Export"/>).
 /// </summary>
 public sealed class GbaCartridge : IGameMedia
 {
@@ -62,8 +62,8 @@ public sealed class GbaCartridge : IGameMedia
     public GamePlatform Platform => GamePlatform.GameBoyAdvance;
     public string RomExtension => ".gba";
 
-    // TODO (phase 6): true when there is a save chip, so the apps write .sav files.
-    public bool HasBattery => false;
+    /// <summary>True when a save chip was detected: the apps then load and write the game's .sav file.</summary>
+    public bool HasBattery => SaveChip is not null;
 
     public bool SaveDirty
     {
