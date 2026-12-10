@@ -3,8 +3,7 @@ using AcidBoy.Core;
 namespace AcidBoy.GBA;
 
 /// <summary>
-/// The Game Boy Advance core. Not in <c>Emulators.Default</c> yet (phase 3 has no tile video, audio or saves);
-/// the desktop's <c>--experimental-gba</c> uses it. CONTRACT (phase 3, T0); task T2 implements it.
+/// The Game Boy Advance core, one of <c>Emulators.Default</c>'s cores.
 /// </summary>
 public sealed class GbaCore : IEmulatorCore
 {
