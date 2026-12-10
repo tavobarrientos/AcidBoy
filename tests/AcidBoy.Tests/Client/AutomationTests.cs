@@ -88,6 +88,7 @@ public sealed class AutomationTests : IDisposable
         Assert.Equal(
             [(1 << (int)Button.Down, 16), ((1 << (int)Button.A) | (1 << (int)Button.B), 2), (0, 30), (1 << (int)Button.Start, 1)],
             steps);
+        Assert.Equal([((1 << (int)Button.L) | (1 << (int)Button.R), 4)], AutomationServer.ParseSteps(["l+R:4"]));
         Assert.Throws<ArgumentException>(() => AutomationServer.ParseSteps(["jump:3"]));
         Assert.Throws<ArgumentException>(() => AutomationServer.ParseSteps(["a:0"]));
         Assert.Throws<ArgumentException>(() => AutomationServer.ParseSteps(["a"]));
