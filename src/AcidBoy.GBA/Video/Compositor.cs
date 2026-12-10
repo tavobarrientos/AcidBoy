@@ -171,22 +171,36 @@ public sealed class Compositor
     {
         ushort[] line = _line;
         Array.Fill(line, backdrop);
+
+        // The priorities some sprite pixel has: the other sprite passes are skipped.
+        int objPriorities = 0;
+        if (showObj)
+        {
+            byte[] objPriority = obj.Priority;
+            for (int x = 0; x < objPriority.Length; x++) objPriorities |= 1 << objPriority[x]; // 4 = no sprite
+            objPriorities &= 0xF;
+        }
+
+        ref ulong dst = ref Unsafe.As<ushort, ulong>(ref MemoryMarshal.GetArrayDataReference(line));
         int next = count - 1; // _order index of the backmost background not painted yet
         for (int priority = 3; priority >= 0; priority--)
         {
             for (; next >= 0 && _orderPriority[next] == priority; next--)
             {
-                ushort[] color = bgs[_order[next]].Color;
-                for (int x = 0; x < line.Length; x++)
+                // Four pixels at a time: a lane whose bit 15 is set (transparent) keeps what is below.
+                ref ulong src = ref Unsafe.As<ushort, ulong>(ref MemoryMarshal.GetArrayDataReference(bgs[_order[next]].Color));
+                for (int i = 0; i < Lcd.Width / 4; i++)
                 {
-                    ushort c = color[x];
-                    if ((c & BgLine.Transparent) == 0) line[x] = c;
+                    ulong c = Unsafe.Add(ref src, i);
+                    ulong keep = ((c >> 15) & 0x0001_0001_0001_0001UL) * 0xFFFF;
+                    ref ulong d = ref Unsafe.Add(ref dst, i);
+                    d = (d & keep) | (c & ~keep);
                 }
             }
-            if (!showObj) continue;
+            if ((objPriorities & (1 << priority)) == 0) continue;
             ushort[] objColor = obj.Color;
             byte[] objPriority = obj.Priority;
-            for (int x = 0; x < line.Length; x++)
+            for (int x = 0; x < line.Length && x < objColor.Length && x < objPriority.Length; x++)
             {
                 ushort c = objColor[x];
                 if (objPriority[x] == priority && (c & BgLine.Transparent) == 0) line[x] = c;
