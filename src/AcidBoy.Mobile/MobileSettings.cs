@@ -200,15 +200,22 @@ public static class MobileSettings
 
     public static uint[] PaletteColors => DmgPalettes.Get(Palette);
 
-    /// <summary>
-    /// The Game Boy Advance BIOS the player chose, copied into the app's storage (<see cref="GbaBiosCopyPath"/>), or
-    /// empty for the built-in one.
-    /// </summary>
-    public static string GbaBiosPath
+    /// <summary>The player chose a Game Boy Advance BIOS, copied to <see cref="GbaBiosCopyPath"/>.</summary>
+    public static bool HasGbaBios
     {
-        get => Preferences.Default.Get(nameof(GbaBiosPath), "");
-        set => Preferences.Default.Set(nameof(GbaBiosPath), value ?? "");
+        get => Preferences.Default.Get(nameof(HasGbaBios), false);
+        set
+        {
+            Preferences.Default.Set(nameof(HasGbaBios), value);
+            s_gbaBiosWarnedFor = null; // a new choice is reported again if it can't be used
+        }
     }
+
+    /// <summary>
+    /// The chosen BIOS's path, or empty for the built-in one. Only a flag is stored: the app's folder can move (iOS
+    /// updates), so the path is built each time.
+    /// </summary>
+    public static string GbaBiosPath => HasGbaBios ? GbaBiosCopyPath : "";
 
     /// <summary>The name of the file the BIOS was copied from, to show in the settings.</summary>
     public static string GbaBiosName
@@ -253,9 +260,8 @@ public static class MobileSettings
     /// <summary>Back to the built-in BIOS, deleting the copy.</summary>
     public static void ClearGbaBios()
     {
-        GbaBiosPath = "";
+        HasGbaBios = false;
         GbaBiosName = "";
-        s_gbaBiosWarnedFor = null;
         try
         {
             File.Delete(GbaBiosCopyPath);
