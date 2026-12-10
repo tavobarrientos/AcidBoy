@@ -460,6 +460,16 @@ Full AOT alone is no faster than profiled AOT (Mono's AOT code is about as fast 
 speed. Played at its normal pace with sound, Emerald holds 59.7 frames per second (the GBA's rate) on that phone with
 no audio underruns.
 
+## Save states
+
+`GameBoyAdvance` implements `ISaveStates` ([Save states](save-states.md)). The state includes the save chip's data
+and refuses a state made with another game or another BIOS.
+
+- A component's state lives in its own save and load code. Adding a field means adding it there and bumping that
+  chunk's version.
+- States are restored in place, into a console built from the same game and options. They never replay IO writes,
+  which could start DMA or timers. Scheduled events are saved with their due cycles.
+
 ## What is missing
 
 - **Video:** DMA3's video capture.
