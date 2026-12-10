@@ -8,6 +8,7 @@ namespace AcidBoy.GBA.Video;
 public sealed class Ppu
 {
     private const ushort ForcedBlank = 0x0080, ObjEnable = 0x1000, ObjWindowEnable = 0x8000;
+    private const int ObjLayer = 0x10;
 
     private readonly BgLine[] _bgs = [new(), new(), new(), new()];
     private readonly ObjLine _obj = new();
@@ -37,7 +38,8 @@ public sealed class Ppu
 
         int mode = dispCnt & 7;
         // Backgrounds no window region shows this line are not drawn; the affine references still step below.
-        int bgEnabled = BackgroundsFor(dispCnt) & Compositor.VisibleLayers(line, dispCnt);
+        int visible = Compositor.VisibleLayers(line, dispCnt);
+        int bgEnabled = BackgroundsFor(dispCnt) & visible;
         for (int bg = 0; bg < 4; bg++)
         {
             if ((bgEnabled & (1 << bg)) == 0) continue;
@@ -46,8 +48,8 @@ public sealed class Ppu
             else Backgrounds.RenderAffine(bg, line, _bgs[bg]);
         }
 
-        // The sprite pass runs when sprites show or when they only shape the OBJ window.
-        bool objEnabled = (dispCnt & (ObjEnable | ObjWindowEnable)) != 0;
+        // The sprite pass runs when sprites show somewhere on the line, or when they shape the OBJ window.
+        bool objEnabled = (dispCnt & ObjWindowEnable) != 0 || ((dispCnt & ObjEnable) != 0 && (visible & ObjLayer) != 0);
         if (objEnabled) Sprites.Render(line, dispCnt, _obj);
 
         Compositor.Compose(line, dispCnt, bgEnabled, _bgs, objEnabled, _obj, row);
