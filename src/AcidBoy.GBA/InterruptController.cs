@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA;
 
 /// <summary>The interrupt sources (IE and IF bits).</summary>
@@ -73,6 +75,27 @@ public sealed class InterruptController
     }
 
     private void Update() => _irqLine = _ime && (_ie & _if) != 0;
+
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("IRQ ", 1);
+        writer.Write(_ie);
+        writer.Write(_if);
+        writer.Write(_ime);
+        writer.Write(_postFlag);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("IRQ ", 1);
+        _ie = (ushort)(reader.ReadUInt16() & 0x3FFF);
+        _if = reader.ReadUInt16();
+        _ime = reader.ReadBool();
+        _postFlag = reader.ReadByte();
+        reader.EndChunk();
+        Update(); // the cached IRQ line the CPU reads
+    }
 
     /// <summary>Registers IE, IF, IME and POSTFLG/HALTCNT.</summary>
     public void Attach(IoRegisters io)

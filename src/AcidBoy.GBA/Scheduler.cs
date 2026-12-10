@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using AcidBoy.Core;
 
 namespace AcidBoy.GBA;
 
@@ -113,6 +114,26 @@ public sealed class Scheduler
         _at[id] = long.MaxValue;
         UpdateNext();
         _handlers[id]?.Invoke(late);
+    }
+
+    /// <summary>The clock and every slot's due cycle; the handlers are wired by the constructors, not saved.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("SCHD", 1);
+        writer.Write(_now);
+        writer.Write(EventsRun);
+        writer.Write(_at);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("SCHD", 1);
+        _now = reader.ReadInt64();
+        EventsRun = reader.ReadInt64();
+        reader.ReadInto<long>(_at);
+        reader.EndChunk();
+        UpdateNext();
     }
 
     private void UpdateNext()
