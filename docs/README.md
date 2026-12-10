@@ -45,7 +45,7 @@ flowchart LR
 |---|---|---|
 | Start here | [Getting started](getting-started.md) | Build, run, test; set up a local server with sign-in and two linked emulators |
 | Emulator | [Emulator core](emulator/core.md) | The facade and the factory that picks a core; the Game Boy core's CPU, bus timing, PPU, APU, hardware models, Super Game Boy, cartridges and saves |
-| | [Game Boy Advance core](emulator/gba-core.md) | The GBA core in development: the ARM7TDMI CPU, scheduler, bus timings, IO table, HLE BIOS, system components, the bitmap renderer, what is missing and the jsmolka test ROMs |
+| | [Game Boy Advance core](emulator/gba-core.md) | The GBA core in development: the ARM7TDMI CPU, scheduler, bus timings, IO table, HLE BIOS, system components, the renderer, save chips, sound FIFOs, what is missing, the test ROMs and games |
 | | [Desktop app](emulator/desktop-app.md) | Window, main loop, menus, settings, controls, controllers, video effects, command line |
 | | [SteamOS and Steam Deck](emulator/steamos.md) | Installing the AppImage, playing from Gaming Mode, Deck controls, settings, online sign-in |
 | | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, link cable, AcidBoy Online, saves, how it's built |
