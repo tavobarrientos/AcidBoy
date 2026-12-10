@@ -8,12 +8,14 @@
 - **Phase 4 (done):** the full picture (text and affine backgrounds, the bitmap modes, sprites, windows, color
   effects, mosaic) and what games need to boot: the save chips (held in memory), the remaining BIOS functions games
   call, and the sound FIFOs with their special-timing DMA.
-- **Next:** audio output, save files on disk and the cartridge clock, then the apps.
+- **Phase 5 (done):** sound (the four PSG channels, Direct Sound A and B, the mixer), `.sav` files on disk, and the
+  game pak's GPIO port with its real-time clock.
+- **Next:** making it the apps' default.
 
-The core passes jsmolka's [`gba-tests`](https://github.com/jsmolka/gba-tests) (see [Test ROMs](#test-roms)) and draws
-games: Pokémon Emerald shows its copyright screen, its intro, the title screen and the start of a new game. It has no
-sound and writes no save files yet, so it is **not** in `Emulators.Default`, and the apps refuse `.gba` files with "Not
-a Game Boy ROM". `Emulators.WithExperimental` adds it next to the Game Boy core, and only the desktop's
+The core passes jsmolka's [`gba-tests`](https://github.com/jsmolka/gba-tests) (see [Test ROMs](#test-roms)) and plays
+games with sound and saves: Pokémon Emerald runs from its intro through a new game to an in-game save, and CONTINUE
+brings the save back ([Games](#games)). It is still **not** in `Emulators.Default`, so the apps refuse `.gba` files
+with "Not a Game Boy ROM". `Emulators.WithExperimental` adds it next to the Game Boy core, and only the desktop's
 `--experimental-gba` option uses that factory, for development.
 
 ## Overview
@@ -33,7 +35,12 @@ flowchart LR
     Io --- Keypad
     Io --- Lcd
     Io --- Sound["DirectSound"]
+    Io --- Psg
+    Io --- Mixer["GbaAudio<br/>(IAudioSource)"]
+    Mixer --> Psg
+    Mixer --> Sound
     Bus --> Save["ISaveChip<br/>(SRAM, flash, EEPROM)"]
+    Bus --> Gpio["Gpio"] --> Rtc
     Lcd --> Ppu
     Ppu --> Bg["BackgroundRenderer"]
     Ppu --> Obj["SpriteRenderer"]
@@ -43,17 +50,18 @@ flowchart LR
     Timers --> Sched
     Dma --> Sched
     Lcd --> Sched
+    Mixer --> Sched
 ```
 
 | Type | Role |
 |---|---|
 | `GbaCore` | `IEmulatorCore`. `Recognizes` checks the header: at least 0xC0 bytes, 0x96 at 0xB2 and the complement check at 0xBD (over 0xA0-0xBC). The Nintendo logo is not checked, and its bytes are not in the repository |
-| `GbaCartridge` | `IGameMedia`: the title (0xA0, 12 bytes), the game code (0xAC), `.gba`, `GamePlatform.GameBoyAdvance`. ROMs over 32 MiB are refused. `SaveType` and `SaveChip` come from the ROM's save ID string ([Saves](#saves)); `HasBattery` stays false until the apps write save files |
-| `GameBoyAdvance` | `IEmulator` and `IMemoryInspector`: 240x160 RGBA, 280,896 cycles a frame at 16,777,216 Hz (about 59.73 fps), `ColorCorrection.Gba`, one player. Its components are public for the tests and the headless runner: `Cpu`, `Bus`, `Bios`, `Scheduler`, `Io`, `Interrupts`, `Timers`, `Dma`, `DirectSound`, `Keypad`, `Lcd` (with its `Ppu`) |
+| `GbaCartridge` | `IGameMedia`: the title (0xA0, 12 bytes), the game code (0xAC), `.gba`, `GamePlatform.GameBoyAdvance`. ROMs over 32 MiB are refused. `SaveType` and `SaveChip` come from the ROM's save ID string ([Saves](#saves)); `HasBattery` is true when there is a chip, so the apps write `.sav` files. `HasRtc` and `Time` (the `TimeProvider` from `IEmulatorCore.Load`) are for the [clock](#gpio-and-the-real-time-clock) |
+| `GameBoyAdvance` | `IEmulator` and `IMemoryInspector`: 240x160 RGBA, 280,896 cycles a frame at 16,777,216 Hz (about 59.73 fps), `ColorCorrection.Gba`, one player. Its components are public for the tests and the headless runner: `Cpu`, `Bus`, `Bios`, `Scheduler`, `Io`, `Interrupts`, `Timers`, `Dma`, `DirectSound`, `Psg`, `Sound` (the `GbaAudio` mixer), `Keypad`, `Lcd` (with its `Ppu`) |
 
-`RunFrame` steps the CPU until the LCD enters VBlank, or until a frame's worth of cycles has passed. Audio is a silent `IAudioSource` that
-makes `SampleRate / FramesPerSecond` frames of silence per frame, so the apps' audio pacing works as it does for Game
-Boy games. `SetButton` feeds player 1's buttons, L and R included, into KEYINPUT.
+`RunFrame` steps the CPU until the LCD enters VBlank, or until a frame's worth of cycles has passed. `Audio` is the
+[mixer](#sound): about `SampleRate / FramesPerSecond` stereo frames per emulated frame, so the apps' audio pacing works
+as it does for Game Boy games. `SetButton` feeds player 1's buttons, L and R included, into KEYINPUT.
 
 ## CPU: `Arm7Tdmi`
 
@@ -99,8 +107,8 @@ The tests' `TestArmBus` is a flat implementation of it.
 The scheduler is the system clock: `Now` counts 16.78 MHz cycles since power-on. Nothing is ticked per cycle. The bus
 calls `Advance` with each access's cost, and components schedule their next event instead:
 
-- **One slot per `EventId`:** `LcdHBlank`, `LcdLineEnd`, `Timer0` to `Timer3` and `Dma` (`Irq` is declared but not
-  used yet). Scheduling or moving an event writes its slot; the next event is found by scanning the slots, so
+- **One slot per `EventId`:** `LcdHBlank`, `LcdLineEnd`, `Timer0` to `Timer3`, `Dma`, `AudioSample` (the mixer,
+  every 512 cycles) and `PsgFrame` (the PSG's 512 Hz frame sequencer); `Irq` is declared but not used yet. Scheduling or moving an event writes its slot; the next event is found by scanning the slots, so
   nothing is allocated.
 - **Lateness:** a handler gets how many cycles late it runs, so periodic events reschedule from the time they were due
   (`Now - late + period`) and don't drift.
@@ -120,6 +128,7 @@ The memory map (GBATEK "GBA Memory Map") and its timing ("GBA Memory Timings"):
 | VRAM | 0x06000000 | 96 KB; 0x18000-0x1FFFF mirrors 0x10000-0x17FFF | 1 / 2 |
 | OAM | 0x07000000 | 1 KB, mirrored | 1 / 1 |
 | Game pak ROM | 0x08000000, 0x0A000000, 0x0C000000 | Up to 32 MB, in the three waitstate mirrors | From WAITCNT |
+| GPIO port | 0x080000C4-0x080000C9 | With a [GPIO device](#gpio-and-the-real-time-clock), in the 0x08 window only | ROM's |
 | EEPROM | 0x0D000000 | With an EEPROM save chip: all of 0x0D for ROMs up to 16 MB, 0x0DFFFF00 and up above that | WS2's, from WAITCNT |
 | SRAM / flash | 0x0E000000 | 64 KB window, mirrored up to 0x0FFFFFFF, on an 8-bit bus; reads 0xFF and ignores writes without a chip | From WAITCNT |
 
@@ -147,7 +156,10 @@ Registers nobody owns read back what was last written, like plain memory. This t
 |---|---|---|
 | 0x000-0x006 | DISPCNT, green swap, DISPSTAT, VCOUNT | `Lcd` |
 | 0x008-0x054 | BG control, scrolling and affine registers, windows, mosaic, blending | `VideoRegisters` (the `Ppu`'s) |
-| 0x082 | SOUNDCNT_H (timer select and FIFO resets of Direct Sound A and B) | `DirectSound` |
+| 0x060-0x080, 0x084 | SOUND1CNT_L-SOUND4CNT_H, SOUNDCNT_L, SOUNDCNT_X (the PSG channels, their mix and power) | `Psg` |
+| 0x082 | SOUNDCNT_H (PSG volume, Direct Sound A and B volumes, sides, timers and FIFO resets) | `DirectSound` |
+| 0x088 | SOUNDBIAS | `GbaAudio` |
+| 0x090-0x09E | Wave RAM (the bank not playing) | `Psg` |
 | 0x0A0-0x0A6 | FIFO_A, FIFO_B (write-only) | `DirectSound` |
 | 0x0B0-0x0DE | DMA0-3 SAD, DAD (write-only), CNT_L (write-only), CNT_H | `Dma` |
 | 0x100-0x10E | TM0-3 CNT_L (counter / reload) and CNT_H | `Timers` |
@@ -156,8 +168,7 @@ Registers nobody owns read back what was last written, like plain memory. This t
 | 0x204 | WAITCNT | `GbaBus` |
 | 0x300 | POSTFLG (low byte), HALTCNT (high byte) | `InterruptController` |
 
-Everything else, such as the other sound registers (SOUNDBIAS at 0x088 included), is plain storage until the
-components that use it arrive.
+Everything else, such as the serial port's registers, is plain storage until the components that use it arrive.
 
 ## BIOS: `GbaBios`
 
@@ -222,7 +233,7 @@ code (tests or a custom host). jsmolka's `bios.gba` has been run only with the H
   loaded when a channel is enabled, and priority DMA0 > 1 > 2 > 3 (a higher channel can cut in between units). Every
   unit goes through the bus, which charges its waitstates and advances time, so the CPU is stalled for the transfer.
   An immediate transfer starts 2 cycles after its enable write. Special timing feeds the sound FIFOs on DMA1 and
-  DMA2 ([Sound FIFOs](#sound-fifos)); DMA3's (video capture) is still a TODO, and DMA0 has none. `LatchedCount`
+  DMA2 ([Direct Sound](#direct-sound-a-and-b)); DMA3's (video capture) is still a TODO, and DMA0 has none. `LatchedCount`
   gives the unit count a channel latched when it was enabled, which the EEPROM uses.
 - **Keypad (`Keypad`):** KEYINPUT is active low; `SetButton` maps the facade's buttons (Right, Left, Up, Down, A, B,
   Select, Start, L, R) to its bits. KEYCNT requests the keypad IRQ when any of (OR) or all of (AND) the selected keys
@@ -275,32 +286,131 @@ offset (GBATEK "GBA Cart Backup IDs"), and makes the chip, an `ISaveChip` (`Save
   "0") is ready at once (bit 0 reads 1). The address is 6 bits (512 bytes) or 14 bits (8 KB) wide; the chip learns
   which from DMA3's latched count at the first request (9 or 73 units, 17 or 81 units), or from the size of an
   imported save.
-- **Saves stay in memory for now.** `ExportSaveData`/`ImportSaveData` go to the chip (in the usual `.sav` layout) and
-  `SaveDirty` is the chip's `Dirty`, but `HasBattery` is false, so the apps don't write `.sav` files yet. A new
-  console made from the same cartridge keeps the chip's data and drops any half-sent command.
+- A new console made from the same cartridge keeps the chip's data and drops any half-sent command.
 
-## Sound FIFOs
+### Save files
 
-`DirectSound` (`Audio/`) owns FIFO_A (0x0A0), FIFO_B (0x0A4) and SOUNDCNT_H (0x082); GBATEK "GBA Sound Channel A and
-B - DMA Sound". Each FIFO queues up to 32 signed 8-bit samples, low byte first. On each overflow of the timer
-SOUNDCNT_H selects for it (timer 0 or 1), a FIFO plays its oldest sample, and when 16 bytes or fewer are left it calls
+`HasBattery` is true whenever the ROM names a chip, so the apps keep a `.sav` next to the ROM (the desktop) or in
+their library (the mobile app), through `EmulatorSession` as for Game Boy games:
+
+- **Layout:** the raw chip, as mGBA, VBA-M and NanoBoyAdvance write it: 32 KB for SRAM, 64 KB or 128 KB for flash
+  (bank 0 first), 512 bytes or 8 KB for EEPROM. A fresh chip exports its full erased size (0xFF). A shorter file
+  fills the start of the chip, a longer one is cut.
+- **EEPROM size:** the chip doesn't say its size. An imported file tells it (512 bytes or less make a 512-byte chip,
+  more an 8 KB one), and the game's first request (its DMA3 count) overrides that. Until the size is known and
+  something is written, the export is empty, so no file is made and a 512-byte save isn't later turned into 8 KB.
+- **When:** `SaveDirty` is the chip's `Dirty`, set only by writes that change data (an SRAM or flash byte that
+  gets a new value, erasing a sector that wasn't erased, an EEPROM block with new data). The desktop writes a dirty save every 120 frames, and
+  every save when a ROM is closed, changed or reset and when the app quits; the mobile app when it pauses, stops or
+  leaves a game. **Headless runs (`--headless`, `--benchmark`) load the ROM without a session, so they never read or
+  write `.sav` files.**
+- **Verified:** Pokémon Emerald saved in its truck (START > SAVE), which wrote a 128 KB `.sav` through
+  `EmulatorSession`. A new process loading it showed CONTINUE with the saved player, and CONTINUE went back into the
+  truck. A run where the game didn't save left `SaveDirty` false and wrote no file.
+
+## Sound
+
+The sound hardware is in `Audio/` (GBATEK "GBA Sound Controller"): the four Game Boy channels (`Psg`), the two Direct
+Sound FIFOs (`DirectSound`) and the mixer (`GbaAudio`), the `IAudioSource` the apps read. Nothing allocates per sample.
+
+### PSG: `Psg`
+
+The Game Boy's four channels as the GBA has them (GBATEK "GBA Sound Channel 1-4"): two square waves (channel 1 with
+the frequency sweep), the wave channel and noise, with length counters, volume envelopes and the 512 Hz frame
+sequencer (`EventId.PsgFrame`). Each register halfword holds the Game Boy's NRxy bytes side by side, so a byte write
+behaves as on the Game Boy, trigger and length quirks included. The GBA's changes: the wave channel has two banks of
+32 samples (SOUND3CNT_L bit 6 picks the bank played, the CPU reads and writes the other; bit 5 plays all 64) and a
+75% volume code. The channels aren't ticked: they catch up to `Scheduler.Now` when sampled or written.
+`Psg.Sample` gives each side's sum, -480..480: each channel whose DAC is on adds 2 x its level - 15, over the
+channels SOUNDCNT_L enables on that side, times SOUNDCNT_L's volume + 1. SOUNDCNT_X bit 7 powers the PSG; powering
+off silences it, clears 0x060-0x081 and ignores writes there (the wave RAM stays writable).
+
+### Direct Sound A and B
+
+`DirectSound` owns FIFO_A (0x0A0), FIFO_B (0x0A4) and SOUNDCNT_H (0x082); GBATEK "GBA Sound Channel A and B - DMA
+Sound". Each FIFO queues up to 32 signed 8-bit samples, low byte first. On each overflow of the timer SOUNDCNT_H
+selects for it (timer 0 or 1), a FIFO plays its oldest sample, and when 16 bytes or fewer are left it calls
 `Dma.RequestFifo`: DMA1 or DMA2, enabled with special timing and aimed at that FIFO, moves four words to it, whatever
-its count and word bit say, with the destination fixed. The samples go nowhere yet, but games' sound drivers, which
-wait on those DMAs, keep running. The other sound registers are plain storage until there is sound output.
+its count and word bit say, with the destination fixed. SOUNDCNT_H also sets each channel's volume (50% or 100%),
+its sides, and the PSG's volume (25%, 50% or 100%).
+
+### Mixer: `GbaAudio`
+
+GBATEK "GBA Sound Control Registers" and "Sound PWM Control (SOUNDBIAS)":
+
+- **Sampling:** a sample every 512 cycles (`EventId.AudioSample`): 32768 Hz, the rate of SOUNDBIAS's default
+  resolution. The resolution bits are stored and read back but don't change the rate.
+- **Per side:** the PSG's sum shifted right by 3, 2 or 1 for 25%, 50% and 100% (mGBA's balance, so a full PSG swing at
+  100% is about a Direct Sound channel's), plus each Direct Sound channel on that side, its current sample x 2 at 100%
+  or x 1 at 50%.
+- **Bias and clamp:** the sum plus SOUNDBIAS's level, clamped to 0..0x3FF as the 10-bit DAC does, minus the level
+  again. SOUNDCNT_X bit 7 off silences everything.
+- **Scale:** x 1/512, so the 10-bit swing around the usual bias of 0x200 is [-1, 1) and a full-scale Direct Sound
+  channel is ±0.5.
+- **Resampling:** linear interpolation from 32768 Hz to the host rate (`EmulatorOptions.AudioSampleRate`, 48 kHz in
+  the apps).
+- **High-pass:** the Game Boy core's DC-blocking filter, with the same time constant, removes the bias steps; its
+  output is clamped to -1..1 too.
+- **Buffer:** one second of stereo floats. When it is full the newest samples are dropped, as in the Game Boy core.
+
+### Recording: `--wav`
+
+`--wav out.wav` (with `--headless` or `--benchmark`) writes the run's sound as a 16-bit stereo WAV at 48 kHz and
+prints its frames, peak, RMS and clipped samples. It works for Game Boy games too.
+
+```sh
+dotnet run --project src/AcidBoy.Desktop -c Release -- emerald.gba --experimental-gba --headless --seconds 60 --wav emerald.wav
+# [headless] wav: 2879237 frames at 48000 Hz, peak 0.361, RMS 0.0525, 0 clipped samples, saved to emerald.wav
+```
+
+That is Pokémon Emerald's intro and title theme: no clipping and no DC offset. Direct Sound starts at 4 s and the PSG at
+6 s; the title theme from about 39 s is the loudest part (RMS 0.08). The PSG's notes, measured in quarter-second
+windows, sit on the A440 semitone grid (182 of 213 windows within 25 cents), so the PSG's pitch is right, and the
+file's length matches the emulated time, so the tempo is right. Left and right are identical because Emerald's
+SOUND option defaults to MONO; with STEREO, the two sides differ (Birch's intro). Two Pokémon ROM hacks peaked at
+0.52 and 0.36, also with no clipping.
+
+## GPIO and the real-time clock
+
+Some game paks have a 4-bit GPIO port in the ROM chip (GBATEK "GBA Cart I/O Port (GPIO)"). Pokémon Ruby, Sapphire and
+Emerald put a Seiko S-3511 real-time clock on it.
+
+- **Port (`Gpio`, `Cartridge/Gpio.cs`):** an `IGpioDevice` on `GbaBus.Gpio`: data at 0x080000C4 (4 bits), direction
+  at 0xC6 (1 = the GBA drives the pin) and control at 0xC8 (bit 0: readable). Stores of any width reach it (a byte
+  store goes to both halves of its halfword: the ROM bus has no byte selects); reads of 0xC4-0xC9 give the port only
+  while control bit 0 is set, and the ROM otherwise, so a game that never enables the port reads its ROM unchanged.
+  A pin reads the data latch while the GBA drives it and the chip's level otherwise. Only the 0x08 window decodes the
+  port (GBATEK names no mirrors). Reads have no side effects, so `Peek` can go through them.
+- **Clock (`Rtc`, `Cartridge/Rtc.cs`):** SCK, SIO and CS on pins 0-2 (GBATEK "GBA Cart Real-Time Clock (RTC)" and,
+  for the protocol, "DS Real-Time Clock (RTC)"). A transfer runs while CS is high; the chip samples SIO on SCK's
+  rising edges and presents its bits on the falling ones. Every byte travels LSB first; a command is `0110` in bits
+  0-3, the register in bits 4-6 and the direction in bit 7, so games that shift Seiko's MSB-first 0x60-0x67 out from
+  bit 7 send the same thing. Registers: 0 reset (any access), 2 date and time (7 bytes: year, month, day, weekday,
+  hour, minute, second, in BCD), 4 control (1 byte), 6 time (3 bytes); 3 (force IRQ) and the alarm registers are
+  accepted and ignored, and 1, 5 and 7 read 0xFF. The hour's bit 7 is the PM flag (read-only in 24-hour mode).
+- **Control:** starts at 0x40, a healthy chip in 24-hour mode, as mGBA starts it. The power-off flag (bit 7) would
+  clear when read; reset clears the register.
+- **Time:** the host's local time from `GbaCartridge.Time.GetLocalNow()`. A date or time the game writes is kept as an
+  offset from it, and a reset clears the offset (the real chip goes back to 2000-01-01 instead). Nothing about the
+  clock is saved: each session starts at the host's time, with a healthy battery.
+- **Detection (`GbaCartridge.HasRtc`):** Seiko's library ID `SIIRTC_V` at a word-aligned offset, or the game codes of
+  Ruby (AXV), Sapphire (AXP), Emerald (BPE), FireRed (BPR) and LeafGreen (BPG). FireRed and LeafGreen have no clock,
+  but ROM hacks built on them often add one and keep the game code (mGBA gives Pokémon ROM hacks a clock too); the
+  original games never enable the port, so they are unaffected. `GameBoyAdvance` puts `new Gpio(new Rtc(Time))` on
+  the bus when `HasRtc` is set.
 
 ## What is missing
 
-- **Audio output:** the four PSG channels and mixing Direct Sound A and B; the core outputs silence (the FIFOs and
-  their DMAs run).
-- **Save files on disk:** the chips work in memory, but `HasBattery` is false, so no `.sav` is written or loaded.
-- **The cartridge clock (RTC):** Pokémon Ruby, Sapphire and Emerald have a GPIO real-time clock, which isn't
-  emulated, so Emerald says "The internal battery has run dry" before its main menu (and the game goes on).
 - **Video:** DMA3's video capture.
-- **BIOS:** the apps have no setting for a BIOS file; the HLE SoundBias doesn't ramp.
+- **Sound:** the HLE SoundBias sets the bias at once instead of ramping it; SOUNDBIAS's resolution bits don't change
+  the sampling rate.
+- **Clock:** the RTC's state (an offset the game set) isn't saved; other GPIO devices (solar sensor, rumble, gyro)
+  aren't emulated.
+- **BIOS:** the apps have no setting for a BIOS file.
 - **Timing:** the game pak prefetch buffer is approximated; Stop has no low-power state; the serial port is not
-  emulated.
-- **Apps:** the core is not in `Emulators.Default`, so only the desktop's `--experimental-gba` loads it; the link cable
-  and AcidBoy Online stay Game Boy-only.
+  emulated, so there is no GBA link cable.
+- **Apps:** the core is not in `Emulators.Default`, so only the desktop's `--experimental-gba` loads it; making it the
+  default is next. The link cable and AcidBoy Online stay Game Boy-only.
 
 ## Test ROMs
 
@@ -339,11 +449,15 @@ screenshots. `unsafe/*` hasn't been run.
 
 ### Games
 
-Pokémon Emerald (not in the repository), run headless with `--experimental-gba`, shows the GAME FREAK screen, the
-intro (the forest, the mountains, the bike scene, Groudon), the title screen and, after Start, the new
-game's introduction. It stops before the main menu on the missing clock's "internal battery" message (see
-[What is missing](#what-is-missing)). Two Pokémon ROM hacks on the FireRed and Emerald engines reach their title
-screens too.
+Pokémon Emerald (not in the repository), with `--experimental-gba`, shows the GAME FREAK screen, the intro (the
+forest, the mountains, the bike scene, Groudon) and the title screen with their music. After Start it goes straight
+to the NEW GAME menu (no "internal battery has run dry" message: the clock answers) and through Birch's introduction,
+the name entry and the truck. Its in-game save and CONTINUE work ([Save files](#save-files)), its OPTION menu's
+STEREO setting pans the music, and its clock reads the host's time (checked at morning, afternoon and midnight hours).
+
+Two Pokémon ROM hacks run too: one on the Emerald engine (with `SIIRTC_V`, so it gets the clock) reaches its own
+new-game option pages, and one on the FireRed engine, which reads the clock with its own code, gets past its
+"correct system time could not be read" check thanks to the FireRed game-code rule and starts its introduction.
 
 ### Benchmark
 
@@ -356,14 +470,14 @@ dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --experimental-gb
 ```
 
 That run took about 35 times real time on a development PC. Most of it is the ROM's final loop, so read it as an upper
-bound, not a game's workload. A game is the real measure: Pokémon Emerald's intro runs at about 6 times real time on
-the same kind of PC, with tile backgrounds, sprites and blending on every line:
+bound, not a game's workload. A game is the real measure: Pokémon Emerald's intro runs at about 9 times real time on
+the same kind of PC, with tile backgrounds, sprites and blending on every line, the PSG, both FIFOs and the mixer:
 
 ```text
-[benchmark] 1791 frames in 4.737s: 378.1 fps, 6.33x real time, 0 gen0 GCs
+[benchmark] 1791 frames in 3.280s: 546.0 fps, 9.14x real time, 0 gen0 GCs
 ```
 
-The zero collections show the step loop and the renderer allocate nothing.
+The zero collections show the step loop, the renderer and the sound allocate nothing.
 
 ### CPU vectors
 
@@ -388,8 +502,14 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GBA."
 - **System tests** (`BusTests`, `TimerTests`, `DmaTests`, `LcdTests`, `KeypadTests`, `IoRegistersTests`,
   `SchedulerTests`, `SoundFifoTests`) drive the components through the scheduler and the IO table without the CPU.
   `BiosTests` and `BiosDecompressionTests` run the HLE SWIs on a bus without the CPU, the latter on data compressed by
-  hand. `CartridgeTests` checks the header and the save type, `SaveChipTests` the chips and `SaveBusTests` the bus
-  routing and EEPROM over DMA3.
+  hand. `CartridgeTests` checks the header and the save type, `SaveChipTests` the chips, `SaveBusTests` the bus
+  routing and EEPROM over DMA3, and `SaveFileTests` the `.sav` export and import (sizes, the EEPROM size rule, what
+  marks a save dirty).
+- **Sound tests** (`PsgTests`, `SoundFifoTests`, `GbaAudioTests`) check the channels' frequencies, envelopes, sweep,
+  length, noise and wave banks, the FIFOs and their DMAs, and the mixer's volumes, bias, clamp and resampling.
+- **GPIO and clock tests** (`GpioTests`, `RtcTests`) drive the port through the bus addresses and the clock the way
+  games do (MSB-first commands, LSB-first data) with a fake `TimeProvider`: reset, control, BCD date and time in 12-
+  and 24-hour modes, setting the time, invalid dates, detection and `Peek`.
 - **Video tests** (`VideoRegistersTests`, `BackgroundRendererTests`, `SpriteRendererTests`, `CompositorTests`,
   `PpuTests`) build VRAM, OAM and palette data in code and check RGBA pixels.
 - **Console tests** (`GameBoyAdvanceTests`, `IntegrationBiosTests`) run whole consoles on ROMs from
