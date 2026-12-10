@@ -1,4 +1,5 @@
 using AcidBoy.Client;
+using AcidBoy.Core;
 using AcidBoy.Client.Skins;
 
 namespace AcidBoy.Mobile.Game.Skins;
@@ -15,6 +16,7 @@ public static class SkinManager
     [
         new("classic", "Classic", "AcidBoy", BuiltIn: true),
         new("berry", "Berry", "AcidBoy", BuiltIn: true),
+        new("advance", "AcidBoy Advance", "AcidBoy", BuiltIn: true), // made for Game Boy Advance games: L and R, a 3:2 screen
     ];
 
     public static readonly SkinInfo DefaultSkin = new(SkinChoice.Default, "AcidBoy", "AcidBoy", BuiltIn: true);
@@ -32,10 +34,13 @@ public static class SkinManager
     /// <summary>A skin's name to show; an id that is gone shows as itself.</summary>
     public static string NameOf(string id) => All().FirstOrDefault(s => s.Id == id)?.Name ?? id;
 
-    /// <summary>The skin a game is drawn with: its own, else its console's, else the global one.</summary>
-    public static string Resolve(GameEntry game, bool isColor)
+    /// <summary>
+    /// The skin a game is drawn with: its own, else its console's, else the global one. <paramref name="platform"/> is
+    /// the console when the library doesn't know it.
+    /// </summary>
+    public static string Resolve(GameEntry game, GamePlatform platform)
     {
-        var platform = game.Platform ?? (isColor ? GamePlatform.GameBoyColor : GamePlatform.GameBoy);
+        platform = game.Platform ?? platform;
         return SkinChoice.Resolve(game.Skin, MobileSettings.SkinFor(platform), MobileSettings.Skin, Exists);
     }
 

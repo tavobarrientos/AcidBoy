@@ -34,6 +34,13 @@
     <DefineConstants>$(DefineConstants);ACIDBOY_AUTOMATION</DefineConstants>
   </PropertyGroup>
 
+  <!-- -p:AcidBoyPreviewGba=true builds in a stand-in Game Boy Advance core (Game/PreviewGbaCore.cs) that plays files
+       starting with "ACIDGBA!" as a test pattern, to check the GBA touch layout, skins, shoulders and color correction
+       before the real core exists. Never on in a release you share. -->
+  <PropertyGroup Condition="'$(AcidBoyPreviewGba)' == 'true'">
+    <DefineConstants>$(DefineConstants);ACIDBOY_PREVIEW_GBA</DefineConstants>
+  </PropertyGroup>
+
   <!-- -p:AcidBoyCleartext=true lets AcidBoy Online reach a server over plain http (Android blocks it; iOS allows it on the
        local network only), for testing against a development server on the LAN. Never on in a release you share. -->
   <PropertyGroup Condition="'$(AcidBoyCleartext)' == 'true'">
@@ -58,7 +65,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AcidBoy.Core\AcidBoy.Core.csproj" />
+    <ProjectReference Include="..\AcidBoy.GB\AcidBoy.GB.csproj" />
     <ProjectReference Include="..\AcidBoy.Client\AcidBoy.Client.csproj" />
     <ProjectReference Include="..\AcidBoy.Online.Client\AcidBoy.Online.Client.csproj" />
   </ItemGroup>

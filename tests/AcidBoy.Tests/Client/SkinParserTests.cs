@@ -104,7 +104,38 @@ public sealed class SkinParserTests
     [Fact]
     public void A_Newer_Format_Asks_For_A_Newer_App()
     {
-        Assert.Contains("newer AcidBoy", Error(Sample.Replace("\"format\": 1", "\"format\": 2")));
+        Assert.Contains("newer AcidBoy", Error(Sample.Replace("\"format\": 1", "\"format\": 3")));
+    }
+
+    private const string Shoulders =
+        """{ "type": "button", "input": "l", "rect": [0, 1000, 200, 80] }, """ +
+        """{ "type": "button", "input": "r", "rect": [800, 1000, 200, 80], "shape": "pill" }, { "type": "pause",""";
+
+    [Fact]
+    public void Format_2_Packs_Have_Shoulder_Buttons()
+    {
+        var skin = Parse(Sample.Replace("\"format\": 1", "\"format\": 2").Replace("{ \"type\": \"pause\",", Shoulders));
+        Assert.Equal(2, skin.Format);
+        var l = Assert.Single(skin.Portrait!.Elements, e => e.Input == SkinInput.L);
+        var r = Assert.Single(skin.Portrait!.Elements, e => e.Input == SkinInput.R);
+        Assert.Equal(SkinShape.Rect, l.Shape); // the shoulders' default
+        Assert.Equal(SkinShape.Pill, r.Shape);
+    }
+
+    [Fact]
+    public void Shoulder_Buttons_Need_Format_2()
+    {
+        string format1 = Sample.Replace("{ \"type\": \"pause\",", Shoulders);
+        Assert.Contains("\"format\": 2", Error(format1));
+        Assert.Contains("\"format\": 2", Error(format1.Replace("\"format\": 1,", ""))); // no format is format 1
+        Assert.Contains("\"l\" or \"r\"", Error(Sample.Replace("\"input\": \"a\"", "\"input\": \"x\"")));
+    }
+
+    [Fact]
+    public void Format_1_Packs_Still_Load()
+    {
+        Assert.Equal(1, Parse(Sample).Format);
+        Assert.Equal(1, Parse(Sample.Replace("\"format\": 1,", "")).Format);
     }
 
     [Fact]

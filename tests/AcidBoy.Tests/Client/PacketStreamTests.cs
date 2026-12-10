@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using AcidBoy.Client.Link;
-using AcidBoy.Core;
-using AcidBoy.Tests.Core;
+using AcidBoy.GB;
+using AcidBoy.Tests.GB;
 
 namespace AcidBoy.Tests.Client;
 

@@ -1,8 +1,7 @@
 using System.Text.RegularExpressions;
+using AcidBoy.Core;
 
 namespace AcidBoy.Client;
-
-public enum GamePlatform { GameBoy, GameBoyColor }
 
 /// <summary>A cartridge as the No-Intro database knows it.</summary>
 /// <param name="Name">The full No-Intro name, such as "Pokemon - Red Version (USA, Europe) (SGB Enhanced)".</param>
@@ -10,8 +9,9 @@ public sealed record CatalogEntry(string Name, GamePlatform Platform);
 
 /// <summary>
 /// Looks up games by the SHA-1 of their ROM in the No-Intro databases that libretro publishes, and finds their box art
-/// in libretro's thumbnail collection. Both are downloaded on demand: the databases once a month into
-/// <c>cacheDir</c>, a cover when a game needs one. Renamed ROMs are still recognized, because the lookup uses the hash.
+/// in libretro's thumbnail collection. Both are downloaded on demand: a console's database the first time one of its
+/// games is looked up, then once a month, into <c>cacheDir</c>; a cover when a game needs one. Renamed ROMs are still
+/// recognized, because the lookup uses the hash.
 /// </summary>
 public sealed partial class GameDatabase(HttpClient http, string cacheDir, TimeProvider? time = null)
 {
@@ -19,31 +19,68 @@ public sealed partial class GameDatabase(HttpClient http, string cacheDir, TimeP
     private const string ThumbnailBase = "https://raw.githubusercontent.com/libretro-thumbnails/";
     private static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);
 
+    /// <summary>A console's No-Intro database and the libretro-thumbnails repository of its box art.</summary>
+    private sealed record Source(string DatFile, GamePlatform Platform, string ThumbnailRepo);
+
+    private static readonly Source[] Sources =
+    [
+        new("Nintendo - Game Boy.dat", GamePlatform.GameBoy, "Nintendo_-_Game_Boy"),
+        new("Nintendo - Game Boy Color.dat", GamePlatform.GameBoyColor, "Nintendo_-_Game_Boy_Color"),
+        new("Nintendo - Game Boy Advance.dat", GamePlatform.GameBoyAdvance, "Nintendo_-_Game_Boy_Advance"),
+    ];
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private Dictionary<string, CatalogEntry>? _bySha1;
-    private Dictionary<string, List<CatalogEntry>>? _byTitle; // by friendly name, for ROMs the lists don't have
+    private readonly Dictionary<GamePlatform, Dictionary<string, CatalogEntry>> _bySha1 = []; // per database, loaded when needed
+    private readonly Dictionary<string, Dictionary<string, List<CatalogEntry>>> _byTitle = []; // per search order, by friendly name
 
     /// <summary>
-    /// The game with this ROM hash, or null if the database doesn't list it. Throws <see cref="HttpRequestException"/>
-    /// when a database can't be downloaded and there is no cached copy.
+    /// The databases to search for a game of <paramref name="platform"/>, in order. Game Boy and Game Boy Color games
+    /// may be listed in either (Color first when unsure: dual-mode cartridges are listed there, and the Color box art
+    /// fits them); Game Boy Advance games only in theirs, so a Game Boy player never downloads it.
     /// </summary>
-    public async Task<CatalogEntry?> LookUpAsync(string sha1, CancellationToken cancel = default)
+    private static GamePlatform[] SearchOrder(GamePlatform? platform) => platform switch
     {
-        _bySha1 ??= await LoadAsync(cancel).ConfigureAwait(false);
-        return _bySha1.GetValueOrDefault(sha1.ToLowerInvariant());
+        GamePlatform.GameBoyAdvance => [GamePlatform.GameBoyAdvance],
+        GamePlatform.GameBoy => [GamePlatform.GameBoy, GamePlatform.GameBoyColor],
+        _ => [GamePlatform.GameBoyColor, GamePlatform.GameBoy],
+    };
+
+    /// <summary>
+    /// The game with this ROM hash, or null if the database doesn't list it. <paramref name="platform"/> is the console
+    /// the ROM is made for (its database is searched first); null searches the Game Boy and Game Boy Color ones. Throws
+    /// <see cref="HttpRequestException"/> when a database can't be downloaded and there is no cached copy.
+    /// </summary>
+    public async Task<CatalogEntry?> LookUpAsync(string sha1, GamePlatform? platform = null, CancellationToken cancel = default)
+    {
+        string key = sha1.ToLowerInvariant();
+        foreach (var database in SearchOrder(platform))
+        {
+            if ((await DatAsync(database, cancel).ConfigureAwait(false)).GetValueOrDefault(key) is { } game)
+                return game;
+        }
+        return null;
     }
 
     /// <summary>
     /// For a ROM the lists don't have (a different dump or revision): the listed game whose name matches a No-Intro
     /// style file name, else one with the same title, preferring the same region. Null for plain file names.
+    /// <paramref name="platform"/> picks the databases as in <see cref="LookUpAsync"/>.
     /// </summary>
-    public async Task<CatalogEntry?> LookUpByFileNameAsync(string fileName, CancellationToken cancel = default)
+    public async Task<CatalogEntry?> LookUpByFileNameAsync(string fileName, GamePlatform? platform = null, CancellationToken cancel = default)
     {
         if (NameFromFileName(fileName) is not { } name) return null;
-        _bySha1 ??= await LoadAsync(cancel).ConfigureAwait(false);
-        _byTitle ??= _bySha1.Values.DistinctBy(g => g.Name).GroupBy(g => FriendlyName(g.Name), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-        if (!_byTitle.TryGetValue(FriendlyName(name), out var candidates)) return null;
+        var order = SearchOrder(platform);
+        string orderKey = string.Join(',', order);
+        if (!_byTitle.TryGetValue(orderKey, out var byTitle))
+        {
+            var games = new List<CatalogEntry>();
+            foreach (var database in order)
+                games.AddRange((await DatAsync(database, cancel).ConfigureAwait(false)).Values);
+            byTitle = games.DistinctBy(g => g.Name).GroupBy(g => FriendlyName(g.Name), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+            _byTitle[orderKey] = byTitle;
+        }
+        if (!byTitle.TryGetValue(FriendlyName(name), out var candidates)) return null;
         string region = FirstTag().Match(name).Value;
         return candidates.FirstOrDefault(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
             ?? candidates.FirstOrDefault(g => FirstTag().Match(g.Name).Value.Equals(region, StringComparison.OrdinalIgnoreCase))
@@ -81,7 +118,7 @@ public sealed partial class GameDatabase(HttpClient http, string cacheDir, TimeP
     /// <summary>libretro names thumbnails after the No-Intro name, with <c>&amp;*/:`&lt;&gt;?\|"</c> replaced by <c>_</c>.</summary>
     public static string CoverUrl(CatalogEntry game)
     {
-        string repo = game.Platform == GamePlatform.GameBoyColor ? "Nintendo_-_Game_Boy_Color" : "Nintendo_-_Game_Boy";
+        string repo = (Sources.FirstOrDefault(s => s.Platform == game.Platform) ?? Sources[0]).ThumbnailRepo;
         string file = ThumbnailUnsafe().Replace(game.Name, "_") + ".png";
         return $"{ThumbnailBase}{repo}/master/Named_Boxarts/{Uri.EscapeDataString(file)}";
     }
@@ -134,16 +171,16 @@ public sealed partial class GameDatabase(HttpClient http, string cacheDir, TimeP
         }
     }
 
-    private async Task<Dictionary<string, CatalogEntry>> LoadAsync(CancellationToken cancel)
+    /// <summary>One console's database by ROM hash, downloaded (or refreshed) and parsed the first time it is needed.</summary>
+    private async Task<Dictionary<string, CatalogEntry>> DatAsync(GamePlatform platform, CancellationToken cancel)
     {
-        var games = new Dictionary<string, CatalogEntry>(StringComparer.Ordinal);
-        // Color first: dual-mode cartridges are listed there, and the Color box art fits them.
-        foreach (var (file, platform) in new[] { ("Nintendo - Game Boy Color.dat", GamePlatform.GameBoyColor), ("Nintendo - Game Boy.dat", GamePlatform.GameBoy) })
-        {
-            string path = await EnsureDatAsync(file, cancel).ConfigureAwait(false);
-            using var reader = new StreamReader(path);
+        if (_bySha1.TryGetValue(platform, out var games)) return games;
+        var source = Sources.First(s => s.Platform == platform);
+        string path = await EnsureDatAsync(source.DatFile, cancel).ConfigureAwait(false);
+        games = new Dictionary<string, CatalogEntry>(StringComparer.Ordinal);
+        using (var reader = new StreamReader(path))
             ParseDat(reader, platform, games);
-        }
+        _bySha1[platform] = games;
         return games;
     }
 

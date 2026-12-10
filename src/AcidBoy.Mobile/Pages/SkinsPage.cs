@@ -1,6 +1,7 @@
 using AcidBoy.Client;
 using AcidBoy.Client.Skins;
 using AcidBoy.Mobile.Game.Skins;
+using GamePlatform = AcidBoy.Core.GamePlatform;
 
 namespace AcidBoy.Mobile.Pages;
 
@@ -53,6 +54,9 @@ public sealed class SkinsPage : ContentPage
             ConsolePicker(() => MobileSettings.SkinGameBoy, id => MobileSettings.SkinGameBoy = id)));
         stack.Children.Add(SettingsPage.Row("Game Boy Color games", "Overrides the skin above for Game Boy Color games.",
             ConsolePicker(() => MobileSettings.SkinGameBoyColor, id => MobileSettings.SkinGameBoyColor = id)));
+        stack.Children.Add(SettingsPage.Row("Game Boy Advance games", "Overrides the skin above for Game Boy Advance games. "
+            + "Only a skin made for them has L and R buttons.",
+            ConsolePicker(() => MobileSettings.SkinGameBoyAdvance, id => MobileSettings.SkinGameBoyAdvance = id)));
         var note = Theme.Text("A game can have its own skin too: tap ••• next to it in the library, or Skin in the pause menu.", 13, soft: true);
         note.Margin = new Thickness(0, 4, 0, 0);
         stack.Children.Add(note);
@@ -149,13 +153,13 @@ public static class SkinChooser
     /// Asks which skin a game uses: its own choice, or the console's and the global one ("Follow settings"). Returns
     /// true when the choice changed.
     /// </summary>
-    public static async Task<bool> ChooseForGameAsync(Page page, GameEntry game, bool isColor)
+    public static async Task<bool> ChooseForGameAsync(Page page, GameEntry game, GamePlatform platform)
     {
         game = App.Library.Find(game.Sha1) ?? game;
         var skins = SkinManager.All();
         var labels = Labels(skins);
         string follow = $"Follow settings ({SkinManager.NameOf(SkinChoice.Resolve(null,
-            MobileSettings.SkinFor(game.Platform ?? (isColor ? GamePlatform.GameBoyColor : GamePlatform.GameBoy)), MobileSettings.Skin, SkinManager.Exists))})";
+            MobileSettings.SkinFor(game.Platform ?? platform), MobileSettings.Skin, SkinManager.Exists))})";
         var options = new List<string> { follow };
         for (int i = 0; i < skins.Count; i++) options.Add(game.Skin == skins[i].Id ? $"✓ {labels[i]}" : labels[i]);
 

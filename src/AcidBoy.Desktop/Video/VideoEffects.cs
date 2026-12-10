@@ -1,13 +1,14 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using AcidBoy.Core;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop.Video;
 
 /// <summary>
 /// GPU post-processing for the game picture: one GLSL 3.30 fragment shader (OpenGL 3.3, as used by
-/// Raylib on Windows, macOS and Linux) implementing every <see cref="VideoFilter"/> plus Game Boy
-/// Color color correction. If the shader cannot be compiled the picture is drawn unfiltered.
+/// Raylib on Windows, macOS and Linux) implementing every <see cref="VideoFilter"/> plus the Game Boy
+/// Color and Game Boy Advance color corrections. If the shader cannot be compiled the picture is drawn unfiltered.
 /// </summary>
 internal sealed unsafe class VideoEffects : IDisposable
 {
@@ -23,7 +24,7 @@ internal sealed unsafe class VideoEffects : IDisposable
         uniform vec2 outputSize;      // size the frame is drawn at, in screen pixels
         uniform int mode;             // 0 none, 1 scanlines, 2 LCD grid, 3 CRT, 4 smooth
         uniform float strength;       // 0..1
-        uniform int colorCorrection;  // 1 = Game Boy Color LCD colors
+        uniform int colorCorrection;  // 0 none, 1 Game Boy Color LCD, 2 Game Boy Advance LCD
 
         out vec4 finalColor;
 
@@ -35,6 +36,19 @@ internal sealed unsafe class VideoEffects : IDisposable
                               dot(lin, vec3(0.0, 24.0, 8.0)),
                               dot(lin, vec3(6.0, 4.0, 22.0))) / 32.0;
             return pow(mixed, vec3(1.0 / 2.2));
+        }
+
+        // The GBA screen, from libretro's gba-color shader (Pokefan531 and hunterk, public domain), sRGB profile
+        // with no extra darkening: https://github.com/libretro/slang-shaders/blob/master/handheld/shaders/color/gba-color.slang
+        // Columns are the red, green and blue inputs' contributions, as in the original.
+        vec3 correctGba(vec3 c)
+        {
+            const mat3 gba = mat3(0.905, 0.10, 0.1575,
+                                  0.195, 0.65, 0.1425,
+                                  -0.10, 0.25, 0.70);
+            const float lum = 0.91;
+            vec3 lin = pow(c, vec3(2.2));
+            return pow(clamp(gba * lin * lum, 0.0, 1.0), vec3(1.0 / 2.2));
         }
 
         void main()
@@ -56,6 +70,7 @@ internal sealed unsafe class VideoEffects : IDisposable
 
             vec3 color = texture(texture0, uv).rgb;
             if (colorCorrection == 1) color = correctGbc(color);
+            else if (colorCorrection == 2) color = correctGba(color);
 
             vec2 cell = fract(uv * sourceSize);               // position inside the source pixel
             float scale = outputSize.y / sourceSize.y;        // screen pixels per source pixel
@@ -129,10 +144,17 @@ internal sealed unsafe class VideoEffects : IDisposable
     public static TextureFilter TextureFilterFor(VideoFilter filter) =>
         filter == VideoFilter.Smooth ? TextureFilter.Bilinear : TextureFilter.Point;
 
+    /// <summary>
+    /// The correction to draw a console's picture with: the one its screen needs (none for monochrome and Super Game
+    /// Boy pictures) when the setting is on.
+    /// </summary>
+    public static ColorCorrection CorrectionFor(bool setting, ColorCorrection console) =>
+        setting ? console : ColorCorrection.None;
+
     /// <summary>Starts drawing with the effect; does nothing when no shader work is needed.</summary>
-    public void Begin(VideoFilter filter, float strength, bool colorCorrection, Vector2 sourceSize, Vector2 outputSize)
+    public void Begin(VideoFilter filter, float strength, ColorCorrection colorCorrection, Vector2 sourceSize, Vector2 outputSize)
     {
-        _active = Available && (colorCorrection || filter is VideoFilter.Scanlines or VideoFilter.LcdGrid or VideoFilter.Crt);
+        _active = Available && (colorCorrection != ColorCorrection.None || filter is VideoFilter.Scanlines or VideoFilter.LcdGrid or VideoFilter.Crt);
         if (!_active) return;
 
         Raylib.BeginShaderMode(_shader);
@@ -140,8 +162,16 @@ internal sealed unsafe class VideoEffects : IDisposable
         Raylib.SetShaderValue(_shader, _outputSize, outputSize, ShaderUniformDataType.Vec2);
         Raylib.SetShaderValue(_shader, _mode, (int)filter, ShaderUniformDataType.Int);
         Raylib.SetShaderValue(_shader, _strength, Math.Clamp(strength, 0f, 1f), ShaderUniformDataType.Float);
-        Raylib.SetShaderValue(_shader, _colorCorrection, colorCorrection ? 1 : 0, ShaderUniformDataType.Int);
+        Raylib.SetShaderValue(_shader, _colorCorrection, ShaderMode(colorCorrection), ShaderUniformDataType.Int);
     }
+
+    /// <summary>The shader's <c>colorCorrection</c> value.</summary>
+    internal static int ShaderMode(ColorCorrection correction) => correction switch
+    {
+        ColorCorrection.Gbc => 1,
+        ColorCorrection.Gba => 2,
+        _ => 0,
+    };
 
     public void End()
     {

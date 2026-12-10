@@ -1,9 +1,9 @@
 using System.Text.Json;
-using AcidBoy.Core;
-using AcidBoy.Core.Cartridges;
+using AcidBoy.GB;
+using AcidBoy.GB.Cartridges;
 using AcidBoy.Online;
 using AcidBoy.Online.Games;
-using AcidBoy.Tests.Core;
+using AcidBoy.Tests.GB;
 
 namespace AcidBoy.Tests.Client;
 

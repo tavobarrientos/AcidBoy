@@ -10,6 +10,7 @@ on:
       - "src/AcidBoy.Online.Client/**"
       - "src/server/AcidBoy.Online.Contracts/**"
       - "src/AcidBoy.Core/**"
+      - "src/AcidBoy.GB/**"
       - "Directory.Build.props"
       - ".github/workflows/mobile.yml"
   push:
@@ -20,6 +21,7 @@ on:
       - "src/AcidBoy.Online.Client/**"
       - "src/server/AcidBoy.Online.Contracts/**"
       - "src/AcidBoy.Core/**"
+      - "src/AcidBoy.GB/**"
       - "Directory.Build.props"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:

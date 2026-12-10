@@ -94,6 +94,7 @@ public sealed class SettingsPage : ContentPage
         var parts = new List<string> { SkinManager.NameOf(MobileSettings.Skin) };
         if (MobileSettings.SkinGameBoy is { Length: > 0 } gb && SkinManager.Exists(gb)) parts.Add($"GB: {SkinManager.NameOf(gb)}");
         if (MobileSettings.SkinGameBoyColor is { Length: > 0 } gbc && SkinManager.Exists(gbc)) parts.Add($"GBC: {SkinManager.NameOf(gbc)}");
+        if (MobileSettings.SkinGameBoyAdvance is { Length: > 0 } gba && SkinManager.Exists(gba)) parts.Add($"GBA: {SkinManager.NameOf(gba)}");
         return string.Join(" · ", parts);
     }
 
@@ -130,7 +131,7 @@ public sealed class SettingsPage : ContentPage
 
         return
         [
-                    Row("Hardware model", "Applies when a game starts or is reset. Auto: Game Boy Color for color games, "
+                    Row("Hardware model", "For Game Boy games; applies when a game starts or is reset. Auto: Game Boy Color for color games, "
                         + "Super Game Boy for SGB games, else the original Game Boy.", model),
                     Row("Game Boy colors", "For original Game Boy games; color games keep their own.", palette),
                     Row("SGB border", "The Super Game Boy frame around the screen, for SGB games.",
@@ -157,7 +158,7 @@ public sealed class SettingsPage : ContentPage
             Row("Effect strength", "How strong scanlines, the LCD grid and the CRT look are.", strength),
             Row("Frame blending", "Blends each frame with the last, like the original LCD. Some games flicker without it.",
                 MakeSwitch(MobileSettings.Blending, on => MobileSettings.Blending = on)),
-            Row("GBC color correction", "Softer colors like the Game Boy Color screen (color games only).",
+            Row("Color correction", "Softer colors like the Game Boy Color / Advance screen (color games only).",
                 MakeSwitch(MobileSettings.ColorCorrection, on => MobileSettings.ColorCorrection = on)),
         ];
     }

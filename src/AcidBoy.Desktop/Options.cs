@@ -1,6 +1,6 @@
 using System.Globalization;
 using AcidBoy.Core;
-using AcidBoy.Core.Hardware;
+using AcidBoy.GB.Hardware;
 using AcidBoy.Desktop.Video;
 
 namespace AcidBoy.Desktop;
@@ -54,9 +54,10 @@ internal sealed class Options
     public string? LinkLocalRom { get; private set; }
     /// <summary>AcidBoy Online server for this run (instead of the saved one).</summary>
     public Uri? Server { get; private set; }
-    public HardwareModel? Model { get; private set; }
+    /// <summary>"auto" or a built-in model's short name in lower case, as the settings store it.</summary>
+    public string Model { get; private set; } = HardwareModels.Auto;
 
-    /// <summary>True when --model/--dmg was given (Model may still be null for "auto").</summary>
+    /// <summary>True when --model/--dmg was given (Model may still be "auto").</summary>
     public bool ModelSpecified { get; private set; }
     public bool GrayPalette { get; private set; }
     public bool NoBorder { get; private set; }
@@ -70,7 +71,7 @@ internal sealed class Options
     /// <summary>Two RAM dumps to compare (--ram-diff), for finding a game's state when adding a result tracker.</summary>
     public (string First, string Second)? RamDiff { get; private set; }
 
-    public GameBoyOptions ToGameBoyOptions(int sampleRate) => new()
+    public EmulatorOptions ToEmulatorOptions(int sampleRate) => new()
     {
         Model = Model,
         SgbBorder = !NoBorder,
@@ -87,19 +88,20 @@ internal sealed class Options
             {
                 case "-h" or "--help": options.ShowHelp = true; break;
                 case "--dmg":
-                    options.Model = HardwareModel.Dmg;
+                    options.Model = HardwareModel.Dmg.ShortName.ToLowerInvariant();
                     options.ModelSpecified = true;
                     break;
                 case "--model":
                 {
                     string name = Next(args, ref i);
                     options.ModelSpecified = true;
-                    options.Model = null;
-                    if (!name.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                    options.Model = HardwareModels.Auto;
+                    if (!name.Equals(HardwareModels.Auto, StringComparison.OrdinalIgnoreCase))
                     {
-                        options.Model = HardwareModel.FromName(name) ?? throw new ArgumentException(
+                        var model = HardwareModel.FromName(name) ?? throw new ArgumentException(
                             $"Unknown model '{name}'. Choose one of: auto, " +
                             string.Join(", ", HardwareModel.BuiltIn.Select(m => m.ShortName.ToLowerInvariant())) + ".");
+                        options.Model = model.ShortName.ToLowerInvariant();
                     }
                     break;
                 }

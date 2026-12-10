@@ -1,5 +1,6 @@
 using AcidBoy.Client;
 using AcidBoy.Mobile.Game;
+using GamePlatform = AcidBoy.Core.GamePlatform;
 
 namespace AcidBoy.Mobile.Pages;
 
@@ -9,12 +10,12 @@ namespace AcidBoy.Mobile.Pages;
 /// </summary>
 public sealed class LibraryPage : ContentPage
 {
-    /// <summary>Game Boy ROMs are up to 8 MiB.</summary>
-    private const int MaxRomSize = 8 * 1024 * 1024;
+    /// <summary>Game Boy ROMs are up to 8 MiB, Game Boy Advance ROMs up to 32 MiB.</summary>
+    private const int MaxRomSize = 32 * 1024 * 1024;
 
     private static readonly FilePickerFileType RomFiles = new(new Dictionary<DevicePlatform, IEnumerable<string>>
     {
-        // .gb/.gbc files have no registered type; the library checks the header instead.
+        // .gb/.gbc/.gba files have no registered type; the library checks the header instead.
         [DevicePlatform.Android] = ["*/*"],
         [DevicePlatform.iOS] = ["public.data"],
     });
@@ -55,8 +56,9 @@ public sealed class LibraryPage : ContentPage
                     Content = new Image { Source = "logo.png", HeightRequest = 88, WidthRequest = 88 },
                 },
                 Theme.Text("No games yet", 22, bold: true).Centered(),
-                Theme.Text("Add a Game Boy or Game Boy Color ROM (.gb, .gbc) from your files. "
-                    + "AcidBoy keeps its own copy, and battery saves stay on this device.", 15, soft: true).Centered(),
+                Theme.Text("Add a Game Boy, Game Boy Color or Game Boy Advance ROM (.gb, .gbc, .gba) from your files. "
+                    + "AcidBoy keeps its own copy, and battery saves stay on this device. "
+                    + "Game Boy Advance games will play once the GBA core lands.", 15, soft: true).Centered(),
             },
         };
 
@@ -93,8 +95,13 @@ public sealed class LibraryPage : ContentPage
 
     private static Row ToRow(GameEntry game)
     {
-        bool color = game.Platform == GamePlatform.GameBoyColor;
-        return new Row(game, game.DisplayName, color ? "GAME BOY COLOR" : "GAME BOY", Stats(game), Picture(game), color ? "GBC" : "GB");
+        var (console, placeholder) = game.Platform switch
+        {
+            GamePlatform.GameBoyColor => ("GAME BOY COLOR", "GBC"),
+            GamePlatform.GameBoyAdvance => ("GAME BOY ADVANCE", "GBA"),
+            _ => ("GAME BOY", "GB"),
+        };
+        return new Row(game, game.DisplayName, console, Stats(game), Picture(game), placeholder);
     }
 
     /// <summary>The box art, else the picture of the game when you last left it.</summary>
@@ -192,7 +199,7 @@ public sealed class LibraryPage : ContentPage
         _busy = true;
         try
         {
-            var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Choose a Game Boy ROM", FileTypes = RomFiles });
+            var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Choose a game", FileTypes = RomFiles });
             if (file is null) return;
 
             await using var stream = await file.OpenReadAsync();
@@ -202,7 +209,7 @@ public sealed class LibraryPage : ContentPage
             while ((read = await stream.ReadAsync(buffer)) > 0)
             {
                 memory.Write(buffer, 0, read);
-                if (memory.Length > MaxRomSize) throw new InvalidDataException("This file is larger than any Game Boy ROM.");
+                if (memory.Length > MaxRomSize) throw new InvalidDataException("This file is larger than any supported ROM.");
             }
 
             var game = App.Library.Add(memory.ToArray(), file.FileName);
@@ -228,7 +235,7 @@ public sealed class LibraryPage : ContentPage
         if (Navigation.NavigationStack.LastOrDefault() is PlayPage) return;
         try
         {
-            var session = App.Library.Open(game, MobileSettings.GameBoyOptions(Game.AudioSinks.SampleRate));
+            var session = App.Library.Open(game, MobileSettings.EmulatorOptions(Game.AudioSinks.SampleRate));
             App.Library.MarkPlayed(game);
             await Navigation.PushAsync(new PlayPage(game, session));
         }
@@ -242,8 +249,8 @@ public sealed class LibraryPage : ContentPage
     {
         const string LookUp = "Look up name and cover again", Remove = "Remove game", RemoveWithSave = "Remove game and its save";
         game = App.Library.Find(game.Sha1) ?? game;
-        bool isColor = game.Platform == GamePlatform.GameBoyColor;
-        string skin = $"Skin: {Game.Skins.SkinManager.NameOf(Game.Skins.SkinManager.Resolve(game, isColor))}…";
+        var platform = game.Platform ?? GamePlatform.GameBoy;
+        string skin = $"Skin: {Game.Skins.SkinManager.NameOf(Game.Skins.SkinManager.Resolve(game, platform))}…";
         var options = new List<string> { skin };
         if (MobileSettings.FindGameInfo) options.Add(LookUp);
         options.Add(Remove);
@@ -251,7 +258,7 @@ public sealed class LibraryPage : ContentPage
         string choice = await DisplayActionSheetAsync(game.DisplayName, "Cancel", null, options.ToArray());
         if (choice == skin)
         {
-            await SkinChooser.ChooseForGameAsync(this, game, isColor);
+            await SkinChooser.ChooseForGameAsync(this, game, platform);
             return;
         }
         if (choice == LookUp)

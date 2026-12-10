@@ -1,9 +1,12 @@
 using AcidBoy.Core;
+using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Tests.Client;
 
 public sealed class GameLibraryTests : IDisposable
 {
+    private static Cartridge Ram(EmulatorSession session) => (Cartridge)session.Media;
+
     private sealed class FakeTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
@@ -54,7 +57,7 @@ public sealed class GameLibraryTests : IDisposable
     public void Files_The_Emulator_Cannot_Run_Are_Refused()
     {
         var library = new GameLibrary(_root, _time);
-        Assert.Throws<InvalidDataException>(() => library.Add(new byte[100], "tiny.gb"));
+        Assert.Throws<NotSupportedException>(() => library.Add(new byte[100], "tiny.gb")); // no core recognizes it
         byte[] unsupported = TestRoms.Create(0x01, romBanks: 2);
         unsupported[0x147] = 0x22; // MBC7
         Assert.Throws<NotSupportedException>(() => library.Add(unsupported, "mbc7.gb"));
@@ -81,10 +84,10 @@ public sealed class GameLibraryTests : IDisposable
     {
         var library = new GameLibrary(_root, _time);
         var game = library.Add(Rom(), "save.gb");
-        var session = library.Open(game, new GameBoyOptions());
+        var session = library.Open(game, new EmulatorOptions());
         Assert.Equal(library.SavePath(game), session.SavePath);
-        session.Cartridge.Write(0x0000, 0x0A);
-        session.Cartridge.Write(0xA000, 0x77);
+        Ram(session).Write(0x0000, 0x0A);
+        Ram(session).Write(0xA000, 0x77);
         session.SaveIfDirty();
         Assert.True(library.HasSave(game));
 
@@ -94,9 +97,9 @@ public sealed class GameLibraryTests : IDisposable
         Assert.True(library.HasSave(game));
 
         game = library.Add(Rom(), "save.gb"); // added again: the save is still there
-        var again = library.Open(game, new GameBoyOptions());
-        again.Cartridge.Write(0x0000, 0x0A);
-        Assert.Equal(0x77, again.Cartridge.Read(0xA000));
+        var again = library.Open(game, new EmulatorOptions());
+        Ram(again).Write(0x0000, 0x0A);
+        Assert.Equal(0x77, Ram(again).Read(0xA000));
 
         library.Remove(game, deleteSave: true);
         Assert.False(library.HasSave(game));
@@ -107,13 +110,13 @@ public sealed class GameLibraryTests : IDisposable
     {
         var library = new GameLibrary(_root, _time);
         var game = library.Add(Rom(), "link.gb");
-        var partner = library.Open(game, new GameBoyOptions(), partner: true);
+        var partner = library.Open(game, new EmulatorOptions(), partner: true);
         Assert.Equal(library.PartnerSavePath(game), partner.SavePath);
         Assert.EndsWith(".2.sav", partner.SavePath);
         Assert.NotEqual(library.SavePath(game), partner.SavePath);
 
-        partner.Cartridge.Write(0x0000, 0x0A);
-        partner.Cartridge.Write(0xA000, 0x55);
+        Ram(partner).Write(0x0000, 0x0A);
+        Ram(partner).Write(0xA000, 0x55);
         partner.SaveIfDirty();
         Assert.True(File.Exists(library.PartnerSavePath(game)));
         Assert.False(library.HasSave(game));
@@ -206,5 +209,53 @@ public sealed class GameLibraryTests : IDisposable
         File.WriteAllText(path, list.ToJsonString());
         Assert.DoesNotContain("Skin", File.ReadAllText(path));
         Assert.Null(new GameLibrary(_root, _time).Find(game.Sha1)!.Skin);
+    }
+
+    [Fact]
+    public void Games_Keep_Their_Own_Extension_And_Console()
+    {
+        var factory = new EmulatorFactory(new FakeEmulatorCore());
+        var library = new GameLibrary(_root, _time, factory);
+        var game = library.Add(FakeEmulatorCore.Rom(), "Fake Game.gba");
+
+        Assert.Equal(".gba", game.RomExtension);
+        Assert.Equal(GamePlatform.GameBoyAdvance, game.Platform);
+        Assert.Equal(Path.Combine(_root, "roms", game.Sha1 + ".gba"), library.RomPath(game));
+        Assert.True(File.Exists(library.RomPath(game)));
+
+        var reopened = new GameLibrary(_root, _time, factory);
+        Assert.Equal(game, Assert.Single(reopened.Games));
+        var session = reopened.Open(reopened.Games[0], new EmulatorOptions());
+        Assert.Equal(ConsoleFamily.GameBoyAdvance, session.Emulator.Family);
+    }
+
+    [Fact]
+    public void A_Library_From_Before_Rom_Extensions_Loads_And_Opens()
+    {
+        // Written as the old code did: no RomExtension, the copy at roms/<sha1>.gb, even for a color game.
+        byte[] rom = TestRoms.Create(0x03, romBanks: 4, ramSizeCode: 0x02, cgbFlag: 0x80); // dual-mode: ".gbc" today
+        string sha1 = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData(rom));
+        Directory.CreateDirectory(Path.Combine(_root, "roms"));
+        File.WriteAllBytes(Path.Combine(_root, "roms", sha1 + ".gb"), rom);
+        File.WriteAllText(Path.Combine(_root, "library.json"), $$"""
+            [{ "Sha1": "{{sha1}}", "Title": "TESTROM", "FileName": "old.gbc", "Added": "2026-01-01T00:00:00+00:00" }]
+            """);
+
+        var library = new GameLibrary(_root, _time);
+        var game = Assert.Single(library.Games);
+        Assert.Null(game.RomExtension);
+        Assert.Equal(Path.Combine(_root, "roms", sha1 + ".gb"), library.RomPath(game));
+        var session = library.Open(game, new EmulatorOptions());
+        Assert.Equal("TESTROM", session.Media.Title);
+        Assert.Equal(GamePlatform.GameBoyColor, library.SetInfo(game, null).Platform); // read from the old copy
+    }
+
+    [Fact]
+    public void New_Game_Boy_Games_Are_Stored_With_Their_Extension()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        Assert.Equal(".gb", game.RomExtension);
+        Assert.EndsWith(game.Sha1 + ".gb", library.RomPath(game));
     }
 }

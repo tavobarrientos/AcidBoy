@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using AcidBoy.Client.Link;
 using AcidBoy.Core;
-using AcidBoy.Core.Link;
+using AcidBoy.GB;
+using AcidBoy.GB.Link;
 
 namespace AcidBoy.Client;
 
@@ -11,12 +12,13 @@ public enum InputSource { Touch, Gamepad }
 /// <summary>
 /// Runs a session on its own thread, for apps whose UI thread can't drive the emulator (the mobile app).
 /// With sound on it is paced by audio like the desktop: it keeps about 50 ms queued in <see cref="Audio"/>,
-/// which the platform's audio device drains. With sound off it runs at the console's 59.73 fps.
+/// which the platform's audio device drains. With sound off it runs at the console's frame rate
+/// (<see cref="IEmulator.FramesPerSecond"/>).
 /// The UI reads the newest picture with <see cref="CopyFrame(ref uint[], out int, out int)"/>.
 /// <para>
 /// <b>Link cable</b>, like the desktop: a second game in the same host (<see cref="AttachPartner"/>; console 1,
-/// played by player 1) or a partner across a <see cref="NetworkLink"/> (<see cref="AttachNetwork"/>). The link's
-/// methods are only called on the emulation thread, under the same lock as the frames.
+/// played by player 1) or a partner across a <see cref="NetworkLink"/> (<see cref="AttachNetwork"/>), for Game Boy
+/// games only. The link's methods are only called on the emulation thread, under the same lock as the frames.
 /// </para>
 /// </summary>
 public sealed class EmulatorHost : IDisposable
@@ -32,9 +34,8 @@ public sealed class EmulatorHost : IDisposable
     /// <summary>How long a network frame may wait for the partner, as on the desktop.</summary>
     private const int NetworkWaitMs = 8;
 
-    private static readonly double FrameTicks = Stopwatch.Frequency / GameBoy.FramesPerSecond;
-
     private readonly EmulatorSession _session;
+    private readonly double _frameTicks; // Stopwatch ticks per frame at the console's rate
     private readonly Thread _thread;
     private readonly object _emulation = new(); // held while frames run; Pause and Reset take it to touch the session
     private readonly object _frameLock = new();
@@ -83,6 +84,7 @@ public sealed class EmulatorHost : IDisposable
     public EmulatorHost(EmulatorSession session, int sampleRate = 48000)
     {
         _session = session;
+        _frameTicks = Stopwatch.Frequency / session.Emulator.FramesPerSecond;
         Audio = new AudioRingBuffer(sampleRate); // 0.5 s of stereo samples
         _thread = new Thread(Loop) { IsBackground = true, Name = "AcidBoy emulation" };
         _thread.Start();
@@ -154,8 +156,8 @@ public sealed class EmulatorHost : IDisposable
             lock (_emulation)
             {
                 _palette = value;
-                _session.GameBoy.Ppu.DmgPalette = value;
-                _partner?.GameBoy.Ppu.DmgPalette = value;
+                ApplyPalette(_session.Emulator);
+                if (_partner is { } partner) ApplyPalette(partner.Emulator);
             }
         }
     }
@@ -240,11 +242,11 @@ public sealed class EmulatorHost : IDisposable
 
     /// <summary>
     /// Runs <paramref name="read"/> on console 0 between frames (under the emulation lock), for tools that watch
-    /// game state, such as <see cref="Bus.Peek"/>.
+    /// game state, such as <see cref="IMemoryInspector.Peek"/>.
     /// </summary>
-    public T Inspect<T>(Func<GameBoy, T> read)
+    public T Inspect<T>(Func<IEmulator, T> read)
     {
-        lock (_emulation) return read(_session.GameBoy);
+        lock (_emulation) return read(_session.Emulator);
     }
 
     /// <summary>The scripted buttons for the frame about to run (0 when nothing is queued).</summary>
@@ -280,8 +282,8 @@ public sealed class EmulatorHost : IDisposable
             lock (_emulation)
             {
                 _sgbBorder = value;
-                ApplyBorder(_session.GameBoy);
-                if (_partner is { } partner) ApplyBorder(partner.GameBoy);
+                ApplyBorder(_session.Emulator);
+                if (_partner is { } partner) ApplyBorder(partner.Emulator);
             }
         }
     }
@@ -327,37 +329,50 @@ public sealed class EmulatorHost : IDisposable
     /// <paramref name="options"/> take effect, such as another hardware model; without them the consoles restart as
     /// they were. The link cable stays plugged in.
     /// </summary>
-    public void Reset(GameBoyOptions? options = null)
+    public void Reset(EmulatorOptions? options = null) => Reset(session => session.Reset(options));
+
+    private void Reset(Action<EmulatorSession> reset)
     {
         lock (_emulation)
         {
-            ResetSession(_session, options, _screens[0]);
-            if (_partner is { } partner) ResetSession(partner, options, _screens[1]);
+            ResetSession(_session, reset, _screens[0]);
+            if (_partner is { } partner) ResetSession(partner, reset, _screens[1]);
             Relink();
         }
         Audio.Clear();
     }
 
-    private void ResetSession(EmulatorSession session, GameBoyOptions? options, Screen screen)
+    private void ResetSession(EmulatorSession session, Action<EmulatorSession> reset, Screen screen)
     {
         session.SaveIfDirty();
-        session.Reset(options);
-        session.GameBoy.Ppu.DmgPalette = _palette;
-        ApplyBorder(session.GameBoy);
+        reset(session);
+        ApplyPalette(session.Emulator);
+        ApplyBorder(session.Emulator);
         screen.Blender.Reset();
     }
 
-    private void ApplyBorder(GameBoy gb)
+    private void ApplyPalette(IEmulator emulator)
     {
-        if (_sgbBorder is { } border && gb.Sgb is { } sgb) sgb.BorderEnabled = border;
+        if (emulator is IHasMonochromePalette monochrome) monochrome.DmgPalette = _palette;
     }
+
+    private void ApplyBorder(IEmulator emulator)
+    {
+        if (_sgbBorder is { } border && emulator is IHasBorder { HasBorder: true } frame) frame.BorderEnabled = border;
+    }
+
+    /// <summary>The Game Boy a link cable plugs into; the link cable is Game Boy-only.</summary>
+    private static GameBoy LinkConsole(EmulatorSession session, string link) =>
+        session.Emulator as GameBoy ?? throw new InvalidOperationException($"The {link} needs a Game Boy game; '{session.DisplayName}' isn't one.");
 
     /// <summary>Plugs the cable into the current consoles again (a reset creates new ones).</summary>
     private void Relink()
     {
         _localLink?.Disconnect();
-        _localLink = _partner is { } partner ? new LocalLink(_session.GameBoy.Serial, partner.GameBoy.Serial) : null;
-        _net?.Attach(_session.GameBoy);
+        _localLink = _partner is { } partner
+            ? new LocalLink(LinkConsole(_session, "link cable").Serial, LinkConsole(partner, "link cable").Serial)
+            : null;
+        _net?.Attach(LinkConsole(_session, "network link"));
     }
 
     // ------------------------------------------------------------------ link cable
@@ -366,15 +381,18 @@ public sealed class EmulatorHost : IDisposable
     /// Links a second game in this host (console 1, played by player 1), like the desktop's "two games in this
     /// window". Any other link is unplugged first. The partner's palette and border follow this host's.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Either game isn't a Game Boy game.</exception>
     public void AttachPartner(EmulatorSession partner)
     {
         ArgumentNullException.ThrowIfNull(partner);
         if (ReferenceEquals(partner, _session)) throw new ArgumentException("The partner must be a second session", nameof(partner));
+        LinkConsole(_session, "link cable");
+        LinkConsole(partner, "link cable");
         lock (_emulation)
         {
             DetachLocked();
-            partner.GameBoy.Ppu.DmgPalette = _palette;
-            ApplyBorder(partner.GameBoy);
+            ApplyPalette(partner.Emulator);
+            ApplyBorder(partner.Emulator);
             _screens[1].Blender.Reset();
             _partner = partner;
             Relink();
@@ -391,16 +409,18 @@ public sealed class EmulatorHost : IDisposable
     /// with the partner, for as long as this link is plugged in. AcidBoy Online reads the game's memory there to
     /// track results.
     /// </param>
+    /// <exception cref="InvalidOperationException">The game isn't a Game Boy game.</exception>
     public void AttachNetwork(NetworkLink link, Action<GameBoy>? frameDone = null)
     {
         ArgumentNullException.ThrowIfNull(link);
+        LinkConsole(_session, "network link");
         lock (_emulation)
         {
             DetachLocked();
             _net = link;
             _netFrameDone = frameDone;
             link.Closed += OnNetworkClosed;
-            link.Attach(_session.GameBoy);
+            link.Attach(LinkConsole(_session, "network link"));
         }
     }
 
@@ -459,7 +479,7 @@ public sealed class EmulatorHost : IDisposable
     // ------------------------------------------------------------------ frames
 
     /// <summary>
-    /// Copies the newest picture of console 0 (RGBA pixels, see <see cref="GameBoy.FrameBuffer"/>) into
+    /// Copies the newest picture of console 0 (RGBA pixels, see <see cref="IEmulator.FrameBuffer"/>) into
     /// <paramref name="destination"/>, resizing it when the frame size changed. Returns a number that grows with every
     /// new frame (0: none yet).
     /// </summary>
@@ -526,9 +546,9 @@ public sealed class EmulatorHost : IDisposable
                     if (now >= _nextFrameAt)
                     {
                         if (RunFrame(out _)) ran++;
-                        _nextFrameAt += (long)FrameTicks;
+                        _nextFrameAt += (long)_frameTicks;
                         // Far behind (the app was busy, or the partner held us back): start over instead of racing.
-                        if (now - _nextFrameAt > 4 * FrameTicks) _nextFrameAt = now + (long)FrameTicks;
+                        if (now - _nextFrameAt > 4 * _frameTicks) _nextFrameAt = now + (long)_frameTicks;
                     }
                     else
                     {
@@ -550,23 +570,25 @@ public sealed class EmulatorHost : IDisposable
     private bool RunFrame(out bool complete)
     {
         complete = true;
-        GameBoy gb = _session.GameBoy;
+        IEmulator emulator = _session.Emulator;
         EmulatorSession? partner = _partner;
+        IEmulator? second = partner?.Emulator;
         int buttons = PlayerButtons(0);
-        ApplyButtons(gb, buttons | ScriptButtons());
-        if (partner is not null) ApplyButtons(partner.GameBoy, PlayerButtons(1));
+        ApplyButtons(emulator, buttons | ScriptButtons());
+        if (second is not null) ApplyButtons(second, PlayerButtons(1));
 
         if (_net is { State: LinkState.Connected } net)
         {
             // The link may close inside (its Closed handler clears _net), so keep our own reference.
+            var gb = (GameBoy)emulator; // AttachNetwork and Relink made sure of it
             long dots = LinkStepping.RunNetworkFrame(net, gb, NetworkWaitMs, out complete);
             if (dots == 0) return false;
             _netFrameDone?.Invoke(gb);
             if (complete) ScriptFrameDone();
         }
-        else if (partner is not null)
+        else if (second is not null)
         {
-            LinkStepping.RunLocalFrame(gb, partner.GameBoy);
+            LinkStepping.RunLocalFrame((GameBoy)emulator, (GameBoy)second); // AttachPartner made sure of it
             ScriptFrameDone();
         }
         else
@@ -575,27 +597,27 @@ public sealed class EmulatorHost : IDisposable
             // is applied to each of them, so a script's timing doesn't depend on the speed.
             for (int extra = _net is null ? _fastForward - 1 : 0; extra > 0; extra--)
             {
-                gb.RunFrame();
+                emulator.RunFrame();
                 ScriptFrameDone();
-                gb.Apu.DiscardSamples();
-                ApplyButtons(gb, buttons | ScriptButtons());
+                emulator.Audio.DiscardSamples();
+                ApplyButtons(emulator, buttons | ScriptButtons());
             }
-            gb.RunFrame();
+            emulator.RunFrame();
             ScriptFrameDone();
         }
 
-        GameBoy heard = partner is not null && _audioConsole == 1 ? partner.GameBoy : gb;
+        IEmulator heard = second is not null && _audioConsole == 1 ? second : emulator;
         if (_soundEnabled)
         {
             int count;
-            while ((count = heard.Apu.ReadSamples(_scratch)) > 0)
+            while ((count = heard.Audio.ReadSamples(_scratch)) > 0)
                 Audio.Write(_scratch.AsSpan(0, count));
         }
-        heard.Apu.DiscardSamples();
-        if (partner is not null) (heard == gb ? partner.GameBoy : gb).Apu.DiscardSamples();
+        heard.Audio.DiscardSamples();
+        if (second is not null) (heard == emulator ? second : emulator).Audio.DiscardSamples();
 
-        PublishFrames(gb, partner?.GameBoy);
-        _rumble = _session.Cartridge.RumbleActive || partner?.Cartridge.RumbleActive == true;
+        PublishFrames(emulator, second);
+        _rumble = _session.Media.RumbleActive || partner?.Media.RumbleActive == true;
 
         if (++_framesSinceSave >= SaveIntervalFrames)
         {
@@ -606,37 +628,41 @@ public sealed class EmulatorHost : IDisposable
         return true;
     }
 
-    private static void ApplyButtons(GameBoy gb, int buttons)
+    /// <summary>
+    /// Sets player 0's buttons on a console from a mask (one bit per <see cref="Button"/>). Every button is passed
+    /// on; a core ignores the ones its console lacks (the Game Boy's L and R).
+    /// </summary>
+    private static void ApplyButtons(IEmulator emulator, int buttons)
     {
-        for (int b = 0; b <= (int)Button.Start; b++)
-            gb.SetButton((Button)b, (buttons & (1 << b)) != 0);
+        for (int b = 0; b < AcidBoy.Core.Buttons.Count; b++)
+            emulator.SetButton(0, (Button)b, (buttons & (1 << b)) != 0);
     }
 
-    private void PublishFrames(GameBoy gb, GameBoy? partner)
+    private void PublishFrames(IEmulator first, IEmulator? second)
     {
-        ReadOnlySpan<uint> first = Blend(_screens[0], gb);
-        ReadOnlySpan<uint> second = partner is null ? default : Blend(_screens[1], partner);
+        ReadOnlySpan<uint> firstPixels = Blend(_screens[0], first);
+        ReadOnlySpan<uint> secondPixels = second is null ? default : Blend(_screens[1], second);
         lock (_frameLock)
         {
-            Store(_screens[0], gb, first);
-            if (partner is not null) Store(_screens[1], partner, second);
+            Store(_screens[0], first, firstPixels);
+            if (second is not null) Store(_screens[1], second, secondPixels);
             _frameVersion++;
         }
     }
 
-    private ReadOnlySpan<uint> Blend(Screen screen, GameBoy gb)
+    private ReadOnlySpan<uint> Blend(Screen screen, IEmulator emulator)
     {
-        if (!Blending) return gb.FrameBuffer;
-        screen.Blender.Push(gb.FrameBuffer);
+        if (!Blending) return emulator.FrameBuffer;
+        screen.Blender.Push(emulator.FrameBuffer);
         return screen.Blender.Output;
     }
 
-    private static void Store(Screen screen, GameBoy gb, ReadOnlySpan<uint> pixels)
+    private static void Store(Screen screen, IEmulator emulator, ReadOnlySpan<uint> pixels)
     {
         if (screen.Frame.Length != pixels.Length) screen.Frame = new uint[pixels.Length];
         pixels.CopyTo(screen.Frame);
-        screen.Width = gb.FrameWidth;
-        screen.Height = gb.FrameHeight;
+        screen.Width = emulator.FrameWidth;
+        screen.Height = emulator.FrameHeight;
     }
 
     /// <summary>

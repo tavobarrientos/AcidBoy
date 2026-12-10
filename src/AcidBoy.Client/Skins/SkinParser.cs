@@ -35,7 +35,7 @@ public static class SkinParser
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) throw new SkinException("skin.json must hold an object.");
 
-            int format = root.TryGetProperty("format", out var f) ? Integer(f, "format") : SkinDefinition.CurrentFormat;
+            int format = root.TryGetProperty("format", out var f) ? Integer(f, "format") : 1;
             if (format < 1) throw new SkinException("\"format\" must be 1 or more.");
             if (format > SkinDefinition.CurrentFormat)
                 throw new SkinException($"This skin needs a newer AcidBoy (skin format {format}; this version reads up to {SkinDefinition.CurrentFormat}).");
@@ -45,8 +45,8 @@ public static class SkinParser
             string? author = String(root, "author")?.Trim();
             var colors = root.TryGetProperty("colors", out var c) ? Colors(c) : SkinColors.None;
 
-            var portrait = root.TryGetProperty("portrait", out var p) && p.ValueKind != JsonValueKind.Null ? Layout(p, "portrait", SkinAlign.Bottom, fileExists) : null;
-            var landscape = root.TryGetProperty("landscape", out var l) && l.ValueKind != JsonValueKind.Null ? Layout(l, "landscape", SkinAlign.Center, fileExists) : null;
+            var portrait = root.TryGetProperty("portrait", out var p) && p.ValueKind != JsonValueKind.Null ? Layout(p, "portrait", SkinAlign.Bottom, format, fileExists) : null;
+            var landscape = root.TryGetProperty("landscape", out var l) && l.ValueKind != JsonValueKind.Null ? Layout(l, "landscape", SkinAlign.Center, format, fileExists) : null;
             if (portrait is null && landscape is null) throw new SkinException("The skin needs a \"portrait\" or a \"landscape\" layout.");
 
             return new SkinDefinition(format, id, name, string.IsNullOrEmpty(author) ? null : author, colors, portrait, landscape);
@@ -85,7 +85,7 @@ public static class SkinParser
 
     // ------------------------------------------------------------------ pieces
 
-    private static SkinLayout Layout(JsonElement json, string name, SkinAlign defaultAlign, Func<string, bool>? fileExists)
+    private static SkinLayout Layout(JsonElement json, string name, SkinAlign defaultAlign, int format, Func<string, bool>? fileExists)
     {
         if (json.ValueKind != JsonValueKind.Object) throw new SkinException($"\"{name}\" must be an object.");
         var size = Numbers(json, "size", 2, name);
@@ -111,7 +111,7 @@ public static class SkinParser
         {
             if (list.ValueKind != JsonValueKind.Array) throw new SkinException($"\"{name}.elements\" must be a list.");
             int index = 0;
-            foreach (var item in list.EnumerateArray()) elements.Add(Element(item, $"{name}.elements[{index++}]", fileExists));
+            foreach (var item in list.EnumerateArray()) elements.Add(Element(item, $"{name}.elements[{index++}]", format, fileExists));
         }
 
         foreach (var single in new[] { SkinElementType.DPad, SkinElementType.Pause, SkinElementType.FastForward })
@@ -123,7 +123,7 @@ public static class SkinParser
         return new SkinLayout(width, height, screen, elements, align, background, integerScale);
     }
 
-    private static SkinElement Element(JsonElement json, string name, Func<string, bool>? fileExists)
+    private static SkinElement Element(JsonElement json, string name, int format, Func<string, bool>? fileExists)
     {
         if (json.ValueKind != JsonValueKind.Object) throw new SkinException($"\"{name}\" must be an object.");
         var type = String(json, "type", required: true, name) switch
@@ -146,13 +146,22 @@ public static class SkinParser
                 "select" => SkinInput.Select,
                 "start" => SkinInput.Start,
                 "ab" => SkinInput.AB,
-                var other => throw new SkinException($"\"{name}.input\" is \"{other}\"; use \"a\", \"b\", \"select\", \"start\" or \"ab\"."),
+                "l" => SkinInput.L,
+                "r" => SkinInput.R,
+                var other => throw new SkinException($"\"{name}.input\" is \"{other}\"; use \"a\", \"b\", \"select\", \"start\", \"ab\", \"l\" or \"r\"."),
             };
+            if (input is SkinInput.L or SkinInput.R && format < 2)
+                throw new SkinException($"\"{name}.input\" is \"{(input == SkinInput.L ? "l" : "r")}\", which needs \"format\": 2 in skin.json (this skin is format {format}).");
         }
 
         var shape = String(json, "shape") switch
         {
-            null => type == SkinElementType.Button && input is SkinInput.Select or SkinInput.Start ? SkinShape.Pill : SkinShape.Circle,
+            null => type != SkinElementType.Button ? SkinShape.Circle : input switch
+            {
+                SkinInput.Select or SkinInput.Start => SkinShape.Pill,
+                SkinInput.L or SkinInput.R => SkinShape.Rect,
+                _ => SkinShape.Circle,
+            },
             "circle" => SkinShape.Circle,
             "rect" => SkinShape.Rect,
             "pill" => SkinShape.Pill,

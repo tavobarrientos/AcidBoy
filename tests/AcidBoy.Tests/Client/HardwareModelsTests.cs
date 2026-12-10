@@ -1,4 +1,4 @@
-using AcidBoy.Core.Hardware;
+using AcidBoy.GB.Hardware;
 
 namespace AcidBoy.Tests.Client;
 
@@ -20,6 +20,7 @@ public sealed class HardwareModelsTests
     {
         Assert.Equal("Auto", HardwareModels.Describe("auto"));
         Assert.StartsWith("CGB - ", HardwareModels.Describe("cgb"));
+        Assert.Equal("AGB - Game Boy Color games on a GBA", HardwareModels.Describe("agb"));
     }
 
     [Fact]

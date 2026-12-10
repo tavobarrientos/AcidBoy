@@ -1,7 +1,7 @@
 using AcidBoy.Client.Link;
-using AcidBoy.Core;
-using AcidBoy.Core.Link;
-using AcidBoy.Tests.Core;
+using AcidBoy.GB;
+using AcidBoy.GB.Link;
+using AcidBoy.Tests.GB;
 
 namespace AcidBoy.Tests.Client;
 

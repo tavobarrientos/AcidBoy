@@ -1,6 +1,6 @@
 ﻿using System.Text;
 using AcidBoy.Core;
-using AcidBoy.Core.Cartridges;
+using AcidBoy.GB;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop;
@@ -60,10 +60,11 @@ internal static unsafe class Program
             return 2;
         }
 
-        Cartridge cartridge;
+        IEmulator emulator;
         try
         {
-            cartridge = Cartridge.Load(options.RomPath);
+            var (core, media) = Emulators.Default.Load(options.RomPath);
+            emulator = core.Create(media, options.ToEmulatorOptions(SampleRate));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException)
         {
@@ -71,23 +72,28 @@ internal static unsafe class Program
             return 1;
         }
 
-        var gb = new GameBoy(cartridge, options.ToGameBoyOptions(SampleRate));
-        if (options.GrayPalette) gb.Ppu.DmgPalette = Ppu.GrayPalette;
+        // Test ROM reporting (Blargg's serial text, Mooneye's register signature) is Game Boy only.
+        var gb = emulator as GameBoy;
+        if (gb is not null && options.GrayPalette) gb.Ppu.DmgPalette = Ppu.GrayPalette;
 
         var serial = new StringBuilder();
-        gb.Serial.ByteTransferred += b =>
+        if (gb is not null)
         {
-            serial.Append((char)b);
-            Console.Write((char)b);
-        };
+            gb.Serial.ByteTransferred += b =>
+            {
+                serial.Append((char)b);
+                Console.Write((char)b);
+            };
+        }
 
-        int totalFrames = (int)(options.Seconds * GameBoy.FramesPerSecond);
+        int totalFrames = (int)(options.Seconds * emulator.FramesPerSecond);
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         int frame;
         for (frame = 0; frame < totalFrames; frame++)
         {
-            gb.RunFrame();
-            gb.Apu.DiscardSamples();
+            emulator.RunFrame();
+            emulator.Audio.DiscardSamples();
+            if (gb is null) continue;
 
             string text = serial.ToString();
             if (text.Contains("Passed") || text.Contains("Failed"))
@@ -104,26 +110,26 @@ internal static unsafe class Program
         stopwatch.Stop();
 
         Console.WriteLine();
-        double emulated = frame / GameBoy.FramesPerSecond;
+        double emulated = frame / emulator.FramesPerSecond;
         Console.WriteLine($"[headless] emulated {emulated:F1}s in {stopwatch.Elapsed.TotalSeconds:F2}s " +
                           $"({emulated / Math.Max(stopwatch.Elapsed.TotalSeconds, 1e-9):F1}x realtime)");
 
         if (options.ScreenshotPath is not null)
-            SaveScreenshot(gb, options.ScreenshotPath);
+            SaveScreenshot(emulator, options.ScreenshotPath);
 
         return 0;
     }
 
-    private static void SaveScreenshot(GameBoy gb, string path)
+    private static void SaveScreenshot(IEmulator emulator, string path)
     {
-        uint[] pixels = gb.FrameBuffer.ToArray();
+        uint[] pixels = emulator.FrameBuffer.ToArray();
         fixed (uint* data = pixels)
         {
             var image = new Image
             {
                 Data = data,
-                Width = gb.FrameWidth,
-                Height = gb.FrameHeight,
+                Width = emulator.FrameWidth,
+                Height = emulator.FrameHeight,
                 Mipmaps = 1,
                 Format = PixelFormat.UncompressedR8G8B8A8,
             };

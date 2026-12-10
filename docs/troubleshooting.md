@@ -8,6 +8,14 @@
 | The server's console | `Match … hosts …`, `Match … ended: <reason> by <account> (<how>), <bytes>`, bans, relay failures, hub errors (`Failed to invoke hub method …` with the reason) |
 | The admin dashboard | **Matches → a match**: the timeline (who ended it, when), results and whether both emulators agreed. **Audit log**: staff actions |
 
+## Loading games
+
+| Symptom | Likely cause and fix |
+|---|---|
+| "Not a Game Boy ROM" | The file has no Nintendo logo at 0x104, so it isn't a Game Boy or Game Boy Color cartridge dump (or it's damaged) |
+| "Not a Game Boy ROM" for a `.gba` file | Game Boy Advance games aren't playable yet: the desktop file browser lists `.gba` files and the mobile file picker shows them, but only the Game Boy core is in the apps until the GBA core lands |
+| "Cartridge type … is not supported yet" | The game uses a mapper AcidBoy doesn't emulate yet; ROM ONLY, MBC1, MBC3 and MBC5 work (see [Emulator core](emulator/core.md)) |
+
 ## Link cable
 
 | Symptom | Likely cause and fix |

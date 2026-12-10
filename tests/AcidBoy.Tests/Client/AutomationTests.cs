@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using AcidBoy.Client.Automation;
 using AcidBoy.Core;
+using AcidBoy.GB;
 
 namespace AcidBoy.Tests.Client;
 
@@ -28,8 +29,8 @@ public sealed class AutomationTests : IDisposable
 
     private EmulatorHost Host(int fastForward = 1)
     {
-        var session = new EmulatorSession(TestRoms.Create(0x00, romBanks: 2, program: CountA),
-            Path.Combine(_folder, "game.sav"), new GameBoyOptions());
+        var session = new EmulatorSession(TestRoms.Create(0x00, romBanks: 2, program: CountA, programAt: 0x150),
+            Path.Combine(_folder, "game.sav"), new EmulatorOptions());
         var host = new EmulatorHost(session) { SoundEnabled = false, FastForward = fastForward };
         host.Resume();
         return host;
@@ -37,7 +38,7 @@ public sealed class AutomationTests : IDisposable
 
     private const int ButtonA = 1 << (int)Button.A;
 
-    private static byte Counter(EmulatorHost host) => host.Inspect(gb => gb.Bus.Peek(0xC000));
+    private static byte Counter(EmulatorHost host) => host.Inspect(emulator => ((IMemoryInspector)emulator).Peek(0xC000));
 
     [Theory]
     [InlineData(1)]
@@ -87,6 +88,7 @@ public sealed class AutomationTests : IDisposable
         Assert.Equal(
             [(1 << (int)Button.Down, 16), ((1 << (int)Button.A) | (1 << (int)Button.B), 2), (0, 30), (1 << (int)Button.Start, 1)],
             steps);
+        Assert.Equal([((1 << (int)Button.L) | (1 << (int)Button.R), 4)], AutomationServer.ParseSteps(["l+R:4"]));
         Assert.Throws<ArgumentException>(() => AutomationServer.ParseSteps(["jump:3"]));
         Assert.Throws<ArgumentException>(() => AutomationServer.ParseSteps(["a:0"]));
         Assert.Throws<ArgumentException>(() => AutomationServer.ParseSteps(["a"]));

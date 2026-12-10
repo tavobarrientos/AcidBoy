@@ -1,0 +1,158 @@
+using AcidBoy.Core;
+using AcidBoy.GB.Audio;
+using AcidBoy.GB.Cartridges;
+using AcidBoy.GB.Hardware;
+using AcidBoy.GB.Sgb;
+
+namespace AcidBoy.GB;
+
+public sealed class GameBoyOptions
+{
+    /// <summary>
+    /// The console to emulate. When null, <see cref="HardwareModel.ForCartridge"/> picks CGB for
+    /// color-aware games, SGB for Super Game Boy enhanced games and DMG otherwise.
+    /// </summary>
+    public HardwareModel? Model { get; init; }
+
+    /// <summary>On Super Game Boy models, draw the 256x224 SNES border around the screen.</summary>
+    public bool SgbBorder { get; init; } = true;
+
+    public int AudioSampleRate { get; init; } = 48000;
+}
+
+/// <summary>
+/// A complete Game Boy system for any <see cref="HardwareModel"/> (DMG, MGB, CGB, AGB, SGB, SGB2 or a
+/// custom model). The emulator starts in the state the boot ROM leaves behind (no boot ROM image is required).
+/// </summary>
+public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector
+{
+    public const int ScreenWidth = Ppu.Width;
+    public const int ScreenHeight = Ppu.Height;
+    public const int CpuClockRate = 4194304;
+    public const double FramesPerSecond = (double)CpuClockRate / Ppu.DotsPerFrame; // ~59.73
+
+    public GameBoy(Cartridge cartridge, GameBoyOptions? options = null)
+    {
+        options ??= new GameBoyOptions();
+        Cartridge = cartridge;
+        Model = options.Model ?? HardwareModel.ForCartridge(cartridge.Header);
+        Model.Validate();
+
+        cartridge.Reset();
+        Interrupts = new Interrupts();
+        Timer = new Timer(Interrupts);
+        Joypad = new Joypad(Interrupts);
+        Serial = new Serial(Interrupts, Model);
+        Ppu = new Ppu(Interrupts, Model);
+        Apu = new Apu(options.AudioSampleRate, Model.ClockRate);
+        Bus = new Bus(cartridge, Ppu, Apu, Timer, Joypad, Serial, Interrupts, Model);
+        Cpu = new Cpu(Bus);
+
+        if (Model.Supports(HardwareFeatures.SuperGameBoy))
+            Sgb = new SuperGameBoy(Joypad, Ppu, cartridge.Header.SupportsSgb) { BorderEnabled = options.SgbBorder };
+
+        InitializePostBoot();
+    }
+
+    /// <summary>The console being emulated; every model-specific behaviour is derived from it.</summary>
+    public HardwareModel Model { get; }
+
+    /// <summary>True when the game runs with Game Boy Color features (CGB or AGB models).</summary>
+    public bool IsColor => Model.Supports(HardwareFeatures.ColorPalettes);
+
+    public Cartridge Cartridge { get; }
+    public Cpu Cpu { get; }
+    public Bus Bus { get; }
+    public Ppu Ppu { get; }
+    public Apu Apu { get; }
+    public Timer Timer { get; }
+    public Joypad Joypad { get; }
+    public Serial Serial { get; }
+    public Interrupts Interrupts { get; }
+
+    /// <summary>The Super Game Boy subsystem, or null on other models.</summary>
+    public SuperGameBoy? Sgb { get; }
+
+    /// <summary>Width of <see cref="FrameBuffer"/>: 160, or 256 for a Super Game Boy with its border.</summary>
+    public int FrameWidth => Sgb?.FrameWidth ?? ScreenWidth;
+
+    /// <summary>Height of <see cref="FrameBuffer"/>: 144, or 224 for a Super Game Boy with its border.</summary>
+    public int FrameHeight => Sgb?.FrameHeight ?? ScreenHeight;
+
+    /// <summary>
+    /// The last completed frame, <see cref="FrameWidth"/> x <see cref="FrameHeight"/> pixels packed
+    /// as 0xAABBGGRR (RGBA bytes). On Super Game Boy models this is the colorized (bordered) picture.
+    /// </summary>
+    public ReadOnlySpan<uint> FrameBuffer => Sgb is { } sgb ? sgb.FrameBuffer : Ppu.FrameBuffer;
+
+    /// <summary>The Game Boy screen inside <see cref="FrameBuffer"/>: centered in the Super Game Boy border when it is drawn.</summary>
+    public ScreenArea ScreenArea => FrameWidth > ScreenWidth
+        ? new ScreenArea((FrameWidth - ScreenWidth) / 2, (FrameHeight - ScreenHeight) / 2, ScreenWidth, ScreenHeight)
+        : new ScreenArea(0, 0, ScreenWidth, ScreenHeight);
+
+    IGameMedia IEmulator.Media => Cartridge;
+    ConsoleFamily IEmulator.Family => ConsoleFamily.GameBoy;
+    double IEmulator.FramesPerSecond => FramesPerSecond;
+    int IEmulator.MaxPlayers => Joypad.MaxPlayers;
+    IAudioSource IEmulator.Audio => Apu;
+    ColorCorrection IEmulator.ColorCorrection => IsColor ? ColorCorrection.Gbc : ColorCorrection.None;
+
+    uint[] IHasMonochromePalette.DmgPalette
+    {
+        get => Ppu.DmgPalette;
+        set => Ppu.DmgPalette = value;
+    }
+
+    bool IHasBorder.HasBorder => Sgb is not null;
+
+    bool IHasBorder.BorderEnabled
+    {
+        get => Sgb?.BorderEnabled ?? false;
+        set
+        {
+            if (Sgb is { } sgb) sgb.BorderEnabled = value;
+        }
+    }
+
+    /// <summary>Reads work RAM or high RAM through <see cref="Bus.Peek"/> (bank 1 for 0xD000-0xDFFF).</summary>
+    byte IMemoryInspector.Peek(uint address) => address <= ushort.MaxValue
+        ? Bus.Peek((ushort)address)
+        : throw new ArgumentOutOfRangeException(nameof(address), "Only work RAM and high RAM can be peeked.");
+
+    public void SetButton(Button button, bool pressed) => Joypad.SetButton(button, pressed);
+
+    /// <summary>Sets a button for controller 0-3 (players 2-4 are only read in SGB multi-player mode).</summary>
+    public void SetButton(int player, Button button, bool pressed) => Joypad.SetButton(player, button, pressed);
+
+    /// <summary>
+    /// Runs until the PPU completes a frame, or one frame's worth of time when the LCD is off.
+    /// Returns early while a link-cable transfer waits for the partner (<see cref="Serial.WaitingForLink"/>).
+    /// </summary>
+    public void RunFrame()
+    {
+        Ppu.FrameCompleted = false;
+        long end = Bus.ElapsedDots + Ppu.DotsPerFrame;
+        while (!Ppu.FrameCompleted && Bus.ElapsedDots < end && !Serial.WaitingForLink)
+            Cpu.Step();
+    }
+
+    /// <summary>
+    /// Runs for (at least) the given number of 4 MHz dots, or until a link-cable transfer has to
+    /// wait for the partner.
+    /// </summary>
+    public void RunDots(long dots)
+    {
+        long end = Bus.ElapsedDots + dots;
+        while (Bus.ElapsedDots < end && !Serial.WaitingForLink)
+            Cpu.Step();
+    }
+
+    private void InitializePostBoot()
+    {
+        Cpu.InitializePostBoot(Model.GetPostBootRegisters(Cartridge.Header));
+        Timer.Counter = Model.PostBootDivider;
+        Interrupts.Flags = 0xE1;
+        Ppu.InitializePostBoot();
+        Apu.InitializePostBoot();
+    }
+}

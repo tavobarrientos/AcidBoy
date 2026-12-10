@@ -1,11 +1,11 @@
 using System.Net.Http;
 using System.Text.Json;
-using AcidBoy.Core;
-using AcidBoy.Core.Cartridges;
+using AcidBoy.GB;
+using AcidBoy.GB.Cartridges;
 using AcidBoy.Desktop;
 using AcidBoy.Desktop.Online;
 using AcidBoy.Online;
-using AcidBoy.Tests.Core;
+using AcidBoy.Tests.GB;
 
 namespace AcidBoy.Tests.Desktop;
 

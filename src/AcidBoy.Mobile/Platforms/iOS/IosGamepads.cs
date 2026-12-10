@@ -1,4 +1,3 @@
-using AcidBoy.Core;
 using Button = AcidBoy.Core.Button;
 using AcidBoy.Mobile.Game;
 using Foundation;
@@ -49,8 +48,11 @@ public static class IosGamepads
         Gamepads.Set(device, Button.Start, pad.ButtonMenu.IsPressed);
         Gamepads.Set(device, Button.Select, pad.ButtonOptions?.IsPressed ?? false);
 
-        // Fast-forward, as on the desktop: right shoulder or right trigger.
-        Gamepads.SetFastForward(pad.RightShoulder.IsPressed || pad.RightTrigger.Value > threshold);
+        // The shoulders are L and R in games that have them, otherwise the right one fast-forwards, as on the desktop;
+        // the right trigger always fast-forwards (see Gamepads.ShouldersAreButtons).
+        Gamepads.SetLeftShoulder(device, pad.LeftShoulder.IsPressed);
+        Gamepads.SetRightShoulder(device, pad.RightShoulder.IsPressed);
+        Gamepads.SetRightTrigger(device, pad.RightTrigger.Value > threshold);
 
         bool menu = pad.ButtonHome?.IsPressed ?? false;
         lock (s_menuDown)

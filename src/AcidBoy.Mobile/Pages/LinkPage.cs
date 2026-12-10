@@ -2,6 +2,7 @@ using AcidBoy.Client;
 using AcidBoy.Client.Link;
 using AcidBoy.Mobile.Game;
 using AcidBoy.Mobile.Game.Link;
+using GamePlatform = AcidBoy.Core.GamePlatform;
 
 namespace AcidBoy.Mobile.Pages;
 
@@ -120,7 +121,8 @@ public sealed class LinkPage : ContentPage
 
     private async Task PickSecondGameAsync()
     {
-        var games = App.Library.Games;
+        // The link cable joins Game Boy games only (an entry without a console is an older Game Boy one).
+        var games = App.Library.Games.Where(g => g.Platform is not GamePlatform.GameBoyAdvance).ToList();
         if (games.Count == 0) return;
         string[] names = games.Select(g => g.Sha1 == _game.Sha1 ? $"{g.DisplayName} (this game)" : g.DisplayName).ToArray();
         string? choice = await DisplayActionSheetAsync("Second game", "Cancel", null, names);
@@ -131,10 +133,11 @@ public sealed class LinkPage : ContentPage
         try
         {
             // The same game keeps a second save, like the desktop's .2.sav.
-            var session = App.Library.Open(second, MobileSettings.GameBoyOptions(AudioSinks.SampleRate), partner: second.Sha1 == _game.Sha1);
+            var session = App.Library.Open(second, MobileSettings.EmulatorOptions(AudioSinks.SampleRate), partner: second.Sha1 == _game.Sha1);
             _link.StartLocal(session);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException
+                                       or InvalidOperationException) // not a Game Boy game
         {
             await DisplayAlertAsync("Could not load the second game", ex.Message, "OK");
             return;

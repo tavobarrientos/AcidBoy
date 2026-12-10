@@ -1,5 +1,6 @@
 using System.Net;
 using AcidBoy.Client;
+using AcidBoy.Core;
 
 namespace AcidBoy.Tests.Client;
 
@@ -29,6 +30,13 @@ public sealed class GameDatabaseTests : IDisposable
         )
         """;
 
+    private const string GbaDat = """
+        game (
+        	name "Golden Sun (USA, Europe)"
+        	rom ( name "Golden Sun (USA, Europe).gba" size 8388608 sha1 4444444444444444444444444444444444444444 )
+        )
+        """;
+
     private readonly string _cache = Path.Combine(Path.GetTempPath(), "acidboy-gamedb-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
@@ -49,6 +57,7 @@ public sealed class GameDatabaseTests : IDisposable
 
     private static HttpResponseMessage Datfiles(Uri uri) => uri.AbsolutePath switch
     {
+        var p when p.EndsWith("Game%20Boy%20Advance.dat") => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(GbaDat) },
         var p when p.EndsWith("Game%20Boy%20Color.dat") => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(GbcDat) },
         var p when p.EndsWith("Game%20Boy.dat") => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(GbDat) },
         _ => new HttpResponseMessage(HttpStatusCode.NotFound),
@@ -84,6 +93,46 @@ public sealed class GameDatabaseTests : IDisposable
             GameDatabase.CoverUrl(new CatalogEntry("Pokemon - Red Version (USA, Europe) (SGB Enhanced)", GamePlatform.GameBoy)));
         Assert.EndsWith("Nintendo_-_Game_Boy_Color/master/Named_Boxarts/Q_%20A_B.png",
             GameDatabase.CoverUrl(new CatalogEntry("Q: A/B", GamePlatform.GameBoyColor)));
+        Assert.Equal("https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master/Named_Boxarts/Golden%20Sun%20%28USA%2C%20Europe%29.png",
+            GameDatabase.CoverUrl(new CatalogEntry("Golden Sun (USA, Europe)", GamePlatform.GameBoyAdvance)));
+    }
+
+    [Fact]
+    public async Task Game_Boy_Advance_Games_Are_Found_In_Their_Own_Database()
+    {
+        var http = new FakeHttp(Datfiles);
+        var db = new GameDatabase(new HttpClient(http), _cache);
+
+        Assert.Equal(new CatalogEntry("Golden Sun (USA, Europe)", GamePlatform.GameBoyAdvance),
+            await db.LookUpAsync("4444444444444444444444444444444444444444", GamePlatform.GameBoyAdvance));
+        Assert.Null(await db.LookUpAsync("EA9BCAE617FDF159B045185467AE58B2E4A48B9A", GamePlatform.GameBoyAdvance)); // not a GBA game
+        Assert.Equal("Golden Sun (USA, Europe)",
+            (await db.LookUpByFileNameAsync("Golden Sun (Europe) (En,Fr,De).gba", GamePlatform.GameBoyAdvance))?.Name);
+        Assert.All(http.Requests, uri => Assert.EndsWith("Game%20Boy%20Advance.dat", uri.AbsolutePath));
+        Assert.Single(http.Requests);
+    }
+
+    [Fact]
+    public async Task Game_Boy_Lookups_Never_Download_The_Advance_Database()
+    {
+        var http = new FakeHttp(Datfiles);
+        var db = new GameDatabase(new HttpClient(http), _cache);
+
+        Assert.Null(await db.LookUpAsync("4444444444444444444444444444444444444444")); // a GBA hash, asked as a Game Boy game
+        Assert.NotNull(await db.LookUpAsync("2222222222222222222222222222222222222222", GamePlatform.GameBoy)); // falls back to Color
+        Assert.NotNull(await db.LookUpAsync("1111111111111111111111111111111111111111", GamePlatform.GameBoyColor));
+        Assert.Null(await db.LookUpByFileNameAsync("Golden Sun (USA, Europe).gba"));
+        Assert.DoesNotContain(http.Requests, uri => uri.AbsolutePath.Contains("Advance"));
+        Assert.Equal(2, http.Requests.Count);
+    }
+
+    [Fact]
+    public async Task A_Game_Boy_Hit_Downloads_Only_Its_Own_Database()
+    {
+        var http = new FakeHttp(Datfiles);
+        var db = new GameDatabase(new HttpClient(http), _cache);
+        Assert.NotNull(await db.LookUpAsync("EA9BCAE617FDF159B045185467AE58B2E4A48B9A", GamePlatform.GameBoy));
+        Assert.EndsWith("Game%20Boy.dat", Assert.Single(http.Requests).AbsolutePath);
     }
 
     [Fact]

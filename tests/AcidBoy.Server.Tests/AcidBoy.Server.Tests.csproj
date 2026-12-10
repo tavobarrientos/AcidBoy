@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\AcidBoy.Core\AcidBoy.Core.csproj" />
+    <ProjectReference Include="..\..\src\AcidBoy.GB\AcidBoy.GB.csproj" />
     <ProjectReference Include="..\..\src\AcidBoy.Desktop\AcidBoy.Desktop.csproj" />
     <ProjectReference Include="..\..\src\server\AcidBoy.Server\AcidBoy.Server.csproj" />
   </ItemGroup>
