@@ -314,6 +314,19 @@ public class BackgroundRendererTests
         Assert.Equal(Color(5), Affine(2, 6)[0]); // line 6 shows line 4
     }
 
+    [Fact]
+    public void Affine_Horizontal_Mosaic_Repeats_Each_Blocks_First_Pixel()
+    {
+        SetTile8(0, 1, (x, _) => 1 + x);
+        for (int tx = 0; tx < 16; tx++) _vram[2 * 0x800 + tx] = 1;
+        _regs.BgCnt[2] = Cnt(screenBase: 2, mosaic: true);
+        _regs.Mosaic = 0x0003; // H size 4
+        SetAffine(0, 0x100, 0, 0, 0x100, 0, 0);
+        var c = Affine(2, 0);
+        ushort[] expected = [Color(1), Color(1), Color(1), Color(1), Color(5), Color(5), Color(5), Color(5), Color(1)];
+        Assert.Equal(expected, c[..9]);
+    }
+
     // Bitmap modes
 
     private ushort[] Bitmap(int mode, ushort dispCnt, int line)
@@ -404,5 +417,21 @@ public class BackgroundRendererTests
         Assert.Equal(4 * 256 + 0, c[1]);
         Assert.Equal(4 * 256 + 2, c[2]);
         Assert.Equal(4 * 256 + 238, c[239]);
+    }
+
+    [Fact]
+    public void Transformed_Bitmap_Mosaic_Backs_Up_The_Reference_And_Repeats_Pixels()
+    {
+        for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 240; x++)
+            SetHalf(_vram, (y * 240 + x) * 2, (ushort)(y * 256 + x));
+        _regs.BgCnt[2] = Cnt(mosaic: true);
+        _regs.Mosaic = 0x0031; // H size 2, V size 4
+        SetAffine(0, 0x200, 0, 0, 0x100, 0, 6 << 8); // double speed, so not the row copy
+        var c = Bitmap(3, 0x0403, 6);
+        Assert.Equal(4 * 256 + 0, c[0]);
+        Assert.Equal(4 * 256 + 0, c[1]);
+        Assert.Equal(4 * 256 + 4, c[2]);
+        Assert.Equal(4 * 256 + 4, c[3]);
     }
 }
