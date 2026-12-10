@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using AcidBoy.Client.Automation;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Core;
 using AcidBoy.GB;
 
@@ -220,6 +221,38 @@ public sealed class AutomationTests : IDisposable
         using var host = Host();
         using var server = new AutomationServer(host, port: 0);
         Assert.StartsWith("error", await server.ExecuteAsync("load /some/game.gba"));
+    }
+
+    [Fact]
+    public async Task Savestate_And_Loadstate_Go_Through_The_Apps_Store()
+    {
+        var session = new EmulatorSession(FakeEmulatorCore.Rom(), Path.Combine(_folder, "fake.sav"), new EmulatorOptions(),
+            new EmulatorFactory(new FakeEmulatorCore()));
+        var fake = (FakeEmulatorCore.Emulator)session.Emulator;
+        var store = SaveStateStore.For(Path.Combine(_folder, "states"), session);
+        using var host = new EmulatorHost(session) { SoundEnabled = false };
+        using var server = new AutomationServer(host, port: 0) { States = () => store };
+
+        host.Resume();
+        Assert.StartsWith("ok", await server.ExecuteAsync("press none:3"));
+        host.Pause();
+        int saved = fake.Frames;
+        Assert.Equal("ok", await server.ExecuteAsync("savestate 4"));
+        Assert.Equal("ok", await server.ExecuteAsync("savestate auto"));
+        Assert.True(store.Exists(4) && store.Exists(SaveStateStore.AutoSlot));
+
+        host.Resume();
+        Assert.StartsWith("ok", await server.ExecuteAsync("press none:5"));
+        host.Pause();
+        Assert.Equal("ok", await server.ExecuteAsync("loadstate 4"));
+        Assert.Equal(saved, fake.Frames);
+
+        Assert.StartsWith("error", await server.ExecuteAsync("loadstate 5")); // empty
+        Assert.StartsWith("error", await server.ExecuteAsync("savestate 10"));
+        Assert.StartsWith("error", await server.ExecuteAsync("savestate"));
+
+        using var without = new AutomationServer(host, port: 0);
+        Assert.StartsWith("error", await without.ExecuteAsync("savestate 1"));
     }
 
     [Fact]
