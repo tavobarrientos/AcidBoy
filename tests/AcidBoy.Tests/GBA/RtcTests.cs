@@ -254,16 +254,30 @@ public class RtcTests
     }
 
     [Fact]
-    public void Peek_Leaves_A_Read_In_Progress_Alone()
+    public void Peeking_Between_Clocked_Bits_Leaves_The_Read_Alone()
     {
         WriteCommand(CmdReset);
         WriteCommand(CmdControl, 0x40);
         Begin(CmdTime | Read);
         _bus.Write16(Direction, 5, N);
-        for (int i = 0; i < 100; i++) _bus.Peek(Data);
+        var bytes = new byte[3];
+        for (int b = 0; b < 3; b++)
+        {
+            int value = 0;
+            for (int i = 0; i < 8; i++)
+            {
+                Pins(Cs);
+                _bus.Peek(Data);
+                Pins(Cs | Sck);
+                _bus.Peek(Data);
+                _bus.Peek(Data + 1);
+                value = value >> 1 | (_bus.Peek(Data) & Sio) >> 1 << 7;
+            }
+            bytes[b] = (byte)value;
+        }
         End();
 
-        Assert.Equal([0x80 | 0x14, 0x07, 0x09], ReadCommand(CmdTime, 3));
+        Assert.Equal([0x80 | 0x14, 0x07, 0x09], bytes);
     }
 
     [Theory]
