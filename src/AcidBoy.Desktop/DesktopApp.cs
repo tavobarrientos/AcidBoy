@@ -1281,9 +1281,9 @@ internal sealed class DesktopApp
         });
         video.Items.Add(new MenuItem
         {
-            Label = "GBC color correction",
+            Label = "Color correction",
             Value = () => _settings.ColorCorrection ? "On" : "Off",
-            Hint = "Softer colors like the Game Boy Color screen (color games only)",
+            Hint = "Softer colors like the Game Boy Color and Game Boy Advance screens (color games only)",
             Enabled = () => _effects.Available,
             Adjust = _ => _settings.ColorCorrection = !_settings.ColorCorrection,
         });
@@ -1374,7 +1374,7 @@ internal sealed class DesktopApp
     }
 
     private Rectangle DrawGame(EmulatorSession session, GameView view, Rectangle area) =>
-        view.Draw(area, _effects, EffectiveFilter, _settings.EffectStrength / 100f, _settings.ColorCorrection && session.Emulator.ColorCorrection != ColorCorrection.None);
+        view.Draw(area, _effects, EffectiveFilter, _settings.EffectStrength / 100f, VideoEffects.CorrectionFor(_settings.ColorCorrection, session.Emulator.ColorCorrection));
 
     private static void DrawCentered(string text, int y, int size, Color color)
     {
