@@ -112,13 +112,14 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
 | AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
-| Game Boy Advance | The core is planned, and `.gba` files are refused with "Not a Game Boy ROM" until it lands. The apps are ready for it: the desktop file browser lists `.gba` files, the mobile library has room for them (32 MiB, the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. The cores sit behind one facade (`AcidBoy.Core`), so the GBA core only has to be registered next to the Game Boy one |
+| Game Boy Advance | In development. The core (`AcidBoy.GBA`) has its CPU and system: the ARM7TDMI (ARM and Thumb), the memory map and its waitstates, interrupts, timers, DMA, the keypad, the LCD's timing and an HLE BIOS, and it passes jsmolka's `arm`, `thumb`, `memory`, `bios` and `nes` tests. Video draws only the bitmap modes; tile and sprite video, audio and saves come next. Until it plays games, `.gba` files are refused with "Not a Game Boy ROM", except with the desktop's `--experimental-gba` (for development). The apps are ready for it: the desktop file browser lists `.gba` files, the mobile library has room for them (32 MiB, the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. See [Game Boy Advance core](docs/emulator/gba-core.md) |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 **Verified with:**
 - Blargg `cpu_instrs`, `instr_timing`, `mem_timing` and `halt_bug`;
 - `dmg-acid2` and `cgb-acid2`;
-- Mooneye `emulator-only/mbc5/*` (all ROM sizes) and `emulator-only/mbc1/*` (except the MBC1M multicart test).
+- Mooneye `emulator-only/mbc5/*` (all ROM sizes) and `emulator-only/mbc1/*` (except the MBC1M multicart test);
+- Game Boy Advance core (with `--experimental-gba`): jsmolka's `gba-tests` `arm`, `thumb`, `memory`, `bios` (HLE BIOS) and `nes`.
 
 ### Save files
 
@@ -470,11 +471,19 @@ acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] 
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
 acidboy --ram-diff a.ram b.ram
 acidboy rom --headless [--seconds n] [--screenshot out.png]
+acidboy rom --benchmark [--seconds n]
+acidboy rom.gba --experimental-gba [--headless ...]
 ```
 
 Headless mode runs without a window and prints serial output, which is how most test ROMs report
 results. It stops early when a Blargg test prints `Passed`/`Failed` or a Mooneye test hits its
-success signature.
+success signature. `--benchmark` runs headless for the whole time and reports the emulation speed (frames per
+second, times real time and garbage collections).
+
+`--experimental-gba` loads Game Boy Advance ROMs through the core in development, windowed or headless. It runs test
+ROMs, not games yet: there is no tile or sprite video, audio or saves. Headless, it stops at the end of a jsmolka
+`gba-tests` ROM and prints `jsmolka: passed` or `jsmolka: failed test N`. See
+[Game Boy Advance core](docs/emulator/gba-core.md#test-roms).
 
 ## For developers
 
@@ -550,7 +559,13 @@ src/AcidBoy.GB         Game Boy core (platform independent; depends only on the 
   Sgb/                 Super Game Boy packets, commands, colorization and border
   Link/                Link cable interface and the in-process LocalLink
   Cartridges/          Header parsing, ROM-only / MBC1 / MBC3 (+ RealTimeClock) / MBC5 mappers
-src/AcidBoy.Client     Shared by the desktop and mobile apps: Emulators.Default (the factory with every core),
+src/AcidBoy.GBA        Game Boy Advance core, in development (depends only on the facade): GbaCore, GameBoyAdvance,
+                       GbaCartridge, GbaBus (memory map, waitstates), Scheduler, IoRegisters, InterruptController,
+                       Timers, Dma, Keypad, Lcd (timing, bitmap modes)
+  Cpu/                 ARM7TDMI: ARM and Thumb decode tables, shifter and ALU
+  Bios/                HLE BIOS image and SWIs, BIOS math, real-BIOS loading
+src/AcidBoy.Client     Shared by the desktop and mobile apps: Emulators.Default (the factory with the finished cores),
+                       Emulators.WithExperimental (plus the GBA core, for --experimental-gba),
                        EmulatorSession (ROM + .sav), GameLibrary,
                        EmulatorHost (emulation thread paced by audio, link cable), AudioRingBuffer, FrameBlender, DmgPalettes
   Link/                NetworkLink (lockstep link cable over any stream), LinkStepping, LinkDiscovery (LAN search),
@@ -588,12 +603,12 @@ site/                  Website: landing page and these docs (Astro + Starlight; 
 packaging/             Release packaging: macos/Info.plist (AcidBoy.app), linux/ (AppImage AppRun and .desktop)
 tools/                 make_builtin_skins.py: draws the mobile app's built-in skins (Python + Pillow)
 .github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
-                       tests.yml: on pull requests, runs the Game Boy core, client, desktop and/or server tests for the code changed
+                       tests.yml: on pull requests, runs the Game Boy core, GBA core, client, desktop and/or server tests for the code changed
                        mobile.yml: builds the mobile app (Android APK artifact, iOS for the simulator)
                        server.yml: server image to GHCR (amd64 + arm64) and release archives
                        release.yml: run by hand with a version; builds every app and the server, tags vX.Y.Z,
                        publishes the GitHub release with notes (scripts/release-notes.sh)
-tests/AcidBoy.Tests    xUnit tests, in GB/, Client/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
+tests/AcidBoy.Tests    xUnit tests, in GB/, GBA/, Client/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
                        sessions, game library, skin packs and the emulation thread shared with the mobile app)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
                        skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.
@@ -612,6 +627,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Mode 3 has a fixed length (no sprite or scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
 - There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - There are no save states or MBC1 multicart (MBC1M) detection yet.
+- The Game Boy Advance core can't play games yet (no tile or sprite video, audio or saves); it runs test ROMs with `--experimental-gba`.
 - The link cable transfers whole bytes; the 8 bits are not clocked individually.
 - Network play needs both sides to use the same AcidBoy version (link protocol 5).
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
@@ -626,6 +642,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, run your first game, play online |
 | [Core](docs/emulator/core.md) | How the emulator works inside: the facade and the Game Boy core |
+| [Game Boy Advance core](docs/emulator/gba-core.md) | The GBA core in development: ARM7TDMI CPU, bus, BIOS, system, test ROMs |
 | [Desktop app](docs/emulator/desktop-app.md) | Menus, input, video and audio |
 | [Mobile app](docs/emulator/mobile-app.md) | Android and iOS: installing, touch controls, controllers, link cable, saves |
 | [Mobile skins](docs/emulator/mobile-skins.md) | Choosing and importing play-screen skins, and the skin pack format |
