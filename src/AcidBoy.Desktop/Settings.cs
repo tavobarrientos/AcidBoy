@@ -50,6 +50,8 @@ internal sealed class Settings
     public string Model { get; set; } = "auto";
     public string DmgPalette { get; set; } = "Green";
     public bool SgbBorder { get; set; } = true;
+    /// <summary>A Game Boy Advance BIOS file (16 KB) to boot GBA games with; null runs the built-in one.</summary>
+    public string? GbaBiosPath { get; set; }
     public int WindowScale { get; set; } = 4;
     public bool Fullscreen { get; set; }
     public int Volume { get; set; } = 100;
@@ -164,6 +166,7 @@ internal sealed class Settings
         Model = defaults.Model;
         DmgPalette = defaults.DmgPalette;
         SgbBorder = defaults.SgbBorder;
+        GbaBiosPath = defaults.GbaBiosPath;
         WindowScale = defaults.WindowScale;
         Fullscreen = defaults.Fullscreen;
         Volume = defaults.Volume;
@@ -228,6 +231,7 @@ internal sealed class Settings
         EffectStrength = Math.Clamp(EffectStrength, 0, 100);
         if (!Enum.IsDefined(Filter)) Filter = VideoFilter.None;
         if (!HardwareModels.IsValid(Model)) Model = HardwareModels.Auto;
+        if (string.IsNullOrWhiteSpace(GbaBiosPath)) GbaBiosPath = null;
         KeyBindings ??= [];
         foreach (var (action, keys) in DefaultKeyBindings())
             KeyBindings.TryAdd(action, keys);

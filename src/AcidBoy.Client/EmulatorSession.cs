@@ -80,8 +80,10 @@ public sealed class EmulatorSession
         if (!Media.HasBattery || (!Media.SaveDirty && !force)) return;
         try
         {
+            byte[] data = Media.ExportSaveData();
+            if (data.Length == 0) return; // nothing to save yet (a GBA EEPROM of unknown size never written)
             if (Path.GetDirectoryName(SavePath) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
-            File.WriteAllBytes(SavePath, Media.ExportSaveData());
+            File.WriteAllBytes(SavePath, data);
             Media.SaveDirty = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

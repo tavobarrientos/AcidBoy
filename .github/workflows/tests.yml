@@ -3,9 +3,12 @@ name: Tests
 # Runs on every pull request when it is opened or updated, and runs only the tests for the code it changes:
 #
 #   Changed                                  Tests run
-#   src/AcidBoy.Core                         gb, client, desktop, server (the facade every emulator core and app is built on)
+#   src/AcidBoy.Core                         gb, gba, client, desktop, server (the facade every emulator core and app
+#                                            is built on)
 #   src/AcidBoy.GB                           gb, client, desktop (the client code and the desktop app are built on the
 #                                            Game Boy core); also server when Link/ changes
+#   src/AcidBoy.GBA                          gba, client, desktop (the client's Emulators.Default and both apps use the
+#                                            Game Boy Advance core)
 #   src/AcidBoy.Client                       client, desktop (the shared code the desktop and mobile apps run on);
 #                                            also server when Link/ changes (the server tests drive the relay link)
 #   src/AcidBoy.Online.Client                client, desktop, server (the online client both apps share;
@@ -13,7 +16,8 @@ name: Tests
 #   src/AcidBoy.Desktop                      desktop; also server when Online/ changes
 #   src/server/AcidBoy.Online.Contracts      client, desktop, server (all use the contracts)
 #   src/server (anything else)               server
-#   tests/AcidBoy.Tests/GB, Client, Desktop  that group; the shared helpers and the .csproj run all three
+#   tests/AcidBoy.Tests/GB, GBA, Client,     that group; the shared helpers and the .csproj run all four
+#     Desktop
 #   tests/AcidBoy.Server.Tests               server
 #   build files or this workflow             everything
 #
@@ -43,6 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       gb: ${{ steps.areas.outputs.gb }}
+      gba: ${{ steps.areas.outputs.gba }}
       client: ${{ steps.areas.outputs.client }}
       desktop: ${{ steps.areas.outputs.desktop }}
       server: ${{ steps.areas.outputs.server }}
@@ -56,17 +61,19 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          gb=false client=false desktop=false server=false
+          gb=false gba=false client=false desktop=false server=false
           while IFS= read -r file; do
             case "$file" in
               Directory.Build.props|AcidBoy.slnx|global.json|nuget.config|NuGet.config|dotnet-tools.json|.github/workflows/tests.yml)
-                gb=true client=true desktop=true server=true ;;
+                gb=true gba=true client=true desktop=true server=true ;;
               src/AcidBoy.Core/*)
-                gb=true client=true desktop=true server=true ;;
+                gb=true gba=true client=true desktop=true server=true ;;
               src/AcidBoy.GB/Link/*)
                 gb=true client=true desktop=true server=true ;;
               src/AcidBoy.GB/*)
                 gb=true client=true desktop=true ;;
+              src/AcidBoy.GBA/*)
+                gba=true client=true desktop=true ;;
               src/AcidBoy.Client/Link/*)
                 client=true desktop=true server=true ;;
               src/AcidBoy.Client/*)
@@ -83,23 +90,26 @@ jobs:
                 server=true ;;
               tests/AcidBoy.Tests/GB/*)
                 gb=true ;;
+              tests/AcidBoy.Tests/GBA/*)
+                gba=true ;;
               tests/AcidBoy.Tests/Client/*)
                 client=true ;;
               tests/AcidBoy.Tests/Desktop/*)
                 desktop=true ;;
               tests/AcidBoy.Tests/*)
-                gb=true client=true desktop=true ;;
+                gb=true gba=true client=true desktop=true ;;
             esac
           done < <(git diff --name-only "$BASE...$HEAD")
           echo "gb=$gb" >> "$GITHUB_OUTPUT"
+          echo "gba=$gba" >> "$GITHUB_OUTPUT"
           echo "client=$client" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
           echo "server=$server" >> "$GITHUB_OUTPUT"
           {
             echo "### Tests to run"
-            echo "| Game Boy | Client | Desktop | Server |"
-            echo "|---|---|---|---|"
-            echo "| $gb | $client | $desktop | $server |"
+            echo "| Game Boy | GBA | Client | Desktop | Server |"
+            echo "|---|---|---|---|---|"
+            echo "| $gb | $gba | $client | $desktop | $server |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   gb:
@@ -113,6 +123,18 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GB." --logger "console;verbosity=normal"
+
+  gba:
+    name: GBA core tests
+    needs: changes
+    if: needs.changes.outputs.gba == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GBA." --logger "console;verbosity=normal"
 
   client:
     name: Client tests
@@ -157,7 +179,7 @@ jobs:
 
   result:
     name: Tests
-    needs: [changes, gb, client, desktop, server]
+    needs: [changes, gb, gba, client, desktop, server]
     if: always()
     runs-on: ubuntu-latest
     steps:

@@ -4,6 +4,7 @@
     <Project Path="src/AcidBoy.Client/AcidBoy.Client.csproj" />
     <Project Path="src/AcidBoy.Core/AcidBoy.Core.csproj" />
     <Project Path="src/AcidBoy.GB/AcidBoy.GB.csproj" />
+    <Project Path="src/AcidBoy.GBA/AcidBoy.GBA.csproj" />
     <Project Path="src/AcidBoy.Online.Client/AcidBoy.Online.Client.csproj" />
   </Folder>
   <Folder Name="/src/ui/">

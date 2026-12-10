@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using AcidBoy.Core;
 using AcidBoy.GB;
+using AcidBoy.GBA;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop;
@@ -23,6 +24,9 @@ internal static unsafe class Program
             Console.Error.WriteLine(Options.Usage);
             return 2;
         }
+
+        foreach (string note in options.Notes)
+            Console.Error.WriteLine(note);
 
         if (options.ShowHelp)
         {
@@ -49,8 +53,9 @@ internal static unsafe class Program
     // ------------------------------------------------------------------ headless mode
 
     /// <summary>
-    /// Runs a ROM without a window. Serial output is echoed to stdout, which is how most test ROMs
-    /// (e.g. Blargg's cpu_instrs) report results. Optionally saves the final frame as an image.
+    /// Runs a ROM without a window. Serial output is echoed to stdout, which is how most Game Boy test ROMs
+    /// (e.g. Blargg's cpu_instrs) report results; jsmolka's GBA tests are recognized by their final loop.
+    /// Optionally saves the final frame as an image and reports the emulation speed.
     /// </summary>
     private static int RunHeadless(Options options)
     {
@@ -58,6 +63,12 @@ internal static unsafe class Program
         {
             Console.Error.WriteLine("--headless requires a ROM path.");
             return 2;
+        }
+
+        if (options.GbaBiosPath is { } bios && GbaBiosFile.Validate(bios) is { } biosError)
+        {
+            Console.Error.WriteLine($"GBA BIOS: {biosError}");
+            return 1;
         }
 
         IEmulator emulator;
@@ -86,19 +97,56 @@ internal static unsafe class Program
             };
         }
 
+        // jsmolka's gba-tests end on a branch to self with the failed test's number in a register (r12 or r7).
+        var gba = emulator as GameBoyAdvance;
+        var jsmolka = gba is not null ? new JsmolkaCheck() : null;
+        int resultRegister = gba is not null ? JsmolkaCheck.FindResultRegister(gba.Cartridge.Rom) : 0;
+
+        WavWriter? wavFile = null;
+        try
+        {
+            if (options.WavPath is { } wavPath) wavFile = new WavWriter(wavPath, emulator.Audio.SampleRate);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+        using var wav = wavFile;
+        var audioScratch = new float[8192];
+
         int totalFrames = (int)(options.Seconds * emulator.FramesPerSecond);
+        int gcBefore = GC.CollectionCount(0);
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         int frame;
         for (frame = 0; frame < totalFrames; frame++)
         {
             emulator.RunFrame();
-            emulator.Audio.DiscardSamples();
+            DrainAudio(emulator.Audio, wav, audioScratch);
+
+            if (gba is not null && jsmolka is not null && jsmolka.Observe(gba, gba.Cpu.ExecutingAddress, gba.Cpu.Thumb, IrqWillBeTaken(gba)))
+            {
+                Console.WriteLine(JsmolkaCheck.Report(gba.Cpu.R[resultRegister]));
+                if (options.Benchmark) // a benchmark runs its whole time; the ROM's final loop still runs the system
+                {
+                    jsmolka = null;
+                    continue;
+                }
+                for (int i = 0; i < 10; i++, frame++) // let the ROM finish drawing its result
+                {
+                    emulator.RunFrame();
+                    DrainAudio(emulator.Audio, wav, audioScratch);
+                }
+                frame++;
+                break;
+            }
             if (gb is null) continue;
 
             string text = serial.ToString();
             if (text.Contains("Passed") || text.Contains("Failed"))
             {
                 gb.RunDots(Ppu.DotsPerFrame * 10L); // let the ROM finish printing / drawing
+                DrainAudio(emulator.Audio, wav, audioScratch);
                 break;
             }
             if (gb.Cpu is { B: 3, C: 5, D: 8, E: 13, H: 21, L: 34 })
@@ -113,11 +161,48 @@ internal static unsafe class Program
         double emulated = frame / emulator.FramesPerSecond;
         Console.WriteLine($"[headless] emulated {emulated:F1}s in {stopwatch.Elapsed.TotalSeconds:F2}s " +
                           $"({emulated / Math.Max(stopwatch.Elapsed.TotalSeconds, 1e-9):F1}x realtime)");
+        if (options.Benchmark)
+            Console.WriteLine(BenchmarkReport(frame, emulator.FramesPerSecond, stopwatch.Elapsed, GC.CollectionCount(0) - gcBefore));
 
         if (options.ScreenshotPath is not null)
             SaveScreenshot(emulator, options.ScreenshotPath);
 
+        if (wav is not null)
+        {
+            Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"[headless] wav: {wav.Frames} frames at {emulator.Audio.SampleRate} Hz, peak {wav.Peak:F3}, " +
+                $"RMS {wav.Rms:F4}, {wav.Clipped} clipped samples, saved to {options.WavPath}"));
+        }
         return 0;
+    }
+
+    /// <summary>Takes the frame's samples: into the <c>--wav</c> file when there is one, otherwise dropped.</summary>
+    private static void DrainAudio(IAudioSource audio, WavWriter? wav, float[] scratch)
+    {
+        if (wav is not null)
+        {
+            int count;
+            while ((count = audio.ReadSamples(scratch)) > 0)
+                wav.Write(scratch.AsSpan(0, count));
+        }
+        audio.DiscardSamples();
+    }
+
+    /// <summary>
+    /// True when an interrupt could still take the CPU off its branch to self: IME on, an enabled flag raised and
+    /// IRQs unmasked in CPSR. bios.gba ends with IME off and the VBlank flag left raised, which never fires.
+    /// </summary>
+    private static bool IrqWillBeTaken(GameBoyAdvance gba) =>
+        gba.Interrupts.IrqLine && (gba.Cpu.Cpsr & Arm7Tdmi.FlagI) == 0;
+
+    /// <summary>The <c>--benchmark</c> line: emulated frames, wall time, frames per second and speed against real time.</summary>
+    internal static string BenchmarkReport(int frames, double framesPerSecond, TimeSpan wallTime, int gen0Collections)
+    {
+        double seconds = Math.Max(wallTime.TotalSeconds, 1e-9);
+        double fps = frames / seconds;
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"[benchmark] {frames} frames in {wallTime.TotalSeconds:F3}s: {fps:F1} fps, " +
+            $"{fps / framesPerSecond:F2}x real time, {gen0Collections} gen0 GCs");
     }
 
     private static void SaveScreenshot(IEmulator emulator, string path)

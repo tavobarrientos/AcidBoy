@@ -6,7 +6,7 @@
   <img alt="AcidBoy, a Game Boy emulator" src="public/banner-light.png" width="100%">
 </picture>
 
-**A Game Boy, Game Boy Color and Super Game Boy emulator, with online play built in.**
+**A Game Boy, Game Boy Color, Super Game Boy and Game Boy Advance emulator, with online play built in.**
 
 Load your games, link up with a friend across the room or across the world, and let AcidBoy keep score.
 
@@ -28,7 +28,7 @@ Load your games, link up with a friend across the room or across the world, and 
 ## Highlights
 
 - **Accurate emulation.** It passes Blargg's CPU and timing tests, `dmg-acid2` and `cgb-acid2`.
-- **Three consoles in one.** Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2-4 player multi-tap.
+- **Four consoles in one.** Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2-4 player multi-tap, and Game Boy Advance games with sound, saves and the cartridge clock.
 - **Link cable.** Play two games side by side in one window or on one phone, over your network (phones and computers together), or over Bluetooth between phones.
 - **AcidBoy Online.** Sign in with GitHub, Discord or Google, then chat, add friends and challenge players without forwarding ports.
 - **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
@@ -79,7 +79,8 @@ sideloading), plus the server.
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb
 ```
 
-Or start it with no arguments and pick a ROM from the menu. You can also drag a ROM onto the window.
+Or start it with no arguments and pick a ROM from the menu. You can also drag a ROM onto the window. Game Boy
+Advance games (`.gba`) open the same way.
 
 > [!TIP]
 > Press **Esc** (or **Guide**, or **Select + Start** on a controller) at any time to open the menu.
@@ -112,13 +113,14 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
 | AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
-| Game Boy Advance | The core is planned, and `.gba` files are refused with "Not a Game Boy ROM" until it lands. The apps are ready for it: the desktop file browser lists `.gba` files, the mobile library has room for them (32 MiB, the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. The cores sit behind one facade (`AcidBoy.Core`), so the GBA core only has to be registered next to the Game Boy one |
+| Game Boy Advance | Plays games with sound and saves in both apps: `.gba` files open like Game Boy games. The core (`AcidBoy.GBA`) has the ARM7TDMI (ARM and Thumb), the memory map and its waitstates, interrupts, timers, DMA, the keypad and an HLE BIOS; the full picture (tile and bitmap backgrounds, sprites, windows, blending, mosaic); sound (the four PSG channels, Direct Sound A and B, the mixer); SRAM, flash and EEPROM saves written as `.sav` files; and the game pak's real-time clock. It passes jsmolka's CPU, system, PPU and save tests, and Pokémon Emerald plays from its intro through a new game to an in-game save that CONTINUE brings back. The desktop file browser lists `.gba` files, the mobile library takes them (up to 32 MiB, names and covers from the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. A built-in BIOS runs by default; you can choose your own BIOS file in the settings (none is included). GBA games run at full speed on a mid-range phone (Pokémon Emerald about 4.5x real time, unthrottled, on a Galaxy A17) and at about 20x on a desktop PC. The link cable and AcidBoy Online are Game Boy only. See [Game Boy Advance core](docs/emulator/gba-core.md) |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 **Verified with:**
 - Blargg `cpu_instrs`, `instr_timing`, `mem_timing` and `halt_bug`;
 - `dmg-acid2` and `cgb-acid2`;
-- Mooneye `emulator-only/mbc5/*` (all ROM sizes) and `emulator-only/mbc1/*` (except the MBC1M multicart test).
+- Mooneye `emulator-only/mbc5/*` (all ROM sizes) and `emulator-only/mbc1/*` (except the MBC1M multicart test);
+- Game Boy Advance core: jsmolka's `gba-tests` `arm`, `thumb`, `memory`, `bios` (HLE BIOS), `nes` and `save/*` pass, and `ppu/hello`, `ppu/shades` and `ppu/stripes` draw as their sources intend.
 
 ### Save files
 
@@ -127,6 +129,7 @@ Battery-backed RAM is saved next to the ROM as `<rom>.sav`.
 - **MBC3 cartridges with a clock** append the RTC state in the common 48-byte VBA-M/BGB footer format, so saves work in those emulators too.
 - **The clock runs on emulated time.** It pauses and fast-forwards with the game. When a save is loaded, it catches up on the real time that passed since the save was written.
 - **Rumble cartridges** (MBC5 types 0x1C-0x1E) vibrate player 1's controllers. Turn this off in Settings > Controllers.
+- **Game Boy Advance games** save their SRAM, flash or EEPROM as the raw chip image, the layout mGBA and VBA-M use. Their cartridge clock follows your computer's time and isn't saved.
 
 ## Controls
 
@@ -198,13 +201,18 @@ Press **Esc** or **F1** to pause and open the menu. On a gamepad, press Guide, o
 |---|---|
 | **Open ROM...** | Built-in file browser for folders and `.gb`/`.gbc`/`.sgb`/`.gba` files. It lists drives on Windows. **Backspace** goes to the parent folder; type a letter to jump. |
 | **Recent ROMs** | Your last 10 games |
-| **Link cable...** / **Online...** | Play with someone else (see below) |
-| **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light) and SGB border (these three apply to Game Boy games), window scale, fullscreen, volume and fast-forward speed |
+| **Link cable...** / **Online...** | Play with someone else (see below; Game Boy games only) |
+| **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light) and SGB border (these three apply to Game Boy games), GBA BIOS (optional, see below), window scale, fullscreen, volume and fast-forward speed |
 | **Reset game** / **Quit** | Restart the game, or close AcidBoy |
 
 The menu works with the keyboard, the mouse and any controller:
 - **Mouse:** click, scroll with the wheel, and right-click to step a value back.
 - **Controller:** move with the D-pad or stick. The bottom button selects and the right one goes back. Nintendo controllers swap them, to match their A/B.
+
+**GBA BIOS.** Game Boy Advance games start with AcidBoy's built-in BIOS, which needs no file and skips the intro.
+If you have a dump of your own console's BIOS (16 KB, often `gba_bios.bin`), choose it in **Settings > GBA BIOS**
+(or pass `--gba-bios <file>` for one run): GBA games then boot through it and show its intro. AcidBoy doesn't include
+one. Only the size is checked; a file that is missing or the wrong size shows a message and the built-in BIOS runs.
 
 ### Video effects
 
@@ -229,7 +237,8 @@ options override them for that run only, until you change the same setting in th
 
 ## Link cable
 
-Choose **Link cable...** in the main menu to connect two games for trading, battles and versus modes.
+Choose **Link cable...** in the main menu to connect two games for trading, battles and versus modes. The link cable
+is for Game Boy games: the menu item is off while a Game Boy Advance game runs, and loading one closes the link.
 
 **Two games in this window**
 - Pick a second ROM, and both games run side by side.
@@ -272,7 +281,7 @@ A permanent indicator in the bottom-right corner shows the link state. Fast forw
 ## AcidBoy Online
 
 Choose **Online...** in the main menu to find other players without swapping IP addresses or forwarding
-ports. Anyone can run an AcidBoy server, so the emulator has none built in: add the ones you play on
+ports (with Game Boy games: a Game Boy Advance game isn't shown to the lobby). Anyone can run an AcidBoy server, so the emulator has none built in: add the ones you play on
 under **Online > Servers**, each with its own sign-in (or use `--server` for one run). The emulator
 checks that an address is an AcidBoy server of the same online version before adding it. To run
 your own, see [Running your own server](docs/server/self-hosting.md).
@@ -465,16 +474,24 @@ See the [admin dashboard documentation](docs/admin/dashboard.md).
 ## Command line
 
 ```
-acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--scale n]
+acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--gba-bios file] [--scale n]
         [--filter none|scanlines|lcd|crt|smooth] [--mute]
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
 acidboy --ram-diff a.ram b.ram
-acidboy rom --headless [--seconds n] [--screenshot out.png]
+acidboy rom --headless [--seconds n] [--screenshot out.png] [--wav out.wav]
+acidboy rom --benchmark [--seconds n] [--wav out.wav]
 ```
 
 Headless mode runs without a window and prints serial output, which is how most test ROMs report
 results. It stops early when a Blargg test prints `Passed`/`Failed` or a Mooneye test hits its
-success signature.
+success signature. `--benchmark` runs headless for the whole time and reports the emulation speed (frames per
+second, times real time and garbage collections). `--wav` records a headless run's sound as a 16-bit stereo WAV
+and prints its peak, RMS and clipped samples. Headless runs don't read or write `.sav` files.
+
+Game Boy Advance ROMs run the same way, windowed or headless. Headless, a jsmolka `gba-tests` ROM stops at its end and
+prints `jsmolka: passed` or `jsmolka: failed test N`. See [Game Boy Advance core](docs/emulator/gba-core.md#test-roms).
+`--gba-bios <file>` boots GBA games with that BIOS file for one run (headless runs refuse a file that isn't 16 KB).
+`--experimental-gba`, which older versions needed for GBA games, is still accepted and does nothing.
 
 ## For developers
 
@@ -550,8 +567,17 @@ src/AcidBoy.GB         Game Boy core (platform independent; depends only on the 
   Sgb/                 Super Game Boy packets, commands, colorization and border
   Link/                Link cable interface and the in-process LocalLink
   Cartridges/          Header parsing, ROM-only / MBC1 / MBC3 (+ RealTimeClock) / MBC5 mappers
-src/AcidBoy.Client     Shared by the desktop and mobile apps: Emulators.Default (the factory with every core),
-                       EmulatorSession (ROM + .sav), GameLibrary,
+src/AcidBoy.GBA        Game Boy Advance core (depends only on the facade): GbaCore, GameBoyAdvance,
+                       GbaCartridge, GbaBus (memory map, waitstates), Scheduler, IoRegisters, InterruptController,
+                       Timers, Dma, Keypad, Lcd (timing)
+  Cpu/                 ARM7TDMI: ARM and Thumb decode tables, shifter and ALU
+  Bios/                HLE BIOS image and SWIs (decompression included), BIOS math, real-BIOS loading
+  Video/               Ppu: video registers, background and sprite renderers, compositor (windows, effects)
+  Saves/               Save chips: SRAM, flash (64/128 KB), EEPROM
+  Audio/               Psg (the four Game Boy channels), DirectSound (FIFOs A and B), GbaAudio (the mixer)
+  Cartridge/           Gpio (the game pak's I/O port) and Rtc (the Seiko real-time clock)
+src/AcidBoy.Client     Shared by the desktop and mobile apps: Emulators.Default (the factory with the Game Boy and GBA cores),
+                       EmulatorSession (ROM + .sav), GameLibrary, GbaBiosFile (the optional GBA BIOS),
                        EmulatorHost (emulation thread paced by audio, link cable), AudioRingBuffer, FrameBlender, DmgPalettes
   Link/                NetworkLink (lockstep link cable over any stream), LinkStepping, LinkDiscovery (LAN search),
                        PacketStream (a stream over Bluetooth LE packets)
@@ -588,12 +614,12 @@ site/                  Website: landing page and these docs (Astro + Starlight; 
 packaging/             Release packaging: macos/Info.plist (AcidBoy.app), linux/ (AppImage AppRun and .desktop)
 tools/                 make_builtin_skins.py: draws the mobile app's built-in skins (Python + Pillow)
 .github/workflows/      pages.yml: builds site/ and deploys it to GitHub Pages on pushes to main
-                       tests.yml: on pull requests, runs the Game Boy core, client, desktop and/or server tests for the code changed
+                       tests.yml: on pull requests, runs the Game Boy core, GBA core, client, desktop and/or server tests for the code changed
                        mobile.yml: builds the mobile app (Android APK artifact, iOS for the simulator)
                        server.yml: server image to GHCR (amd64 + arm64) and release archives
                        release.yml: run by hand with a version; builds every app and the server, tags vX.Y.Z,
                        publishes the GitHub release with notes (scripts/release-notes.sh)
-tests/AcidBoy.Tests    xUnit tests, in GB/, Client/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
+tests/AcidBoy.Tests    xUnit tests, in GB/, GBA/, Client/ and Desktop/ (hardware models, SGB, MBC1/MBC3/MBC5 banking, RTC, CPU, settings, frame blending, input, link cable, online client,
                        sessions, game library, skin packs and the emulation thread shared with the mobile app)
 tests/AcidBoy.Server.Tests  Server integration tests (in-memory server + PostgreSQL in Docker via Testcontainers;
                        skipped without Docker). Set ACIDBOY_SERVER_URL to also test a running server over real sockets.
@@ -612,12 +638,14 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Mode 3 has a fixed length (no sprite or scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
 - There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - There are no save states or MBC1 multicart (MBC1M) detection yet.
+- Game Boy Advance games have no link cable and no AcidBoy Online, and the cartridge clock isn't saved between sessions (it starts at your computer's time each time).
 - The link cable transfers whole bytes; the 8 bits are not clocked individually.
 - Network play needs both sides to use the same AcidBoy version (link protocol 5).
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
 - The mobile app's AcidBoy Online has no chat, friends, match history or leaderboards yet, and browser sign-in from a phone needs a server newer than 1.0.0. The app has no button remapping or save import/export yet, and the iOS release is unsigned: install it with a sideloading tool (AltStore, Sideloadly) or build and sign it on your own Mac.
+- The Android app needs a 64-bit phone (arm64); the APK has no 32-bit code.
 - On iPhone, finding Wi-Fi players needs a multicast entitlement Apple grants on request; without it, join by address. iOS suspends apps in the background, so a phone link closes about 20 s after leaving the app.
 
 ## Documentation
@@ -626,6 +654,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, run your first game, play online |
 | [Core](docs/emulator/core.md) | How the emulator works inside: the facade and the Game Boy core |
+| [Game Boy Advance core](docs/emulator/gba-core.md) | The GBA core: ARM7TDMI CPU, bus, BIOS, system, video, sound, save files, the cartridge clock, test ROMs and games |
 | [Desktop app](docs/emulator/desktop-app.md) | Menus, input, video and audio |
 | [Mobile app](docs/emulator/mobile-app.md) | Android and iOS: installing, touch controls, controllers, link cable, saves |
 | [Mobile skins](docs/emulator/mobile-skins.md) | Choosing and importing play-screen skins, and the skin pack format |

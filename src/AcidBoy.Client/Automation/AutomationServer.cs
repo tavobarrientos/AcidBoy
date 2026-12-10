@@ -24,23 +24,39 @@ namespace AcidBoy.Client.Automation;
 /// <item><c>speed N</c>: fast-forward factor, 1 (normal) to 16.</item>
 /// <item><c>pause</c> / <c>resume</c>.</item>
 /// <item><c>shot [SCALE]</c>: the current picture as a base-64 PNG, scaled 1 to 4 times.</item>
+/// <item><c>bench SECONDS</c>: runs the game unpaced for 1 to 600 seconds (see <see cref="EmulatorHost.RunBenchmark"/>),
+///   then <c>ok bench frames=N seconds=S fps=F speed=X</c>, X being 1 at real time.</item>
+/// <item><c>load PATH</c>: opens the game file at PATH (the rest of the line), in apps that give a loader; the
+///   reply is the loader's.</item>
 /// </list>
+/// Commands about the game answer <c>error no game open</c> while there is none.
 /// </summary>
 public sealed class AutomationServer : IDisposable
 {
     public const int DefaultPort = 5741;
-    public const int ProtocolVersion = 1;
+    public const int ProtocolVersion = 2;
+    private const int MaxBenchSeconds = 600;
     private const int MaxPeek = 4096;
     private const int MaxFramesPerStep = 60 * 60;
 
-    private readonly EmulatorHost _host;
+    private readonly Func<EmulatorHost?> _host;
+    private readonly Func<string, Task<string>>? _load;
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
 
     /// <summary>Starts listening on 127.0.0.1:<paramref name="port"/> (0 picks a free port, see <see cref="Port"/>).</summary>
-    public AutomationServer(EmulatorHost host, int port = DefaultPort)
+    public AutomationServer(EmulatorHost host, int port = DefaultPort) : this(() => host, null, port) { }
+
+    /// <summary>
+    /// A server that outlives games: <paramref name="host"/> gives the game being played (null: none), and
+    /// <paramref name="load"/>, if given, opens a game file for the <c>load</c> command and returns the reply's text.
+    /// It may throw <see cref="IOException"/>, <see cref="InvalidDataException"/>, <see cref="NotSupportedException"/>
+    /// or <see cref="UnauthorizedAccessException"/>, which become <c>error</c> replies.
+    /// </summary>
+    public AutomationServer(Func<EmulatorHost?> host, Func<string, Task<string>>? load, int port = DefaultPort)
     {
         _host = host;
+        _load = load;
         _listener = new TcpListener(IPAddress.Loopback, port);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -91,41 +107,64 @@ public sealed class AutomationServer : IDisposable
             {
                 case "ping":
                     return $"ok acidboy-automation {ProtocolVersion}";
+                case "load":
+                    if (_load is null) return "error this app can't load games";
+                    string path = line.Trim()[4..].Trim();
+                    if (path.Length == 0) throw new ArgumentException("load needs a path");
+                    return "ok " + await _load(path);
+            }
+            if (_host() is not { } host) return words[0].ToLowerInvariant() is "state" or "peek" or "press" or "speed" or "pause" or "resume" or "shot" or "bench"
+                ? "error no game open"
+                : $"error unknown command {words[0]}";
+            switch (words[0].ToLowerInvariant())
+            {
                 case "state":
-                    return $"ok frames={_host.FramesRun} paused={(_host.IsPaused ? 1 : 0)} title={_host.Session.Media.Title}";
+                    return $"ok frames={host.FramesRun} paused={(host.IsPaused ? 1 : 0)} title={host.Session.Media.Title}";
                 case "peek":
-                    return Peek(words);
+                    return Peek(host, words);
                 case "press":
-                    await _host.RunScript(ParseSteps(words.AsSpan(1)));
-                    return $"ok frames={_host.FramesRun}";
+                    await host.RunScript(ParseSteps(words.AsSpan(1)));
+                    return $"ok frames={host.FramesRun}";
                 case "speed":
-                    _host.FastForward = Math.Clamp(int.Parse(Arg(words, 1), CultureInfo.InvariantCulture), 1, 16);
+                    host.FastForward = Math.Clamp(int.Parse(Arg(words, 1), CultureInfo.InvariantCulture), 1, 16);
                     return "ok";
                 case "pause":
-                    _host.Pause();
+                    host.Pause();
                     return "ok";
                 case "resume":
-                    _host.Resume();
+                    host.Resume();
                     return "ok";
                 case "shot":
-                    return "ok " + Shot(words.Length > 1 ? int.Parse(words[1], CultureInfo.InvariantCulture) : 1);
+                    return "ok " + Shot(host, words.Length > 1 ? int.Parse(words[1], CultureInfo.InvariantCulture) : 1);
+                case "bench":
+                    return await Bench(host, words);
                 default:
                     return $"error unknown command {words[0]}";
             }
         }
         catch (OperationCanceledException) { return "error cancelled"; }
-        catch (Exception e) when (e is FormatException or ArgumentException or OverflowException) { return "error " + e.Message; }
+        catch (Exception e) when (e is FormatException or ArgumentException or OverflowException or InvalidOperationException
+            or IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException) { return "error " + e.Message; }
+    }
+
+    private static async Task<string> Bench(EmulatorHost host, string[] words)
+    {
+        double seconds = double.Parse(Arg(words, 1), CultureInfo.InvariantCulture);
+        if (!(seconds is >= 1 and <= MaxBenchSeconds)) throw new ArgumentException($"seconds must be 1 to {MaxBenchSeconds}");
+        var result = await host.RunBenchmark(TimeSpan.FromSeconds(seconds));
+        return string.Create(CultureInfo.InvariantCulture,
+            $"ok bench frames={result.Frames} seconds={result.Seconds:0.00} fps={result.FramesPerSecond:0.0} speed={result.Speed:0.00}");
     }
 
     private static string Arg(string[] words, int index) =>
         index < words.Length ? words[index] : throw new ArgumentException($"{words[0]} needs more arguments");
 
-    private string Peek(string[] words)
+    private static string Peek(EmulatorHost host, string[] words)
     {
         ushort address = ushort.Parse(Arg(words, 1), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         int count = words.Length > 2 ? int.Parse(words[2], CultureInfo.InvariantCulture) : 1;
         if (count is < 1 or > MaxPeek) throw new ArgumentException($"count must be 1 to {MaxPeek}");
-        byte[] bytes = _host.Inspect(emulator =>
+        byte[] bytes = host.Inspect(emulator =>
         {
             if (emulator is not IMemoryInspector memory) throw new ArgumentException("this console's memory can't be read");
             var result = new byte[count];
@@ -170,11 +209,11 @@ public sealed class AutomationServer : IDisposable
         return steps;
     }
 
-    private string Shot(int scale)
+    private static string Shot(EmulatorHost host, int scale)
     {
         if (scale is < 1 or > 4) throw new ArgumentException("scale must be 1 to 4");
         uint[] frame = [];
-        if (_host.CopyFrame(ref frame, out int width, out int height) == 0) throw new ArgumentException("no frame yet");
+        if (host.CopyFrame(ref frame, out int width, out int height) == 0) throw new ArgumentException("no frame yet");
         return Convert.ToBase64String(Png.Encode(frame, width, height, scale));
     }
 

@@ -258,4 +258,26 @@ public sealed class GameLibraryTests : IDisposable
         Assert.Equal(".gb", game.RomExtension);
         Assert.EndsWith(game.Sha1 + ".gb", library.RomPath(game));
     }
+    [Fact]
+    public void A_Gba_Game_Keeps_Its_Save_In_The_Library_And_Removal_Can_Delete_It()
+    {
+        var library = new GameLibrary(_root, _time, Emulators.Default);
+        var game = library.Add(EmulatorSessionTests.GbaSramRom(), "Advance Game.gba");
+        Assert.Equal(".gba", game.RomExtension);
+        Assert.Equal(Path.Combine(_root, "saves", game.Sha1 + ".sav"), library.SavePath(game));
+
+        var session = library.Open(game, new EmulatorOptions());
+        Assert.Equal(library.SavePath(game), session.SavePath);
+        session.Emulator.RunFrame(); // the program writes SRAM
+        session.SaveIfDirty();
+        Assert.True(library.HasSave(game));
+        Assert.Equal(0x8000, new FileInfo(library.SavePath(game)).Length);
+
+        var again = library.Open(game, new EmulatorOptions());
+        Assert.Equal(0x00, ((AcidBoy.GBA.GbaCartridge)again.Media).SaveChip!.Peek(0x10));
+
+        library.Remove(game, deleteSave: true);
+        Assert.False(library.HasSave(game));
+        Assert.False(File.Exists(library.RomPath(game)));
+    }
 }

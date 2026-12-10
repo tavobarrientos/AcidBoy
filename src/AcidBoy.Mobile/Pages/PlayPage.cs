@@ -28,9 +28,6 @@ public sealed class PlayPage : ContentPage
     private readonly LinkManager _link;
     private readonly TouchControls[] _controls = [new(), new()]; // one per player; the second only with two linked games
     private readonly ScreenEffects _effects = new();
-#if ACIDBOY_AUTOMATION
-    private readonly Client.Automation.AutomationServer? _automation;
-#endif
     private readonly Dictionary<long, SKPoint> _touches = [];
     private readonly Dictionary<long, int> _touchPlayer = []; // the player whose half a touch started in
     private readonly IDispatcherTimer _timer;
@@ -90,8 +87,7 @@ public sealed class PlayPage : ContentPage
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 #if ACIDBOY_AUTOMATION
-        try { _automation = new Client.Automation.AutomationServer(_host); }
-        catch (System.Net.Sockets.SocketException e) { System.Diagnostics.Debug.WriteLine($"AcidBoy: automation port unavailable: {e.Message}"); }
+        AutomationHub.Register(this, _host);
 #endif
 
         _canvas = new SKGLView { EnableTouchEvents = true };
@@ -214,6 +210,11 @@ public sealed class PlayPage : ContentPage
         }
     }
 
+#if ACIDBOY_AUTOMATION
+    /// <summary>Quits the game for the automation port's <c>load</c>.</summary>
+    internal Task CloseAsync() => QuitAsync();
+
+#endif
     private async Task QuitAsync()
     {
         if (_closed) return;
@@ -222,7 +223,7 @@ public sealed class PlayPage : ContentPage
         SaveScreenshot();
         _timer.Stop();
 #if ACIDBOY_AUTOMATION
-        _automation?.Dispose();
+        AutomationHub.Unregister(this);
 #endif
         if (CanLink)
         {
@@ -380,11 +381,21 @@ public sealed class PlayPage : ContentPage
         client.RespondToChallenge(challenge, accept);
     }
 
+    // The drawing thread's colors and paints, made once instead of every frame.
+    private static readonly SKColor BackgroundDark = SKColor.Parse("#0E0F11"), BackgroundLight = SKColor.Parse("#F6F1E2");
+    private static readonly SKColor DividerDark = SKColor.Parse("#2C2D32"), DividerLight = SKColor.Parse("#D8D0B6");
+    private static readonly SKColor BezelDark = SKColor.Parse("#17181B"), BezelLight = SKColor.Parse("#2C2D32");
+    private static readonly SKColor BezelHeard = SKColor.Parse("#C5F802");
+    private static readonly SKColor BlankGameBoy = SKColor.Parse("#9BBC0F"), BlankOther = SKColor.Parse("#8A8A8A");
+    private readonly SKPaint _fill = new(); // plain shapes: the blank screen, the divider
+    private readonly SKPaint _smoothFill = new() { IsAntialias = true }; // the bezel
+    private readonly SKPaint _outline = new() { IsAntialias = true, Style = SKPaintStyle.Stroke };
+
     private void OnPaint(object? sender, SKPaintGLSurfaceEventArgs e)
     {
         var canvas = e.Surface.Canvas;
         bool dark = Theme.IsDark;
-        canvas.Clear(dark ? SKColor.Parse("#0E0F11") : SKColor.Parse("#F6F1E2"));
+        canvas.Clear(dark ? BackgroundDark : BackgroundLight);
         DisposeRetiredSkins(); // the last frame that drew them is done
         if (!_skinReady) return;
         var skin = _skin;
@@ -449,7 +460,9 @@ public sealed class PlayPage : ContentPage
             _controls[0].Draw(canvas, _touchButtons[0], fastForward: false, opacity, dark);
             _controls[1].Draw(canvas, _touchButtons[1], fastForward: false, opacity, dark);
 
-            using var divider = new SKPaint { Color = dark ? SKColor.Parse("#2C2D32") : SKColor.Parse("#D8D0B6"), StrokeWidth = 2 * density };
+            var divider = _fill;
+            divider.Color = dark ? DividerDark : DividerLight;
+            divider.StrokeWidth = 2 * density;
             if (landscape) canvas.DrawLine(whole.MidX, 0, whole.MidX, whole.Height, divider);
             else canvas.DrawLine(0, whole.MidY, whole.Width, whole.MidY, divider);
         }
@@ -478,14 +491,16 @@ public sealed class PlayPage : ContentPage
         if (controls.Skin is null)
         {
             // A frame around the picture, like the handheld's screen bezel; lime around the game whose sound plays.
-            using var bezel = new SKPaint { IsAntialias = true, Color = dark ? SKColor.Parse("#17181B") : SKColor.Parse("#2C2D32") };
-            if (highlight) bezel.Color = SKColor.Parse("#C5F802");
+            var bezel = _smoothFill;
+            bezel.Color = highlight ? BezelHeard : dark ? BezelDark : BezelLight;
             canvas.DrawRoundRect(SKRect.Inflate(screen, 6 * density, 6 * density), 10 * density, 10 * density, bezel);
         }
         else if (highlight)
         {
             // A skin draws its own frame; the game being heard gets an outline in the skin's accent.
-            using var outline = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 3 * density, Color = controls.Accent };
+            var outline = _outline;
+            outline.StrokeWidth = 3 * density;
+            outline.Color = controls.Accent;
             canvas.DrawRoundRect(SKRect.Inflate(screen, 4 * density, 4 * density), 6 * density, 6 * density, outline);
         }
 
@@ -503,7 +518,9 @@ public sealed class PlayPage : ContentPage
         else
         {
             // Before the first frame: the Game Boy's green, or a neutral gray for other consoles.
-            using var blank = new SKPaint { Color = session.Core.Family == ConsoleFamily.GameBoy ? SKColor.Parse("#9BBC0F") : SKColor.Parse("#8A8A8A") };
+            var blank = _fill;
+            blank.Color = session.Core.Family == ConsoleFamily.GameBoy ? BlankGameBoy : BlankOther;
+            blank.StrokeWidth = 0;
             canvas.DrawRect(screen, blank);
         }
         canvas.Restore();
@@ -716,6 +733,9 @@ public sealed class PlayPage : ContentPage
                         // Picks up a changed hardware model, as a reset does on the desktop.
                         _host.Reset(MobileSettings.EmulatorOptions(AudioSinks.SampleRate));
                         _host.DmgPalette = MobileSettings.PaletteColors;
+                        // A BIOS chosen in Settings that can't be used is reported here too, as when the game opens.
+                        if (_host.Session.Emulator.Family == ConsoleFamily.GameBoyAdvance && MobileSettings.TakeGbaBiosMessage() is { } bios)
+                            await DisplayAlertAsync("GBA BIOS", bios, "OK");
                         HidePauseMenu();
                     }
                 }),

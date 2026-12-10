@@ -9,7 +9,7 @@ internal sealed class Options
 {
     public const string Usage =
         """
-        AcidBoy - Game Boy / Game Boy Color emulator
+        AcidBoy - Game Boy / Game Boy Color / Game Boy Advance emulator
 
         Usage: acidboy [rom] [options]
 
@@ -19,6 +19,8 @@ internal sealed class Options
                               sgb for SGB-enhanced games, dmg otherwise
           --dmg               Shortcut for --model dmg
           --no-border         Super Game Boy: show only the colorized screen, no border
+          --gba-bios <file>   Game Boy Advance BIOS file (16 KB) for this run; without one
+                              (or in Settings) the built-in BIOS runs
           --gray              Use a grayscale palette for DMG games
           --scale <n>         Window scale
           --filter <name>     Video filter: none, scanlines, lcd, crt, smooth
@@ -31,6 +33,8 @@ internal sealed class Options
           --headless          Run without a window, echoing serial output (for test ROMs)
           --seconds <n>       Headless: maximum emulated seconds (default: 60)
           --screenshot <png>  Headless: save the final frame to an image
+          --wav <path>        Headless: record the run's sound as a 16-bit stereo WAV
+          --benchmark         Run headless and report the emulation speed
           -h, --help          Show this help
 
         Settings chosen in the in-app menu are saved; the options above override them
@@ -61,12 +65,22 @@ internal sealed class Options
     public bool ModelSpecified { get; private set; }
     public bool GrayPalette { get; private set; }
     public bool NoBorder { get; private set; }
+    /// <summary>The Game Boy Advance BIOS file for this run (--gba-bios), instead of the saved setting.</summary>
+    public string? GbaBiosPath { get; private set; }
     public int? Scale { get; private set; }
     public VideoFilter? Filter { get; private set; }
     public bool Mute { get; private set; }
     public bool Headless { get; private set; }
     public double Seconds { get; private set; } = 60;
     public string? ScreenshotPath { get; private set; }
+    /// <summary>Headless: the WAV file to record every sample the emulator makes into.</summary>
+    public string? WavPath { get; private set; }
+    /// <summary>Headless, reporting emulated frames, wall time and speed at the end.</summary>
+    public bool Benchmark { get; private set; }
+    /// <summary>
+    /// Notes about the command line to print to stderr, such as an option that is still accepted but does nothing now.
+    /// </summary>
+    public List<string> Notes { get; } = [];
     public bool ShowHelp { get; private set; }
     /// <summary>Two RAM dumps to compare (--ram-diff), for finding a game's state when adding a result tracker.</summary>
     public (string First, string Second)? RamDiff { get; private set; }
@@ -76,7 +90,12 @@ internal sealed class Options
         Model = Model,
         SgbBorder = !NoBorder,
         AudioSampleRate = sampleRate,
+        GbaBiosPath = GbaBiosPath,
     };
+
+    /// <summary>The note <c>--experimental-gba</c> prints: the Game Boy Advance core is a default core now.</summary>
+    public const string ExperimentalGbaNote =
+        "--experimental-gba is no longer needed: Game Boy Advance games open by default";
 
     public static Options Parse(string[] args)
     {
@@ -107,8 +126,13 @@ internal sealed class Options
                 }
                 case "--gray": options.GrayPalette = true; break;
                 case "--no-border": options.NoBorder = true; break;
+                case "--gba-bios": options.GbaBiosPath = Next(args, ref i); break;
                 case "--mute": options.Mute = true; break;
                 case "--headless": options.Headless = true; break;
+                case "--benchmark": options.Benchmark = options.Headless = true; break;
+                case "--experimental-gba": // accepted so old scripts keep working
+                    if (!options.Notes.Contains(ExperimentalGbaNote)) options.Notes.Add(ExperimentalGbaNote);
+                    break;
                 case "--scale": options.Scale = Math.Clamp(int.Parse(Next(args, ref i), CultureInfo.InvariantCulture), 1, 10); break;
                 case "--filter":
                 {
@@ -142,6 +166,7 @@ internal sealed class Options
                 }
                 case "--seconds": options.Seconds = double.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
                 case "--screenshot": options.ScreenshotPath = Next(args, ref i); break;
+                case "--wav": options.WavPath = Next(args, ref i); break;
                 case "--ram-diff":
                 {
                     string first = Next(args, ref i);
@@ -154,6 +179,8 @@ internal sealed class Options
                     break;
             }
         }
+        if (options.WavPath is not null && !options.Headless)
+            throw new ArgumentException("--wav needs --headless (or --benchmark).");
         return options;
     }
 

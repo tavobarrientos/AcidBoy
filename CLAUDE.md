@@ -6,19 +6,22 @@ User and developer documentation lives in `docs/` (start at `docs/README.md`); k
 
 ## Commands
 
-.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx` (folders `src/infra` for Core (the facade), GB, Client and Online.Client, `src/ui` for Desktop and Mobile, `src/server`, `tests`).
+.NET 10 SDK, C# `latest`, nullable and implicit usings on for all projects (`Directory.Build.props`). Solution: `AcidBoy.slnx` (folders `src/infra` for Core (the facade), GB, GBA, Client and Online.Client, `src/ui` for Desktop and Mobile, `src/server`, `tests`).
 Building the whole solution needs the `maui-android` workload, because it includes the mobile app; CI builds every project by path instead.
 
 ```sh
 dotnet build AcidBoy.slnx                                                # needs the maui-android workload
 dotnet test tests/AcidBoy.Tests                                          # all xUnit tests
-dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GB."       # Game Boy core tests only (or .Client. or .Desktop.)
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GB."       # Game Boy core tests only (or .GBA. or .Client. or .Desktop.)
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GBA."      # Game Boy Advance core tests only
 dotnet test tests/AcidBoy.Server.Tests                                   # server integration tests (need Docker; skipped otherwise)
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~LinkTests"  # one class
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~Mbc5Tests.SomeTestName"
 dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windowed (no ROM: opens the menu)
 dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
-dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app alone; -c Release -t:Run to deploy (Debug runs too slowly on a phone), net10.0-ios on macOS
+dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --headless --seconds 10   # GBA test ROMs (jsmolka)
+dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --benchmark --seconds 10  # emulation speed, runs the full time
+dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app alone; -c Release -t:Run to deploy (Debug runs too slowly on a phone; Release is full AOT + LLVM, about 6-7 min clean), net10.0-ios on macOS
 dotnet run --project src/server/AcidBoy.AppHost                          # Aspire: PostgreSQL + server on :5280 + dashboard on :15280 (needs Docker)
 docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # same, without Aspire
 cd site && npm install && npm run dev                                     # website (landing + docs) on :4321
@@ -27,7 +30,7 @@ dotnet ef migrations add <Name> --project src/server/AcidBoy.Server --output-dir
 
 Packages must stay on 10.x versions (the repo targets `net10.0`; the newest releases target net11).
 
-There is no linter config. Test ROMs (Blargg, Mooneye, dmg-acid2/cgb-acid2) are not in the repo. Run them by hand in headless mode, which prints serial output and stops early on Blargg `Passed`/`Failed` or the Mooneye success signature. Note that `dmg-acid2` reference images match only with `--gray` (the default palette is green).
+There is no linter config. Test ROMs (Blargg, Mooneye, dmg-acid2/cgb-acid2) are not in the repo. Run them by hand in headless mode, which prints serial output and stops early on Blargg `Passed`/`Failed` or the Mooneye success signature. Note that `dmg-acid2` reference images match only with `--gray` (the default palette is green). jsmolka's `gba-tests` (`arm`, `thumb`, `memory`, `bios`, `nes`) run headless; the runner prints `jsmolka: passed` or `jsmolka: failed test N` at the ROM's final branch to self (`JsmolkaCheck`). All five pass with the HLE BIOS.
 
 Running the desktop app or `SettingsTests`-style code writes to the real settings directory: `%APPDATA%\AcidBoy`, `~/Library/Application Support/AcidBoy` or `~/.config/AcidBoy`.
 
@@ -36,7 +39,8 @@ Running the desktop app or `SettingsTests`-style code writes to the real setting
 ### Facade (`src/AcidBoy.Core`)
 
 The facade has no dependencies (namespace `AcidBoy.Core`). Apps talk to an emulator only through it, so a second console
-can be added as another core. Today the only core is the Game Boy one; Game Boy Advance support (`src/AcidBoy.GBA`) is planned.
+can be added as another core. `Emulators.Default` has the Game Boy core and the Game Boy Advance core (`src/AcidBoy.GBA`),
+tried in that order; both apps load ROMs through it.
 
 - **`IEmulatorCore`** is a provider per console family: `Recognizes(rom)`, `Load(rom, time)` gives an `IGameMedia`,
   `Create(media, EmulatorOptions)` gives an `IEmulator`.
@@ -91,9 +95,91 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
   - `LocalLink` wires two in-process `Serial`s together.
   - Transfers move whole bytes; individual bits are not clocked.
 
+### GBA core (`src/AcidBoy.GBA`)
+
+The Game Boy Advance core (namespace `AcidBoy.GBA`) depends only on the facade and is platform independent: `GbaCore`
+implements `IEmulatorCore`, `GameBoyAdvance` implements `IEmulator` and `IMemoryInspector`, `GbaCartridge` implements
+`IGameMedia` (`HasBattery` when there is a save chip, so the apps write `.sav` files). `InternalsVisibleTo` exposes its
+internals to the tests. It plays games with sound, saves and the cartridge clock (Emerald runs through a new game to an
+in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
+
+- **It is in `Emulators.Default`**, after the Game Boy core, so both apps open `.gba` files. The desktop still accepts
+  `--experimental-gba` (it only prints a note, `Options.Notes`); `WithExperimental` is gone.
+- **Timing is driven by the `Scheduler`, not by ticking.**
+  - `Scheduler.Now` counts 16.78 MHz cycles. The bus calls `Advance` (inlined; it rescans the slots only when the
+    next event moves) with each access's cost, and the CPU reports internal cycles through `IArmBus.Idle`.
+  - Components schedule their next event in one slot per `EventId` (LCD HBlank and line end, timer overflows, DMA
+    starts, the mixer's sample, the PSG's frame sequencer); handlers get how late they run and reschedule from the
+    due time. Nothing allocates per event.
+  - Timers are computed lazily from their start cycle; only overflows are events.
+  - `GameBoyAdvance.RunFrame()` steps the CPU until the LCD enters VBlank (`Lcd.FrameCompleted`), or 280,896 cycles.
+- **`IArmBus` is the CPU's only view of the system.** 8/16/32-bit reads and writes take an `Access`
+  (`NonSequential`/`Sequential` plus `Code` for fetches) and charge their own waitstates; plus `Idle`, `IrqLine`
+  (IME and IE & IF), `WakeLine` (IE & IF, ends a halt) and `IdleUntilNextEvent`. `GbaBus` and the tests' flat
+  `TestArmBus` implement it. The CPU rotates misaligned loads itself; the bus reads aligned units. Single STR/STRH
+  pass the address unaligned and the bus aligns it, except the 8-bit save region, where it picks the byte stored.
+  `GbaBus` reads and writes memory through `Unsafe` on masked offsets, with fast paths for BIOS, EWRAM, IWRAM and ROM.
+- **CPU (`Arm7Tdmi`, `Cpu/`):** tables built once of function pointers to static methods (`delegate*`, hence
+  `AllowUnsafeBlocks` in `AcidBoy.GBA.csproj`: 4096 ARM entries by bits 27-20 and 7-4, 1024 Thumb entries by bits 15-6),
+  so decoding is one lookup and one indirect call, no delegate. The CPU (and DMA) call the sealed `GbaBus` directly
+  (`Cpu/Arm7Tdmi.Bus.cs`), falling back to `IArmBus` for test buses; the IRQ line is cached in `InterruptController`.
+  `R[15]` reads as + 8 / + 4; write it only through `Branch`. A fetch is sequential except after a data access or
+  internal cycles. Keep the step loop free of allocations, LINQ, delegates and interface calls (the phone runs Mono AOT,
+  where they cost far more than on CoreCLR).
+- **Idle-loop skip (`Cpu/Arm7Tdmi.IdleLoop.cs`):** after a branch, when an iteration came back to the same target with
+  the same registers and CPSR and no write, no read other than RAM/ROM, no event, exception, SWI or mode change
+  (`GbaBus.SideEffects`, `Scheduler.EventsRun`), whole iterations up to the next event are skipped with
+  `Scheduler.SkipIdle`. It must stay exact: every event still runs at its own cycle with the CPU at the same point of
+  the loop (`IdleLoopTests` compare skipping on and off). Anything new that can change an iteration's outcome must
+  bump the epoch.
+- **Exact output:** performance changes to the core must keep its output bit-identical (frames, sound, test ROM
+  results, SingleStepTests); check them against recorded output before and after.
+- **IO (`IoRegisters`):** 16-bit registers each component registers handlers for (`Register(offset, read, write)`);
+  byte writes arrive as masked halfword writes. Unregistered registers act as plain memory. Adding hardware means
+  registering its halfwords; a second registration of one throws.
+- **BIOS (`Bios/`):** without `EmulatorOptions.GbaBiosPath`, `GbaBios` builds an HLE image (vectors and the IRQ
+  handler at 0x128, no Nintendo bytes), sets the post-boot state and starts at 0x08000000; `HleBios` is the CPU's
+  `ISwiHandler` (SoftReset, RegisterRamReset, Halt, Stop, IntrWait, VBlankIntrWait, Div, DivArm, Sqrt, ArcTan,
+  ArcTan2, CpuSet, CpuFastSet, GetBiosChecksum, BgAffineSet, ObjAffineSet, the decompression SWIs 0x10-0x18 (VRAM
+  variants write halfwords), SoundBias, MidiKey2Freq, MultiBoot failing; the sound driver SWIs and others log once). Protected BIOS reads
+  give `GbaBus.BiosLatch`. With a path, the 16 KB file boots from 0 with no SWI handler. The apps set it from their optional BIOS setting through
+  `AcidBoy.Client.GbaBiosFile`.
+- **Video (`Video/`):** `Lcd` keeps the timing and calls `Ppu.RenderLine` at each visible line's HBlank.
+  `VideoRegisters` parses 0x008-0x054 (affine reference latches); `BackgroundRenderer` and `SpriteRenderer` fill
+  `BgLine`/`ObjLine` (BGR555, bit 15 = transparent; sprites with the OBJ cycle budget); `Compositor` does priority,
+  windows and effects, converting colors through the 32768-entry `Lcd.ColorTable`. Fast paths: lines whose effect
+  changes no pixel (windows allowed) are painted back to front, four pixels per 64-bit word, with semi-transparent
+  sprite pixels redone one by one; full-effect lines keep the per-pixel search. Text backgrounds decode whole tiles
+  into the line and skip empty rows; sprites reject off-line ones first. VRAM reads use `Unsafe` with each bound noted
+  in a comment. No allocations per line or pixel; decode per tile row, not per pixel.
+- **Saves (`Saves/`):** `GbaCartridge.SaveType` from the ROM's ID string; `Sram`, `Flash` (64 KB Panasonic, 128 KB
+  Sanyo) and `Eeprom` (width from `Dma.LatchedCount(3)`) behind `ISaveChip`, on `GbaBus.SaveChip` at 0x0D-0x0F.
+  `Peek` never moves a chip's state. The `.sav` is the raw chip (mGBA/VBA-M layout); `Dirty` only when data changes;
+  an EEPROM of unknown size never written exports nothing. Headless runs don't use `EmulatorSession`, so they never
+  read or write `.sav` files.
+- **Sound (`Audio/`):** `Psg` (the four Game Boy channels, NRxy bytes side by side in each halfword, catching up to
+  `Scheduler.Now` when sampled or written, `EventId.PsgFrame` at 512 Hz); `DirectSound` (FIFO_A/B and SOUNDCNT_H;
+  timer overflows play samples and call `Dma.RequestFifo`, DMA1/2 special timing); `GbaAudio` (`IAudioSource`: a
+  sample every 512 cycles (`EventId.AudioSample`, 32768 Hz), PSG >> by SOUNDCNT_H's volume plus Direct Sound x 2/x 1,
+  plus SOUNDBIAS clamped to 10 bits, x 1/512, linear resampling to the host rate, the GB core's high-pass). The
+  desktop's `--wav` records a headless run.
+- **GPIO and clock (`Cartridge/`):** `Gpio` (`IGpioDevice` on `GbaBus.Gpio`: 0x080000C4/C6/C8, in the 0x08 window
+  only; reads give the port only while control bit 0 is set) and `Rtc` (Seiko S-3511: LSB-first bytes, reset, control,
+  date/time, time; control starts 0x40; time is `GbaCartridge.Time.GetLocalNow()` plus an offset the game sets, not
+  saved). `GbaCartridge.HasRtc`: `SIIRTC_V`, or game codes AXV/AXP/BPE and BPR/BPG (for ROM hacks).
+- **Not there yet:** DMA3 video capture, the SoundBias ramp, exact prefetch, the serial port (GBA link cable), saving
+  the clock.
+- **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
+  `ArmAsm` encoding instructions, component tests through the scheduler and IO table, console tests on ROMs from
+  `GbaTestRoms.Create` (header without logo bytes, ARM code at 0x080000C0 or Thumb code at 0x080000C8 behind a `bx` stub). `CpuSingleStepTests` runs the
+  SingleStepTests/ARM7TDMI vectors only when `ACIDBOY_ARM_TESTS` names their folder. No Nintendo BIOS, logo or games
+  in the repo; cite GBATEK sections in comments.
+
 ### Shared client code (`src/AcidBoy.Client`)
 
-Platform-free code used by both apps, with no packages: `Emulators.Default` (the `EmulatorFactory` with every core), `EmulatorSession` (a ROM plus its save, loaded through the factory; a file path puts the
+Platform-free code used by both apps, with no packages: `Emulators.Default` (the `EmulatorFactory` with every core: Game Boy, then Game Boy Advance), `GbaBiosFile` (the optional GBA BIOS:
+`Validate` checks only the size, 16 KB, never hashes; `Resolve` gives the path to pass, or null for the built-in HLE BIOS with a message the
+app shows once; `InstallAsync` copies a picked stream), `EmulatorSession` (a ROM plus its save, loaded through the factory; a file path puts the
 `.sav` next to the ROM, a byte array takes an explicit save path), `GameLibrary` (the mobile app's ROM copies, saves and
 `library.json`, keyed by SHA-1, with play time and No-Intro names; a copy is `roms/<sha1><ext>` with the media's
 `RomExtension` kept in `GameEntry.RomExtension`, null meaning `.gb` for older libraries; takes an optional
@@ -141,10 +227,14 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
   http to a development server; Release keeps .NET's exception messages (`UseSystemResourceKeys=false`).
 - `Game/Link/`: `LinkManager` (opens local, Wi-Fi, Bluetooth and online relay links on the page's `EmulatorHost`), `IBleLink`/`BleLinks`
   (GATT host and join behind a `PacketStream`; UUIDs in `BleUuids`), `LinkPlatform` (Android multicast lock).
-- `Game/PreviewGbaCore.cs`: built only with `-p:AcidBoyPreviewGba=true` (`ACIDBOY_PREVIEW_GBA`), a stand-in GBA core
-  (240x160 test pattern for files starting with `ACIDGBA!`, held buttons at `peek C000 4`) that `App` puts first in its
-  factory, to check the GBA layout, skin, shoulders and color correction before the real core. Never in releases or CI.
-  Link cable and Online stay hidden for non-Game Boy games (`PlayPage.CanLink`).
+- **Release on Android** is a single APK for `android-arm64` and `android-x64` only, fully compiled ahead of time
+  through LLVM (`RunAOTCompilation`, `EnableLLVM`, `AndroidEnableProfiledAot` off): profiled AOT left the emulator
+  cores to Mono's JIT, and LLVM more than doubles their speed over Mono's own code generator (Emerald 1.15x to 2.46x
+  real time on a Galaxy A17). A clean Release build takes about 6-7 minutes; the APK is about 60 MB.
+- GBA games open from the library like Game Boy games (`Emulators.Default`). Link cable and Online stay hidden for
+  non-Game Boy games (`PlayPage.CanLink`). The optional GBA BIOS (Settings > Emulation) is copied to
+  `AppDataDirectory/bios/gba_bios.bin`; `MobileSettings.HasGbaBios` stores only a flag (the app folder can move on iOS),
+  and `LibraryPage` shows `TakeGbaBiosMessage()` once when a chosen BIOS can't be used.
 - `Game/Skins/`: `SkinManager` (built-in packs `classic`, `berry` and `advance` (format 2, for GBA games, the default of
   `MobileSettings.SkinGameBoyAdvance`) from `Resources/Raw/Skins/<id>/`, made by `tools/make_builtin_skins.py`,
   plus imported ones; resolves a game's skin), `LoadedSkin` (decoded pictures). `TouchControls` lays out, hit-tests and
@@ -183,7 +273,9 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - `InputManager` maps settings bindings to `InputAction`s per player (the keyboard is always player 1) and handles rumble. `InputAction` lists the game buttons (Right to `R`, same order as `Button`) before the hotkeys; L/R default to A/S and the shoulders, and `ControlsScreen` dedupes a binding among game buttons and among hotkeys separately, so R and FastForward share the right shoulder.
   - Pad bindings are by **position** (`PadInput.South/East/...`), not by printed label. Labels come from `GamepadKind`. Menu confirm/cancel swap on Nintendo pads.
   - `ControllerMapping` and `MappingRecorder` write SDL mapping strings to `gamecontrollerdb.txt` next to `settings.json`.
-- **`Settings`** is JSON in the per-OS settings directory. Fields added there must also be handled in `Normalize()`/`RestoreDefaults`. Command-line `Options` override settings for a single run only.
+- **`Settings`** is JSON in the per-OS settings directory. Fields added there must also be handled in `Normalize()`/`RestoreDefaults`. Command-line `Options` override settings for a single run only (`--gba-bios` over `Settings.GbaBiosPath`, shown in Settings > GBA BIOS, whose file browser lists every file).
+- **The link cable and the lobby are Game Boy only** (`DesktopApp.LinkAllowed`): loading another console's game closes
+  any link, the lobby gets no `CurrentGame`, and the Link cable item stays enabled only to reach Disconnect.
 - **`Ui/`** is an immediate-mode menu toolkit:
   - `MenuSystem` keeps a stack of `MenuScreen`s built from `MenuItem`s (Label/Value/Hint/Enabled/Activate/Adjust).
   - `UiInput` merges keyboard, mouse and every controller.
@@ -250,7 +342,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 
 ### Tests (`tests/AcidBoy.Tests`)
 
-- Game Boy core tests live in `GB/` (namespace `AcidBoy.Tests.GB`), tests of the shared client code in `Client/` (`AcidBoy.Tests.Client`) and desktop tests in `Desktop/` (`AcidBoy.Tests.Desktop`); shared helpers (`TestRoms`, `DuplexStream`) stay at the root. Put new test classes in the matching folder: `.github/workflows/tests.yml` runs only the groups a pull request touches, using those namespaces.
+- Game Boy core tests live in `GB/` (namespace `AcidBoy.Tests.GB`), Game Boy Advance core tests in `GBA/` (`AcidBoy.Tests.GBA`, with `GbaTestRoms`, `ArmAsm` and `TestArmBus`), tests of the shared client code in `Client/` (`AcidBoy.Tests.Client`) and desktop tests in `Desktop/` (`AcidBoy.Tests.Desktop`); shared helpers (`TestRoms`, `DuplexStream`) stay at the root. Put new test classes in the matching folder: `.github/workflows/tests.yml` runs only the groups a pull request touches, using those namespaces.
 
 - `TestRoms.Create(cartridgeType, romBanks, ..., program:)` builds synthetic ROMs with a valid header. Each bank's first byte is its number, and `program` is placed at 0x100. Most core tests run tiny hand-assembled programs this way.
 - Desktop logic is tested through fakes: `FakeBackend`/`FakePad` for input, and loopback `NetworkLink`s bound to `IPAddress.Loopback`. Keep network tests on loopback so they don't trigger firewall prompts.

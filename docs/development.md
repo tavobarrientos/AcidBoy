@@ -23,8 +23,18 @@ AcidBoy/
 │   │   ├── Link/                     ISerialLink and the in-process LocalLink
 │   │   └── Sgb/                      Super Game Boy packets, commands, colorization, border
 │   │
+│   ├── AcidBoy.GBA/                  The Game Boy Advance core: depends only on the facade
+│   │   ├── GbaCore.cs  GbaCartridge.cs  GameBoyAdvance.cs   IEmulatorCore, IGameMedia, IEmulator
+│   │   ├── IArmBus.cs  GbaBus.cs     The CPU's view of memory; the memory map and its waitstates
+│   │   ├── Scheduler.cs              The cycle clock and its events (drives all timing)
+│   │   ├── IoRegisters.cs            The IO registers' handler table
+│   │   ├── InterruptController.cs  Timers.cs  Dma.cs  Keypad.cs  Lcd.cs
+│   │   ├── Arm7Tdmi.cs  Cpu/         The ARM7TDMI: registers, pipeline, ARM and Thumb decode tables, ALU
+│   │   └── Bios/                     HLE BIOS image and SWIs, BIOS math, real-BIOS loading
+│   │
 │   ├── AcidBoy.Client/               Shared by the desktop and mobile apps (no packages)
-│   │   ├── Emulators.cs              Emulators.Default: the EmulatorFactory with every core
+│   │   ├── Emulators.cs              Emulators.Default (the Game Boy and GBA cores)
+│   │   ├── GbaBiosFile.cs            The optional GBA BIOS file: size check, fallback to the built-in BIOS
 │   │   ├── EmulatorSession.cs        One loaded ROM and its .sav file
 │   │   ├── GameLibrary.cs            The mobile app's games: ROM copies, saves, library.json
 │   │   ├── EmulatorHost.cs           Runs a session on its own thread, paced by audio; links a second game or a NetworkLink
@@ -76,7 +86,7 @@ AcidBoy/
 │           └── wwwroot/              Dashboard CSS (generated), logo, favicon
 │
 ├── tests/
-│   ├── AcidBoy.Tests/                Game Boy core, desktop and shared client tests (xUnit), in GB/, Client/ and Desktop/
+│   ├── AcidBoy.Tests/                Game Boy core, GBA core, desktop and shared client tests (xUnit), in GB/, GBA/, Client/ and Desktop/
 │   └── AcidBoy.Server.Tests/         Server integration tests (Testcontainers PostgreSQL)
 │
 ├── docs/                             This documentation
@@ -87,7 +97,7 @@ AcidBoy/
 
 ## Building and testing
 
-The solution groups the projects in folders: `src/infra` (Core, GB, Client, Online.Client), `src/ui` (Desktop, Mobile), `src/server`
+The solution groups the projects in folders: `src/infra` (Core, GB, GBA, Client, Online.Client), `src/ui` (Desktop, Mobile), `src/server`
 and `tests`. It includes the mobile app, so building all of it needs the `maui-android` workload (see
 [Mobile app](#mobile-app)); without it, build or test the projects you need by path.
 
@@ -96,19 +106,37 @@ dotnet build AcidBoy.slnx                                  # needs the maui-andr
 dotnet build src/AcidBoy.Desktop                           # without it
 dotnet test tests/AcidBoy.Tests
 dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~NetworkLinkTests"
-dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GB."        # or .Client. or .Desktop.
+dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GB."        # or .GBA. or .Client. or .Desktop.
 dotnet test tests/AcidBoy.Server.Tests
 ACIDBOY_SERVER_URL=http://localhost:5280 dotnet test tests/AcidBoy.Server.Tests --filter "FullyQualifiedName~LiveServer"
 ```
 
 | Suite | How it works |
 |---|---|
-| `AcidBoy.Tests` | Synthetic ROMs from `TestRoms.Create(...)` with hand-assembled programs at 0x100. Fakes for input (`FakeBackend`/`FakePad`). Network links over loopback TCP or an in-memory `DuplexStream`; keep network tests on loopback so they don't trigger firewall prompts |
+| `AcidBoy.Tests` | Synthetic ROMs from `TestRoms.Create(...)` with hand-assembled programs at 0x100; for the GBA core, `GbaTestRoms.Create(...)` with ARM code at 0x080000C0 or Thumb code at 0x080000C8 (encoded by `ArmAsm`), and CPU tests on a flat `TestArmBus`. Fakes for input (`FakeBackend`/`FakePad`). Network links over loopback TCP or an in-memory `DuplexStream`; keep network tests on loopback so they don't trigger firewall prompts |
 | `AcidBoy.Server.Tests` | One PostgreSQL container (Testcontainers) and an in-memory server (`WebApplicationFactory`) shared by the tests (`ServerFixture`). SignalR over long polling. `[DockerFact]` skips them without Docker. `TestAdminHandler` stands in for the GitHub sign-in to the dashboard |
 | Live test | `LiveServerTests` runs two real `OnlineClient`s over real WebSockets against a running server |
 
 Test ROMs (Blargg, Mooneye, dmg-acid2, cgb-acid2) are not in the repository. Run them headless:
 `acidboy rom.gb --headless`. Note that `dmg-acid2` matches its reference image only with `--gray`.
+
+### Game Boy Advance test ROMs
+
+The GBA core is in `Emulators.Default`, so `.gba` files run like Game Boy ROMs, windowed or headless
+(`--experimental-gba` is still accepted and does nothing).
+
+jsmolka's [`gba-tests`](https://github.com/jsmolka/gba-tests) (MIT) are not in the repository either. Download the
+built ROMs from it (`arm/arm.gba`, `thumb/thumb.gba`, `memory/memory.gba`, `bios/bios.gba`, `nes/nes.gba`, and
+`ppu/hello.gba` for the bitmap renderer) and run them headless:
+
+```sh
+dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --headless --seconds 10 --screenshot arm.png
+```
+
+A passing run prints `jsmolka: passed` (a failing one `jsmolka: failed test N`) and stops early; all five pass with
+the HLE BIOS. `--benchmark` instead runs the whole `--seconds` and prints the speed. The optional CPU vectors
+(SingleStepTests/ARM7TDMI) run when `ACIDBOY_ARM_TESTS` names their folder. Details:
+[Game Boy Advance core](emulator/gba-core.md#test-roms). No Nintendo BIOS, logo bytes or games go into the repository.
 
 Running the desktop app, or tests that touch `Settings`, writes to the real settings folder.
 
@@ -119,19 +147,20 @@ only the tests for the code the pull request changes:
 
 | Changed | Tests run |
 |---|---|
-| `src/AcidBoy.Core` | Game Boy core, client, desktop and server (the facade every core and app is built on) |
+| `src/AcidBoy.Core` | Game Boy core, GBA core, client, desktop and server (the facade every core and app is built on) |
 | `src/AcidBoy.GB` | Game Boy core, client and desktop (the shared client code and the desktop app are built on it); also server when `Link/` changes |
+| `src/AcidBoy.GBA` | GBA core, client and desktop (`Emulators.Default` and both apps use it) |
 | `src/AcidBoy.Client` | Client and desktop (the desktop app runs on it); also server when `Link/` changes (the server tests drive the relay link) |
 | `src/AcidBoy.Online.Client` | Client, desktop and server (both apps and the server tests use the online client) |
 | `src/AcidBoy.Desktop` | Desktop; also server when `Online/` changes |
 | `src/server/AcidBoy.Online.Contracts` | Client, desktop and server |
 | Anything else in `src/server` | Server (in Docker, like locally) |
-| `tests/...` | The group the test belongs to; the shared helpers run Game Boy core, client and desktop |
+| `tests/...` | The group the test belongs to; the shared helpers run Game Boy core, GBA core, client and desktop |
 | Build files or the workflow | Everything |
 
 Docs and website changes run no tests. The **Tests** check sums up the result. Make that one
 required in branch protection, because the individual test jobs are skipped when they don't apply.
-New test classes go in `tests/AcidBoy.Tests/GB/`, `Client/` or `Desktop/`, because the workflow picks the groups
+New test classes go in `tests/AcidBoy.Tests/GB/`, `GBA/`, `Client/` or `Desktop/`, because the workflow picks the groups
 by namespace. The mobile app has no tests of its own (its shared code is tested in `Client/`); `mobile.yml` builds it.
 `BuiltInSkinTests` (in `Client/`) reads the app's built-in skins from `src/AcidBoy.Mobile/Resources/Raw/Skins`. A
 pull request that changes only those files doesn't trigger it, so run it locally:
@@ -153,6 +182,9 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
 
 - **Android** needs a JDK 17 or newer and the Android SDK (Visual Studio or Android Studio installs both). Run it
   on a phone with USB debugging, or on an emulator created with the SDK's `avdmanager`. `adb devices` lists both.
+  A Release build compiles everything ahead of time through LLVM for `android-arm64` and `android-x64` (see
+  **Measuring speed on a phone** below), so a clean one takes about 6-7 minutes and makes an APK of about 60 MB; a
+  Debug build is much quicker but too slow to play.
 - **iOS** targets are added only on macOS. Running on an iPhone needs your Apple signing identity.
 - **Shared code** goes in `AcidBoy.Client` when it has no platform dependencies, so it is tested with the
   desktop tests (`EmulatorSessionTests`, `GameLibraryTests`, `EmulatorHostTests`). The app's own code (pages,
@@ -171,8 +203,8 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   namespaces are `AcidBoy.Mobile.Droid` and `AcidBoy.Mobile.Apple`, because `...Platforms.Android` would hide
   the `Android.*` namespaces.
 - **Automation port:** build with `-p:AcidBoyAutomation=true` to drive a game from a computer (scripted play,
-  repeatable checks). While a game is open, the app listens on `127.0.0.1:5741`; `adb forward tcp:5741 tcp:5741`
-  reaches it over USB. It is off in normal builds, since any app on the phone could connect to it.
+  repeatable checks, speed measurements). While the app runs, it listens on `127.0.0.1:5741`; `adb forward tcp:5741 tcp:5741`
+  reaches it over USB. Commands about the game answer `error no game open` until one is open. It is off in normal builds, since any app on the phone could connect to it.
   `AutomationServer` (`src/AcidBoy.Client/Automation`) takes one command per line and answers `ok ...` or `error ...`:
 
   | Command | Does |
@@ -181,27 +213,32 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   | `peek ADDR [COUNT]` | Reads work RAM or high RAM (hex address, up to 4096 bytes), between frames. |
   | `shot [SCALE]` | Returns the current picture as a base-64 PNG, scaled 1 to 4 times. |
   | `speed N` | Sets fast-forward, 1 to 16. |
-  | `state`, `pause`, `resume`, `ping` | Status and control. |
+  | `load PATH` | Adds the game file at `PATH` (the rest of the line) to the library and plays it, quitting any game open; its save lives in the library like any game's. Answers `ok loaded SHA1 NAME`. The app reads its own folder `/sdcard/Android/data/io.barrientos.acidboy/files/` without permissions, and `adb push` can write there. |
+  | `bench SECONDS` | Runs the game as fast as it goes for 1 to 600 seconds (no pacing, the sound thrown away, the picture still drawn), then goes back to normal play, or stays paused, and answers `ok bench frames=N seconds=S fps=F speed=X`, where `X` is the speed against real time (1 is full speed). |
+  | `state`, `pause`, `resume`, `ping` | Status and control. `ping` answers the protocol version, 2. |
 
   ```sh
   dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyAutomation=true -t:Install
   adb forward tcp:5741 tcp:5741
   printf 'press down:16 none:4\npeek D35E 5\n' | nc 127.0.0.1 5741
   ```
-- **Game Boy Advance preview:** build with `-p:AcidBoyPreviewGba=true` (it defines `ACIDBOY_PREVIEW_GBA`) to check
-  the app's Game Boy Advance side before the real core exists: the touch L and R, the AcidBoy Advance skin, the
-  shoulder rule on controllers and the GBA color correction. It adds `Game/PreviewGbaCore.cs`, a stand-in core that
-  plays any file starting with the 8 bytes `ACIDGBA!` as a 240x160 test pattern: color bars, a box per button that
-  lights while it is held, and a moving strip. It is placed before `Emulators.Default`'s cores in the app's
-  factory; normal builds and CI don't contain it. With the automation port too, `peek C000 4` reads the held buttons
-  (C000-C001) and every button pressed since the game started (C002-C003), one bit per `Button`, low byte first.
+- **Measuring speed on a phone:** use a Release build, the one players get. Release builds for Android compile
+  everything ahead of time through LLVM (`RunAOTCompilation` and `EnableLLVM`, with `AndroidEnableProfiledAot`
+  off), for `android-arm64` and `android-x64` only. LLVM more than doubles the cores' speed over Mono's own code
+  generator; it also makes a clean Release build take several minutes. Debug
+  builds use the JIT and are only for deploying quickly. With the automation port, push a ROM, load it, let it run
+  into the part you want to measure, and `bench`:
 
   ```sh
-  printf 'ACIDGBA!' > preview.gba        # add it to the library like any game
-  dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyPreviewGba=true -p:AcidBoyAutomation=true -t:Install
-  printf 'press l:120\n' | nc 127.0.0.1 5741 &   # while L is held, in a second connection:
-  printf 'peek C000 4\n' | nc 127.0.0.1 5741     # ok 00010001: L (bit 8) held, and L pressed since the start
+  dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyAutomation=true -t:Run
+  adb push game.gba /sdcard/Android/data/io.barrientos.acidboy/files/
+  adb forward tcp:5741 tcp:5741
+  printf 'load /storage/emulated/0/Android/data/io.barrientos.acidboy/files/game.gba\n' | nc 127.0.0.1 5741
+  printf 'press start:2 none:600\nbench 20\n' | nc 127.0.0.1 5741    # ok bench frames=... speed=1.43
   ```
+
+  A phone slows down as it warms up, so compare runs of the same length, one after another. The desktop's
+  equivalent is `--benchmark` (above).
 - **AcidBoy Online against a local server:** phones block plain `http` (Android everywhere, iOS outside the local
   network), so build with `-p:AcidBoyCleartext=true` to reach a development server such as the AppHost's
   `http://<your-pc>:5280` (the Android emulator reaches the PC at `10.0.2.2`). Password and developer sign-in work
@@ -289,7 +326,8 @@ npm run build      # static site in site/dist
 
 - **No console-type checks in the Game Boy core.** Every difference goes through `HardwareModel` capabilities.
 - **Apps talk to the facade.** Use `IEmulator` and the capability interfaces (`emulator is IHasBorder b`); reach for
-  `AcidBoy.GB.GameBoy` only for what is Game Boy-only (link cable, online trackers, the headless test-ROM checks).
+  `AcidBoy.GB.GameBoy` only for what is Game Boy-only (link cable, online trackers, the headless test-ROM checks), and
+  `AcidBoy.GBA.GameBoyAdvance` only for the headless jsmolka check.
 - **Settings:** new fields in `Settings` must be handled in `Normalize()` and `RestoreDefaults()`.
 - **Link protocol:** bump `NetworkLink.ProtocolVersion` whenever the wire format changes.
 - **Contracts:** wire changes in `AcidBoy.Online.Contracts` affect both the server and the emulator; ship them together.
@@ -301,7 +339,7 @@ npm run build      # static site in site/dist
 
 | To add | Do this |
 |---|---|
-| A console | A new project with an `IEmulatorCore` (and its `IEmulator`, `IGameMedia`), registered in `Emulators.Default`. Game Boy Advance is the planned next one |
+| A console | A new project with an `IEmulatorCore` (and its `IEmulator`, `IGameMedia`), registered in `Emulators.Default` once it plays games (until then, test it through a factory of its own, as the tests do). The [Game Boy Advance core](emulator/gba-core.md) went that way |
 | A cartridge mapper | Subclass `Cartridge`, register its type codes in `Cartridge.Load`. Override `RequiresTick`/`Tick` for hardware with its own clock and `ExportSaveData`/`ImportSaveData` for battery state beyond plain RAM |
 | A hardware model | Derive from `HardwareModel` (or `DmgModel`/`CgbModel`); `Validate()` checks consistency |
 | A game for win detection | See [Win detection › Adding a game](emulator/win-detection.md#adding-a-game) |

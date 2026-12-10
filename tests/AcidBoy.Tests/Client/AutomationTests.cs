@@ -131,6 +131,97 @@ public sealed class AutomationTests : IDisposable
         Assert.StartsWith("ok frames=", await Send("state"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Bench_Runs_Unpaced_And_Reports_The_Speed(bool paused)
+    {
+        using var host = Host();
+        host.SoundEnabled = true; // nothing drains the audio buffer: paced play would stop once it fills
+        if (paused) host.Pause();
+        using var server = new AutomationServer(host, port: 0);
+        long before = host.FramesRun;
+
+        string reply = await server.ExecuteAsync("bench 1").WaitAsync(TimeSpan.FromSeconds(10));
+
+        var fields = reply.Split(' ').Skip(2).Select(f => f.Split('=')).ToDictionary(f => f[0], f => double.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture));
+        Assert.StartsWith("ok bench frames=", reply);
+        Assert.True(fields["speed"] > 1.1, reply); // unpaced: faster than real time, even on a busy CI machine
+        Assert.InRange(fields["seconds"], 1, 3);
+        Assert.Equal(fields["fps"] / GameBoy.FramesPerSecond, fields["speed"], 0.05);
+        Assert.True(host.FramesRun - before >= fields["frames"]);
+        if (paused) Assert.Equal(0, host.Audio.AvailableFrames); // the sound was thrown away
+        Assert.Equal(paused, host.IsPaused);
+
+        long after = host.FramesRun;
+        await Task.Delay(200);
+        if (paused) Assert.Equal(after, host.FramesRun); // still paused afterwards
+    }
+
+    [Fact]
+    public async Task Bench_Refuses_Bad_Durations_And_A_Second_Run()
+    {
+        using var host = Host();
+        using var server = new AutomationServer(host, port: 0);
+        Assert.StartsWith("error", await server.ExecuteAsync("bench"));
+        Assert.StartsWith("error", await server.ExecuteAsync("bench 0"));
+        Assert.StartsWith("error", await server.ExecuteAsync("bench 601"));
+        var first = server.ExecuteAsync("bench 1");
+        Assert.StartsWith("error", await server.ExecuteAsync("bench 1"));
+        Assert.StartsWith("ok bench", await first.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task Disposing_The_Host_Cancels_A_Bench()
+    {
+        var host = Host();
+        var bench = host.RunBenchmark(TimeSpan.FromSeconds(30));
+        host.Dispose();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => bench.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task Load_Goes_Through_The_Apps_Loader_And_Game_Commands_Wait_For_A_Game()
+    {
+        EmulatorHost? current = null;
+        var loaded = new List<string>();
+        using var server = new AutomationServer(() => current, path =>
+        {
+            if (!File.Exists(path)) throw new FileNotFoundException($"no file {path}");
+            loaded.Add(path);
+            current = Host();
+            return Task.FromResult("loaded " + Path.GetFileName(path));
+        }, port: 0);
+
+        Assert.Equal("error no game open", await server.ExecuteAsync("bench 1"));
+        Assert.Equal("error no game open", await server.ExecuteAsync("state"));
+        Assert.StartsWith("error unknown command", await server.ExecuteAsync("dance"));
+        Assert.StartsWith("error", await server.ExecuteAsync("load"));
+        Assert.StartsWith("error no file", await server.ExecuteAsync("load " + Path.Combine(_folder, "missing.gb")));
+
+        Directory.CreateDirectory(_folder);
+        string rom = Path.Combine(_folder, "my game.gb");
+        File.WriteAllBytes(rom, [0]);
+        Assert.Equal("ok loaded my game.gb", await server.ExecuteAsync("load " + rom));
+        Assert.Equal([rom], loaded);
+        try
+        {
+            Assert.StartsWith("ok frames=", await server.ExecuteAsync("state"));
+        }
+        finally
+        {
+            current?.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task A_Server_Without_A_Loader_Refuses_Load()
+    {
+        using var host = Host();
+        using var server = new AutomationServer(host, port: 0);
+        Assert.StartsWith("error", await server.ExecuteAsync("load /some/game.gba"));
+    }
+
     [Fact]
     public void Png_Decodes_To_The_Same_Pixels()
     {

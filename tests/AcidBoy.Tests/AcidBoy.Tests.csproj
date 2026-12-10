@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AcidBoy.GB\AcidBoy.GB.csproj" />
+    <ProjectReference Include="..\..\src\AcidBoy.GBA\AcidBoy.GBA.csproj" />
     <ProjectReference Include="..\..\src\AcidBoy.Desktop\AcidBoy.Desktop.csproj" />
   </ItemGroup>
 

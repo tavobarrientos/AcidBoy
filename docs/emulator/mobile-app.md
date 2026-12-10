@@ -9,7 +9,7 @@ Bluetooth with another phone, or with anyone through an AcidBoy Online server.
 
 | Platform | How |
 |---|---|
-| Android 8.0 or newer | Download `AcidBoy-<version>-android.apk` from the [releases](https://github.com/tavobarrientos/AcidBoy/releases) and open it on the phone. Android asks you to allow installing apps from that source once. Or build it yourself (below) |
+| Android 8.0 or newer, 64-bit (arm64, or an x86-64 emulator) | Download `AcidBoy-<version>-android.apk` (about 60 MB) from the [releases](https://github.com/tavobarrientos/AcidBoy/releases) and open it on the phone. Android asks you to allow installing apps from that source once. Or build it yourself (below) |
 | iOS 15 or newer | Download `AcidBoy-<version>-ios-unsigned.ipa` from the [releases](https://github.com/tavobarrientos/AcidBoy/releases) and install it with a sideloading tool such as [AltStore](https://altstore.io/) or [Sideloadly](https://sideloadly.io/), which signs it with your Apple ID. With a free Apple ID the app has to be refreshed every 7 days. Or build it on a Mac with Xcode and your own signing identity (below) |
 
 Release APKs are signed with the project's release key, so each release installs over the last and keeps your
@@ -17,10 +17,15 @@ games and saves. APKs from before the first release, or from the **Mobile app** 
 .NET SDK's debug key instead: replacing one with a release APK needs an uninstall first, which deletes the app's
 games and saves, so back them up first.
 
+**Speed.** The Android release is compiled ahead of time through LLVM, so Game Boy Advance games run at full speed
+on a mid-range phone: on a Samsung Galaxy A17, Pokémon Emerald runs at about 4.5 times real time when
+unthrottled, and holds the GBA's 59.7 frames per second with no sound dropouts when played normally. Game Boy games
+have even more headroom. Numbers per build: [Game Boy Advance core](gba-core.md#performance).
+
 ## Adding games
 
-Tap **Add game** and pick a `.gb` or `.gbc` file. Game Boy Advance (`.gba`) games are refused with "Not a Game Boy
-ROM" until the GBA core lands; the library (files up to 32 MiB, the GBA database), skins and controls are ready for them. AcidBoy checks the cartridge header, then keeps its own copy
+Tap **Add game** and pick a `.gb`, `.gbc` or `.gba` file (Game Boy Advance ROMs up to 32 MiB). A file neither core
+recognizes is refused with "Not a Game Boy or Game Boy Advance ROM". AcidBoy checks the cartridge header, then keeps its own copy
 of the ROM, so the game stays in your library after the original file is moved or deleted. Adding the same
 ROM twice keeps one entry. The library lists the most recently played games first.
 
@@ -240,6 +245,7 @@ and no game library.
 | Emulation | Game Boy colors | Green, Gray, Pocket or Light, for original Game Boy games | Green |
 | Emulation | SGB border | The Super Game Boy frame around the screen. Switches at once | On |
 | Emulation | Fast-forward speed | 2x to 10x | 5x |
+| Emulation | GBA BIOS (optional) | **Choose** a Game Boy Advance BIOS file you own (any name, exactly 16 KB): it is copied into the app's storage, and GBA games then boot through it and show its intro. **Clear** goes back to the built-in BIOS, which needs no file. A file of the wrong size is refused and the BIOS in use stays; if the copy can't be used later, the game runs with the built-in BIOS and the app says so once. Applies when a GBA game starts or is reset. AcidBoy includes no BIOS | Built-in |
 | Picture | Filter | None, Scanlines, LCD grid, CRT or Smooth (bilinear), the same effects as the desktop | None |
 | Picture | Effect strength | How strong scanlines, the LCD grid and the CRT look are | 60% |
 | Picture | Frame blending | Blends each frame with the last, like the slow original LCD. Fixes games that flicker sprites | Off |
@@ -259,8 +265,8 @@ and no game library.
 | Link cable | Host port | The TCP port to wait on when hosting over Wi-Fi | 5738 |
 | Online | Servers | The AcidBoy Online servers you added, and the one in use (see [AcidBoy Online](#acidboy-online)) | None |
 
-**Restore defaults**, under the categories, puts every setting back. Your games, saves, imported skins, each
-game's own skin and your online servers stay.
+**Restore defaults**, under the categories, puts every setting back (deleting the copy of a chosen GBA BIOS). Your
+games, saves, imported skins, each game's own skin and your online servers stay.
 
 <table>
   <tr>
@@ -275,7 +281,8 @@ game's own skin and your online servers stay.
 Everything stays in the app's private storage: `roms/<sha1>.gb` (or `.gbc` or `.gba`: the copy keeps
 the extension of its console, and games added before the library recorded it are all `.gb`), `saves/<sha1>.sav` (and `saves/<sha1>.2.sav`
 for a game's second copy on one phone), the pictures in
-`covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, imported skins in `skins/<id>/`, and the list of games with
+`covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, imported skins in `skins/<id>/`, a chosen
+GBA BIOS in `bios/gba_bios.bin` (the setting keeps only that one is chosen, and its file name), and the list of games with
 their play time and their own skin in `library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
 (compatible with VBA-M and BGB, including the MBC3 clock). There is no import or export of saves in the app yet.
 The online servers are kept with the settings, and their sign-ins in the Android Keystore or the iOS Keychain.

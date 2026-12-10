@@ -47,4 +47,50 @@ public sealed class OptionsTests
         var error = Assert.Throws<ArgumentException>(() => Options.Parse(["--model", "nes"]));
         Assert.Contains("auto, dmg, mgb, cgb, agb, sgb, sgb2", error.Message);
     }
+
+    [Fact]
+    public void Normal_Runs_Print_No_Notes()
+    {
+        Assert.Empty(Options.Parse(["game.gba"]).Notes);
+    }
+
+    [Fact]
+    public void Experimental_Gba_Is_Still_Accepted_And_Only_Prints_A_Note()
+    {
+        var options = Options.Parse(["arm.gba", "--experimental-gba", "--headless", "--experimental-gba"]);
+
+        Assert.Equal([Options.ExperimentalGbaNote], options.Notes);
+        Assert.Equal("arm.gba", options.RomPath);
+        Assert.True(options.Headless);
+    }
+
+    [Fact]
+    public void The_Gba_Bios_Option_Is_Passed_To_The_Emulator()
+    {
+        var options = Options.Parse(["game.gba", "--gba-bios", "gba_bios.bin"]);
+
+        Assert.Equal("gba_bios.bin", options.GbaBiosPath);
+        Assert.Equal("gba_bios.bin", options.ToEmulatorOptions(48000).GbaBiosPath);
+        Assert.Null(Options.Parse(["game.gba"]).ToEmulatorOptions(48000).GbaBiosPath);
+        Assert.Throws<ArgumentException>(() => Options.Parse(["game.gba", "--gba-bios"]));
+    }
+
+    [Fact]
+    public void Benchmark_Runs_Headless()
+    {
+        var options = Options.Parse(["game.gb", "--benchmark", "--seconds", "10"]);
+
+        Assert.True(options.Benchmark);
+        Assert.True(options.Headless);
+        Assert.Equal(10, options.Seconds);
+        Assert.False(Options.Parse(["game.gb", "--headless"]).Benchmark);
+    }
+
+    [Fact]
+    public void The_Help_Lists_The_New_Options()
+    {
+        Assert.DoesNotContain("--experimental-gba", Options.Usage);
+        Assert.Contains("--gba-bios", Options.Usage);
+        Assert.Contains("--benchmark", Options.Usage);
+    }
 }

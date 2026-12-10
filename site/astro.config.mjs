@@ -47,6 +47,7 @@ export default defineConfig({
             { label: "AcidBoy Online", slug: "docs/emulator/online-client" },
             { label: "Win detection", slug: "docs/emulator/win-detection" },
             { label: "Core", slug: "docs/emulator/core" },
+            { label: "Game Boy Advance core", slug: "docs/emulator/gba-core" },
           ],
         },
         {

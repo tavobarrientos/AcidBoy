@@ -1,0 +1,528 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using AcidBoy.GBA.Saves;
+
+namespace AcidBoy.GBA;
+
+/// <summary>
+/// The GBA's memory map (GBATEK "GBA Memory Map") and its timing ("GBA Memory Timings"). Every access advances the
+/// <see cref="Scheduler"/> by its own cycles, by region, width and sequentiality, with the game pak's waitstates
+/// from WAITCNT (0x04000204).
+/// </summary>
+public sealed class GbaBus : IArmBus
+{
+    public const int BiosSize = 0x4000, EwramSize = 0x40000, IwramSize = 0x8000;
+    public const int PaletteSize = 0x400, VramSize = 0x18000, OamSize = 0x400;
+    public const uint WaitCntOffset = 0x204;
+
+    private const int RegionCount = 256;
+
+    // GBATEK "GBA System Control": WAITCNT's first-access (N) waitstates for codes 0-3, and each wait state's
+    // second-access (S) waitstates for bit 0 and 1.
+    private static readonly int[] NonSequentialWaits = [4, 3, 2, 8];
+    private static readonly int[] Ws0Sequential = [2, 1], Ws1Sequential = [4, 1], Ws2Sequential = [8, 1];
+
+    private readonly Scheduler _scheduler;
+    private readonly IoRegisters _io;
+    private readonly InterruptController _interrupts;
+    private readonly byte[] _bios;
+    private readonly byte[] _rom;
+    private readonly byte[] _ewram = new byte[EwramSize];
+    private readonly byte[] _iwram = new byte[IwramSize];
+
+    // Cycles per access, by the address's top byte.
+    private readonly int[] _n16 = new int[RegionCount], _s16 = new int[RegionCount];
+    private readonly int[] _n32 = new int[RegionCount], _s32 = new int[RegionCount];
+
+    private ushort _waitCnt;
+    private bool _prefetch;
+    private uint _openBus;
+    private uint _biosLatch = 0xE129F000; // what a protected BIOS read gives right after boot
+    private bool _executingBios;
+
+    // The save chip, split by where it sits: SRAM and flash on the 8-bit bus at 0x0E-0x0F, EEPROM at 0x0D.
+    private ISaveChip? _saveChip;
+    private ISaveChip? _backup;
+    private ISaveChip? _eeprom;
+    private readonly uint _eepromStart;
+
+    public GbaBus(Scheduler scheduler, IoRegisters io, InterruptController interrupts, byte[] rom, byte[] bios)
+    {
+        if (bios.Length != BiosSize)
+            throw new ArgumentException($"The BIOS must be {BiosSize} bytes.", nameof(bios));
+        _scheduler = scheduler;
+        _io = io;
+        _interrupts = interrupts;
+        _rom = rom;
+        _bios = bios;
+        // GBATEK "GBA Cart Backup EEPROM": all of 0x0D for ROMs up to 16 MB, only 0x0DFFFF00 and up above that.
+        _eepromStart = rom.Length > 0x100_0000 ? 0x0DFF_FF00u : 0x0D00_0000u;
+        io.Register(WaitCntOffset, () => _waitCnt, (v, m) => WaitCnt = IoRegisters.Merge(_waitCnt, v, m));
+        BuildTimings();
+    }
+
+    private readonly byte[] _palette = new byte[PaletteSize];
+    private readonly byte[] _vram = new byte[VramSize];
+    private readonly byte[] _oam = new byte[OamSize];
+
+    public byte[] Palette => _palette;
+    public byte[] Vram => _vram;
+    public byte[] Oam => _oam;
+    public byte[] Ewram => _ewram;
+    public byte[] Iwram => _iwram;
+    public byte[] Bios => _bios;
+
+    /// <summary>WAITCNT: bit 15 (game pak type) reads 0 for a GBA cartridge.</summary>
+    public ushort WaitCnt
+    {
+        get => _waitCnt;
+        set
+        {
+            _waitCnt = (ushort)(value & 0x5FFF);
+            BuildTimings();
+        }
+    }
+
+    /// <summary>
+    /// What a BIOS read from outside the BIOS gives: the last opcode fetched from the BIOS. The HLE BIOS sets it to
+    /// the value the real one would have left (0xE3A02004 after a SWI).
+    /// </summary>
+    public uint BiosLatch { get => _biosLatch; set => _biosLatch = value; }
+
+    /// <summary>
+    /// The game pak's GPIO port at 0x080000C4-0x080000C9 (GBATEK "GBA Cart I/O Port (GPIO)"), or null for plain ROM.
+    /// Stores of any width reach it; reads give the port only while <see cref="IGpioDevice.ReadEnabled"/>, and the
+    /// ROM's bytes otherwise. Only the wait state 0 window (0x08) decodes it: GBATEK names no mirrors, and games use
+    /// 0x080000C4.
+    /// </summary>
+    public IGpioDevice? Gpio { get; set; }
+
+    private const uint GpioStart = 0x0800_00C4, GpioLength = 6;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsGpioRead(uint address) => address - GpioStart < GpioLength && Gpio is { ReadEnabled: true };
+
+    /// <summary>
+    /// The game pak's backup memory (GBATEK "GBA Cart Backup"): SRAM or flash answer at 0x0E000000-0x0FFFFFFF, the
+    /// EEPROM at 0x0D000000. Without one, the save region reads 0xFF and ignores writes.
+    /// </summary>
+    public ISaveChip? SaveChip
+    {
+        get => _saveChip;
+        set
+        {
+            _saveChip = value;
+            _eeprom = value?.Type == SaveType.Eeprom ? value : null;
+            _backup = value is not null && value.Type is not (SaveType.Eeprom or SaveType.None) ? value : null;
+        }
+    }
+
+    private bool IsEeprom(uint address) => _eeprom is not null && address >= _eepromStart;
+
+    /// <summary>The interrupt controller the CPU polls directly (see <see cref="Arm7Tdmi"/>).</summary>
+    internal InterruptController Interrupts => _interrupts;
+
+    public bool IrqLine => _interrupts.IrqLine;
+    public bool WakeLine => _interrupts.WakeLine;
+
+    public void Idle(int cycles) => _scheduler.Advance(cycles);
+
+    public void IdleUntilNextEvent()
+    {
+        // With nothing scheduled (bare tests), still let some time pass so a frame's cycle budget can run out.
+        if (_scheduler.NextEvent == long.MaxValue) _scheduler.Advance(64);
+        else _scheduler.SkipToNextEvent();
+    }
+
+    // ---- Reads ----
+
+    /// <summary>
+    /// Counts the accesses that can have side effects or give time-dependent values: every write, and every read
+    /// outside the fast paths (IWRAM, EWRAM and game pak ROM). The CPU's idle-loop skip needs it unchanged.
+    /// </summary>
+    internal uint SideEffects;
+
+    internal Scheduler Scheduler => _scheduler;
+
+    public byte Read8(uint address, Access access)
+    {
+        _scheduler.Advance(Cost16(address, access));
+        uint region = address >> 24, offset = address & 0x01FFFFFF;
+        if (region == 0x03) return _iwram[address & (IwramSize - 1)];
+        if (address - 0x0800_0000 < 0x0500_0000 && offset < (uint)_rom.Length && address - GpioStart >= GpioLength)
+            return _rom[offset];
+        if (region == 0x02) return _ewram[address & (EwramSize - 1)];
+        SideEffects++;
+        return Load8(address);
+    }
+
+    public ushort Read16(uint address, Access access)
+    {
+        address &= ~1u;
+        _scheduler.Advance(Cost16(address, access));
+        if ((access & Access.Code) != 0) _executingBios = address < BiosSize;
+        // Fast paths: IWRAM, game pak ROM (0x08-0x0C, inside the ROM, away from the GPIO port) and EWRAM, where
+        // nearly all code fetches and most loads go.
+        uint region = address >> 24, offset = address & 0x01FFFFFF;
+        ushort value;
+        if (region == 0x03) value = Get16(_iwram, address & (IwramSize - 1));
+        else if (address - 0x0800_0000 < 0x0500_0000 && offset + 1 < (uint)_rom.Length && address - GpioStart >= GpioLength)
+            value = Get16(_rom, offset);
+        else if (region == 0x02) value = Get16(_ewram, address & (EwramSize - 1));
+        else
+        {
+            SideEffects++;
+            value = Load16(address);
+        }
+        if ((access & Access.Code) != 0) Fetched((uint)(value | value << 16));
+        return value;
+    }
+
+    public uint Read32(uint address, Access access)
+    {
+        address &= ~3u;
+        _scheduler.Advance(Cost32(address, access));
+        if ((access & Access.Code) != 0) _executingBios = address < BiosSize;
+        uint region = address >> 24, offset = address & 0x01FFFFFF;
+        uint value;
+        if (region == 0x03) value = Get32(_iwram, address & (IwramSize - 1));
+        else if (address - 0x0800_0000 < 0x0500_0000 && offset + 3 < (uint)_rom.Length && address - GpioStart >= GpioLength)
+            value = Get32(_rom, offset);
+        else if (region == 0x02) value = Get32(_ewram, address & (EwramSize - 1));
+        else
+        {
+            SideEffects++;
+            value = Load32(address);
+        }
+        if ((access & Access.Code) != 0) Fetched(value);
+        return value;
+    }
+
+    private void Fetched(uint value)
+    {
+        _openBus = value;
+        if (_executingBios) _biosLatch = value;
+    }
+
+    private byte Load8(uint address)
+    {
+        switch (address >> 24)
+        {
+            case 0x02: return _ewram[address & (EwramSize - 1)];
+            case 0x03: return _iwram[address & (IwramSize - 1)];
+            case 0x04:
+            {
+                uint offset = address & 0x00FFFFFF;
+                if (offset >= IoRegisters.Size) return OpenBus8(address);
+                return (byte)(_io.Read16(offset & ~1u) >> (int)((offset & 1) * 8));
+            }
+            case 0x05: return _palette[address & (PaletteSize - 1)];
+            case 0x06: return _vram[VramOffset(address)];
+            case 0x07: return _oam[address & (OamSize - 1)];
+            case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
+            case >= 0x08 and <= 0x0D:
+            {
+                if (IsGpioRead(address)) return (byte)(Gpio!.Read(address & 0xFE) >> (int)((address & 1) * 8));
+                uint offset = address & 0x01FFFFFF;
+                if (offset < (uint)_rom.Length) return _rom[offset];
+                return (byte)(OutOfRomHalf(address) >> (int)((address & 1) * 8));
+            }
+            case 0x0E: case 0x0F: return _backup?.Read(address & 0xFFFF) ?? 0xFF;
+            case 0x00 when address < BiosSize:
+                return _executingBios ? _bios[address] : (byte)(_biosLatch >> (int)((address & 3) * 8));
+            default: return OpenBus8(address);
+        }
+    }
+
+    private ushort Load16(uint address)
+    {
+        switch (address >> 24)
+        {
+            case 0x02: return Get16(_ewram, address & (EwramSize - 1));
+            case 0x03: return Get16(_iwram, address & (IwramSize - 1));
+            case 0x04:
+            {
+                uint offset = address & 0x00FFFFFF;
+                return offset < IoRegisters.Size ? _io.Read16(offset) : OpenBus16(address);
+            }
+            case 0x05: return Get16(_palette, address & (PaletteSize - 1));
+            case 0x06: return Get16(_vram, VramOffset(address));
+            case 0x07: return Get16(_oam, address & (OamSize - 1));
+            case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
+            case >= 0x08 and <= 0x0D:
+            {
+                if (IsGpioRead(address)) return Gpio!.Read(address & 0xFE);
+                uint offset = address & 0x01FFFFFF;
+                if (offset + 1 < (uint)_rom.Length) return Get16(_rom, offset);
+                return OutOfRomHalf(address);
+            }
+            case 0x0E: case 0x0F: return (ushort)(Load8(address) * 0x0101u); // the 8-bit bus repeats its byte
+            case 0x00 when address < BiosSize:
+                return _executingBios
+                    ? Get16(_bios, address)
+                    : (ushort)(_biosLatch >> (int)((address & 2) * 8));
+            default: return OpenBus16(address);
+        }
+    }
+
+    private uint Load32(uint address)
+    {
+        switch (address >> 24)
+        {
+            case 0x02: return Get32(_ewram, address & (EwramSize - 1));
+            case 0x03: return Get32(_iwram, address & (IwramSize - 1));
+            case 0x04:
+            {
+                uint offset = address & 0x00FFFFFF;
+                if (offset >= IoRegisters.Size) return _openBus;
+                return (uint)(_io.Read16(offset) | _io.Read16(offset + 2) << 16);
+            }
+            case 0x05: return Get32(_palette, address & (PaletteSize - 1));
+            case 0x06: return Get32(_vram, VramOffset(address));
+            case 0x07: return Get32(_oam, address & (OamSize - 1));
+            case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
+            case >= 0x08 and <= 0x0D:
+            {
+                if (address - GpioStart < GpioLength && Gpio is { ReadEnabled: true }) // 0xC4 or 0xC8; 0xCA is ROM
+                    return (uint)(Load16(address) | Load16(address + 2) << 16);
+                uint offset = address & 0x01FFFFFF;
+                if (offset + 3 < (uint)_rom.Length) return Get32(_rom, offset);
+                return (uint)(Load16(address) | Load16(address + 2) << 16);
+            }
+            case 0x0E: case 0x0F: return Load8(address) * 0x01010101u;
+            case 0x00 when address < BiosSize:
+                return _executingBios ? Get32(_bios, address) : _biosLatch;
+            default: return _openBus;
+        }
+    }
+
+    /// <summary>GBATEK "GBA Unpredictable Things": reading past the ROM gives the halfword address (address / 2).</summary>
+    private static ushort OutOfRomHalf(uint address) => (ushort)(address >> 1);
+
+    private byte OpenBus8(uint address) => (byte)(_openBus >> (int)((address & 3) * 8));
+    private ushort OpenBus16(uint address) => (ushort)(_openBus >> (int)((address & 2) * 8));
+
+    /// <summary>VRAM is 96K in a 128K window: 0x18000-0x1FFFF mirrors 0x10000-0x17FFF.</summary>
+    private static uint VramOffset(uint address)
+    {
+        uint offset = address & 0x1FFFF;
+        return offset >= VramSize ? offset - 0x8000 : offset;
+    }
+
+    // ---- Writes ----
+
+    public void Write8(uint address, byte value, Access access)
+    {
+        SideEffects++;
+        _scheduler.Advance(Cost16(address, access));
+        switch (address >> 24)
+        {
+            case 0x02: _ewram[address & (EwramSize - 1)] = value; break;
+            case 0x03: _iwram[address & (IwramSize - 1)] = value; break;
+            case 0x04:
+            {
+                uint offset = address & 0x00FFFFFF;
+                if (offset >= IoRegisters.Size) break;
+                int shift = (int)(offset & 1) * 8;
+                _io.Write16(offset & ~1u, (ushort)(value << shift), (ushort)(0xFF << shift));
+                break;
+            }
+            case 0x05:
+                // GBATEK "GBA Memory Map": byte writes to palette and BG VRAM write the byte to both halves.
+                StoreHalf(_palette, address & (PaletteSize - 2), (ushort)(value | value << 8));
+                break;
+            case 0x06:
+            {
+                uint offset = VramOffset(address);
+                if (offset < BgVramEnd()) StoreHalf(_vram, offset & ~1u, (ushort)(value | value << 8));
+                break; // byte writes to OBJ VRAM are ignored
+            }
+            case 0x0D when IsEeprom(address): _eeprom!.Write(address & 0x00FFFFFF, value); break;
+            case 0x0E: case 0x0F: _backup?.Write(address & 0xFFFF, value); break;
+            // The ROM bus has no byte selects: a byte store puts its byte on both halves of the port's halfword.
+            case 0x08 when Gpio is not null && address - GpioStart < GpioLength:
+                Gpio.Write(address & 0xFE, (ushort)(value * 0x0101));
+                break;
+            // 0x07: byte writes to OAM are ignored, and so are other ROM writes.
+        }
+    }
+
+    public void Write16(uint address, ushort value, Access access)
+    {
+        SideEffects++;
+        if (address >> 24 is 0x0E or 0x0F)
+        {
+            // The 8-bit bus stores the byte lane the unaligned address selects.
+            _scheduler.Advance(Cost16(address, access));
+            _backup?.Write(address & 0xFFFF, (byte)(value >> (int)((address & 1) * 8)));
+            return;
+        }
+        address &= ~1u;
+        _scheduler.Advance(Cost16(address, access));
+        uint region = address >> 24;
+        if (region == 0x03) StoreHalf(_iwram, address & (IwramSize - 1), value);
+        else if (region == 0x02) StoreHalf(_ewram, address & (EwramSize - 1), value);
+        else Store16(address, value);
+    }
+
+    public void Write32(uint address, uint value, Access access)
+    {
+        SideEffects++;
+        if (address >> 24 is 0x0E or 0x0F)
+        {
+            _scheduler.Advance(Cost32(address, access));
+            _backup?.Write(address & 0xFFFF, (byte)(value >> (int)((address & 3) * 8)));
+            return;
+        }
+        address &= ~3u;
+        _scheduler.Advance(Cost32(address, access));
+        switch (address >> 24)
+        {
+            case 0x02: Set32(_ewram, address & (EwramSize - 1), value); break;
+            case 0x03: Set32(_iwram, address & (IwramSize - 1), value); break;
+            case 0x05: Set32(_palette, address & (PaletteSize - 1), value); break;
+            case 0x06: Set32(_vram, VramOffset(address), value); break;
+            case 0x07: Set32(_oam, address & (OamSize - 1), value); break;
+            default:
+                Store16(address, (ushort)value);
+                Store16(address + 2, (ushort)(value >> 16));
+                break;
+        }
+    }
+
+    private void Store16(uint address, ushort value)
+    {
+        switch (address >> 24)
+        {
+            case 0x02: StoreHalf(_ewram, address & (EwramSize - 1), value); break;
+            case 0x03: StoreHalf(_iwram, address & (IwramSize - 1), value); break;
+            case 0x04:
+            {
+                uint offset = address & 0x00FFFFFF;
+                if (offset < IoRegisters.Size) _io.Write16(offset, value);
+                break;
+            }
+            case 0x05: StoreHalf(_palette, address & (PaletteSize - 1), value); break;
+            case 0x06: StoreHalf(_vram, VramOffset(address), value); break;
+            case 0x07: StoreHalf(_oam, address & (OamSize - 1), value); break;
+            case 0x0D when IsEeprom(address): _eeprom!.Write(address & 0x00FFFFFF, (byte)value); break; // the bit is bit 0
+            case 0x08 when Gpio is not null && address - GpioStart < GpioLength: Gpio.Write(address & 0xFE, value); break;
+        }
+    }
+
+    // Unchecked little-endian access. Every caller passes an offset aligned to the width and inside the array (masked
+    // to a power-of-two size, VramOffset below 0x18000, or checked against the ROM's length), so none can overrun.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ushort Get16(byte[] memory, uint offset) =>
+        LittleEndian(Unsafe.ReadUnaligned<ushort>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(memory), (nint)offset)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Get32(byte[] memory, uint offset) =>
+        LittleEndian(Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(memory), (nint)offset)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreHalf(byte[] memory, uint offset, ushort value) =>
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(memory), (nint)offset), LittleEndian(value));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Set32(byte[] memory, uint offset, uint value) =>
+        Unsafe.WriteUnaligned(ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(memory), (nint)offset), LittleEndian(value));
+
+    private static ushort LittleEndian(ushort value) =>
+        BitConverter.IsLittleEndian ? value : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(value);
+
+    private static uint LittleEndian(uint value) =>
+        BitConverter.IsLittleEndian ? value : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(value);
+
+    /// <summary>The end of BG VRAM: 0x10000 in the tile modes, 0x14000 in the bitmap modes (DISPCNT mode 3-5).</summary>
+    private uint BgVramEnd() => (_io.Read16(0) & 7) >= 3 ? 0x14000u : 0x10000u;
+
+    // ---- Inspection ----
+
+    /// <summary>Reads a byte without side effects or time (BIOS reads are never protected here, save chips keep their state).</summary>
+    public byte Peek(uint address)
+    {
+        if (address < BiosSize) return _bios[address];
+        return (address >> 24) switch
+        {
+            0x0D when IsEeprom(address) => _eeprom!.Peek(address & 0x00FFFFFF),
+            0x0E or 0x0F => _backup?.Peek(address & 0xFFFF) ?? 0xFF,
+            0x02 or 0x03 or 0x05 or 0x06 or 0x07 or (>= 0x08 and <= 0x0F) => Load8(address),
+            0x04 when (address & 0x00FFFFFF) < IoRegisters.Size => Load8(address),
+            _ => 0,
+        };
+    }
+
+    // ---- Timing ----
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Cost16(uint address, Access access)
+    {
+        uint region = address >> 24;
+        if ((access & Access.Sequential) == 0) return At(_n16, region);
+        if (region - 0x08 <= 0x0D - 0x08)
+        {
+            if ((address & 0x1FFFF) == 0) return At(_n16, region); // a 128K boundary restarts the burst
+            if (_prefetch && (access & Access.Code) != 0) return 1;
+        }
+        return At(_s16, region);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Cost32(uint address, Access access)
+    {
+        uint region = address >> 24;
+        if ((access & Access.Sequential) == 0) return At(_n32, region);
+        if (region - 0x08 <= 0x0D - 0x08)
+        {
+            if ((address & 0x1FFFF) == 0) return At(_n32, region);
+            if (_prefetch && (access & Access.Code) != 0) return 1;
+        }
+        return At(_s32, region);
+    }
+
+    /// <summary>A timing table's entry, unchecked: the tables have 256 entries and a region is below 256.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int At(int[] table, uint region) => Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(table), (nint)region);
+
+    /// <summary>
+    /// GBATEK "GBA Memory Timings": BIOS, IWRAM, IO and OAM take 1 cycle; EWRAM 3 (6 for 32 bits, its bus is
+    /// 16 bits wide); palette and VRAM 1 (2 for 32 bits); the game pak 1 + its waitstates per halfword, and SRAM
+    /// 1 + its waitstate for any width. The prefetch buffer (WAITCNT bit 14) is approximated: with it on,
+    /// sequential code fetches from ROM take 1 cycle, as if the buffer always had the next opcode ready.
+    /// </summary>
+    private void BuildTimings()
+    {
+        Array.Fill(_n16, 1);
+        Array.Fill(_s16, 1);
+        Array.Fill(_n32, 1);
+        Array.Fill(_s32, 1);
+        SetRegion(0x02, 3, 3, 6, 6);
+        SetRegion(0x05, 1, 1, 2, 2);
+        SetRegion(0x06, 1, 1, 2, 2);
+
+        int w = _waitCnt;
+        SetRom(0x08, NonSequentialWaits[(w >> 2) & 3], Ws0Sequential[(w >> 4) & 1]);
+        SetRom(0x0A, NonSequentialWaits[(w >> 5) & 3], Ws1Sequential[(w >> 7) & 1]);
+        SetRom(0x0C, NonSequentialWaits[(w >> 8) & 3], Ws2Sequential[(w >> 10) & 1]);
+        int sram = 1 + NonSequentialWaits[w & 3];
+        SetRegion(0x0E, sram, sram, sram, sram);
+        SetRegion(0x0F, sram, sram, sram, sram);
+        _prefetch = (w & 0x4000) != 0;
+    }
+
+    private void SetRom(int region, int nWait, int sWait)
+    {
+        int n = 1 + nWait, s = 1 + sWait;
+        SetRegion(region, n, s, n + s, s + s);
+        SetRegion(region + 1, n, s, n + s, s + s);
+    }
+
+    private void SetRegion(int region, int n16, int s16, int n32, int s32)
+    {
+        _n16[region] = n16;
+        _s16[region] = s16;
+        _n32[region] = n32;
+        _s32[region] = s32;
+    }
+}

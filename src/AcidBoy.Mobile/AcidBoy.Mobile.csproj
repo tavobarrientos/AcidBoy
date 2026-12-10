@@ -34,13 +34,6 @@
     <DefineConstants>$(DefineConstants);ACIDBOY_AUTOMATION</DefineConstants>
   </PropertyGroup>
 
-  <!-- -p:AcidBoyPreviewGba=true builds in a stand-in Game Boy Advance core (Game/PreviewGbaCore.cs) that plays files
-       starting with "ACIDGBA!" as a test pattern, to check the GBA touch layout, skins, shoulders and color correction
-       before the real core exists. Never on in a release you share. -->
-  <PropertyGroup Condition="'$(AcidBoyPreviewGba)' == 'true'">
-    <DefineConstants>$(DefineConstants);ACIDBOY_PREVIEW_GBA</DefineConstants>
-  </PropertyGroup>
-
   <!-- -p:AcidBoyCleartext=true lets AcidBoy Online reach a server over plain http (Android blocks it; iOS allows it on the
        local network only), for testing against a development server on the LAN. Never on in a release you share. -->
   <PropertyGroup Condition="'$(AcidBoyCleartext)' == 'true'">
@@ -50,9 +43,17 @@
     <PartialAppManifest Include="Platforms\iOS\LocalNetworking.plist" />
   </ItemGroup>
 
-  <!-- A single APK that installs by hand (sideloading), instead of the Play Store's bundle. -->
+  <!-- Release on Android: a single APK that installs by hand (sideloading), instead of the Play Store's bundle.
+       Everything is compiled ahead of time (full AOT, not the default profiled AOT, which leaves the emulator cores to
+       the JIT), through LLVM, for 64-bit phones (arm64) and the x86-64 emulator. LLVM runs the cores more than twice as
+       fast as Mono's own AOT or JIT (Pokemon Emerald 1.15x real time without it, 2.46x with it, on a Galaxy A17); it
+       makes a clean Release build take about 7 minutes instead of 2.5. -->
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android' and '$(Configuration)' == 'Release'">
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <EnableLLVM>true</EnableLLVM>
   </PropertyGroup>
 
   <ItemGroup>
