@@ -26,7 +26,8 @@ public static class DirectionControlExtensions
 /// <summary>
 /// The on-screen Game Boy: where the picture goes and where the buttons are, for the current size and orientation.
 /// Without a skin, portrait puts the screen on top and the controls below it; landscape puts the screen in the middle
-/// with the D-pad on the left and A/B on the right. With a <see cref="LoadedSkin"/>, the skin's layout for the
+/// with the D-pad on the left and A/B on the right. Games with L and R (Game Boy Advance games) get shoulder buttons at the
+/// top of the controls. With a <see cref="LoadedSkin"/>, the skin's layout for the
 /// orientation says where everything is and what it looks like (see <c>docs/emulator/mobile-skins.md</c>).
 /// <para>
 /// It lays out inside a <see cref="Region"/> of the canvas: the whole canvas for one player, or half of it for each
@@ -88,6 +89,9 @@ public sealed class TouchControls
     /// <summary>Where the game's picture goes.</summary>
     public SKRect Screen { get; private set; }
 
+    /// <summary>The game has L and R, so their buttons are laid out (a skin's <c>l</c>/<c>r</c> elements are skipped otherwise).</summary>
+    public bool HasShoulders { get; private set; }
+
     public SKPoint DPad => _items.Find(c => c.Type == SkinElementType.DPad)?.Center ?? SKPoint.Empty;
     public float DPadRadius => _items.Find(c => c.Type == SkinElementType.DPad)?.Radius ?? 0;
     public bool ButtonsVisible { get; private set; } = true;
@@ -98,12 +102,15 @@ public sealed class TouchControls
 
     /// <summary>
     /// Lays out inside <paramref name="region"/>. <paramref name="portrait"/> forces the portrait layout (each half of a
-    /// landscape screen is about square, and the portrait layout suits it best).
+    /// landscape screen is about square, and the portrait layout suits it best). <paramref name="hasShoulders"/>: the
+    /// game has L and R.
     /// </summary>
     public void Layout(SKRect region, bool rotated, int frameWidth, int frameHeight, float density, bool buttonsVisible,
-                       bool portrait = false, bool showPause = true, bool showFastForward = true, LoadedSkin? skin = null)
+                       bool portrait = false, bool showPause = true, bool showFastForward = true, LoadedSkin? skin = null,
+                       bool hasShoulders = false)
     {
         Region = region;
+        HasShoulders = hasShoulders;
         Rotated = rotated;
         ShowPause = showPause;
         ShowFastForward = showFastForward;
@@ -120,6 +127,12 @@ public sealed class TouchControls
         {
             float pauseSize = 40 * u;
             var pause = SKRect.Create(width - pauseSize - 10 * u, 10 * u, pauseSize, pauseSize);
+            if (landscape && hasShoulders && ButtonsVisible)
+            {
+                // R takes the top of the right column: pause and fast-forward go just below it.
+                float side = LandscapeSide(width, height, u, pauseSize);
+                pause = SKRect.Create(width - side / 2 + 6 * u, ShoulderTop(u) + ShoulderHeight(u) + 14 * u, pauseSize, pauseSize);
+            }
             var fastForward = SKRect.Create(pause.Left - pauseSize - 12 * u, pause.Top, pauseSize, pauseSize);
             Add(SkinElementType.Pause, SkinInput.None, pause, SkinShape.Circle, Inflate(pause, 8 * u));
             Add(SkinElementType.FastForward, SkinInput.None, fastForward, SkinShape.Circle, Inflate(fastForward, 6 * u));
@@ -143,6 +156,17 @@ public sealed class TouchControls
 
     private void AddPill(SkinInput input, SKRect rect) => Add(SkinElementType.Button, input, rect, SkinShape.Pill, Inflate(rect, 12 * _unit));
 
+    /// <summary>A shoulder button (L or R): a wide rectangle, touchable a little beyond its edge.</summary>
+    private void AddShoulder(SkinInput input, SKRect rect) => Add(SkinElementType.Button, input, rect, SkinShape.Rect, Inflate(rect, 10 * _unit));
+
+    private static float ShoulderWidth(float u) => 88 * u;
+    private static float ShoulderHeight(float u) => 36 * u;
+    private static float ShoulderTop(float u) => 12 * u;
+
+    /// <summary>The width of each side column in landscape, which holds the D-pad or A and B.</summary>
+    private float LandscapeSide(float width, float height, float u, float pauseSize) =>
+        ButtonsVisible ? Math.Min(width * 0.24f, height * 0.62f) : pauseSize + 20 * u;
+
     /// <summary>Whole-number scaling keeps every pixel the same size; it is used when it fills at least 2x.</summary>
     private static (float Width, float Height) Fit(int frameWidth, int frameHeight, float maxWidth, float maxHeight)
     {
@@ -158,6 +182,14 @@ public sealed class TouchControls
         Screen = SKRect.Create((width - w) / 2, ButtonsVisible ? top : top + (maxHeight - h) / 2, w, h);
 
         float areaTop = Screen.Bottom + 20 * u, areaBottom = height - 16 * u;
+        if (HasShoulders)
+        {
+            // L and R in the top corners of the controls, the rest below them.
+            float shoulderWidth = ShoulderWidth(u), shoulderHeight = ShoulderHeight(u);
+            AddShoulder(SkinInput.L, SKRect.Create(12 * u, areaTop - 6 * u, shoulderWidth, shoulderHeight));
+            AddShoulder(SkinInput.R, SKRect.Create(width - 12 * u - shoulderWidth, areaTop - 6 * u, shoulderWidth, shoulderHeight));
+            areaTop += shoulderHeight + 6 * u;
+        }
         float area = Math.Max(areaBottom - areaTop, 1);
         float r = Math.Min(width * 0.17f, area * 0.28f);
         var dpad = new SKPoint(width * 0.25f, areaTop + area * 0.42f);
@@ -174,7 +206,7 @@ public sealed class TouchControls
 
     private void LayoutLandscape(float width, float height, int frameWidth, int frameHeight, float u, float pauseSize)
     {
-        float side = ButtonsVisible ? Math.Min(width * 0.24f, height * 0.62f) : pauseSize + 20 * u;
+        float side = LandscapeSide(width, height, u, pauseSize);
         var (w, h) = Fit(frameWidth, frameHeight, width - 2 * side, height - 16 * u);
         Screen = SKRect.Create((width - w) / 2, (height - h) / 2, w, h);
 
@@ -189,6 +221,14 @@ public sealed class TouchControls
         float pillWidth = 72 * u, pillHeight = 26 * u, pillY = height - pillHeight - 14 * u;
         AddPill(SkinInput.Select, SKRect.Create(side / 2 - pillWidth / 2, pillY, pillWidth, pillHeight));
         AddPill(SkinInput.Start, SKRect.Create(right - pillWidth / 2, pillY, pillWidth, pillHeight));
+
+        if (HasShoulders)
+        {
+            // L and R at the top of each column, like the handheld's shoulders.
+            float shoulderWidth = Math.Min(ShoulderWidth(u), side - 16 * u), shoulderHeight = ShoulderHeight(u);
+            AddShoulder(SkinInput.L, SKRect.Create(side / 2 - shoulderWidth / 2, ShoulderTop(u), shoulderWidth, shoulderHeight));
+            AddShoulder(SkinInput.R, SKRect.Create(right - shoulderWidth / 2, ShoulderTop(u), shoulderWidth, shoulderHeight));
+        }
     }
 
     /// <summary>The skin's layout, scaled to fit the region and placed as it says.</summary>
@@ -199,7 +239,10 @@ public sealed class TouchControls
         _skinBounds = ToSk(placement.Bounds);
         Screen = ToSk(SkinPlacement.FitPicture(placement.Map(layout.Screen), frameWidth, frameHeight, layout.IntegerScale));
         foreach (var element in layout.Elements)
+        {
+            if (element.Input is SkinInput.L or SkinInput.R && !HasShoulders) continue; // a GBA skin on a Game Boy game
             Add(element.Type, element.Input, ToSk(placement.Map(element.Rect)), element.Shape, ToSk(placement.Map(element.Rect, element.Extend)), element);
+        }
     }
 
     private static SKRect ToSk(SkinRect rect) => SKRect.Create(rect.X, rect.Y, rect.Width, rect.Height);
@@ -238,7 +281,7 @@ public sealed class TouchControls
             if (_stickTouch is { } held && !local.Exists(t => t.Id == held)) ReleaseStick();
             if (_stickTouch is null)
                 foreach (var (id, p) in local)
-                    if (Distance(p, DPad) <= _dpadReach)
+                    if (Distance(p, DPad) <= _dpadReach && ShoulderAt(p) is null)
                     {
                         _stickTouch = id;
                         break;
@@ -284,6 +327,9 @@ public sealed class TouchControls
 
     private int Hit(SKPoint p)
     {
+        // L and R first: the D-pad's generous reach would otherwise take a shoulder beside it.
+        if (ShoulderAt(p) is { } shoulder) return InputBits(shoulder.Input);
+
         if (_dpadReach > 0)
         {
             var center = DPad;
@@ -322,6 +368,16 @@ public sealed class TouchControls
         return best is null ? 0 : InputBits(best.Input);
     }
 
+    /// <summary>The L or R button whose touch area holds the point, if the game has them.</summary>
+    private Control? ShoulderAt(SKPoint p)
+    {
+        if (!HasShoulders) return null;
+        foreach (var control in _items)
+            if (control.Type == SkinElementType.Button && control.Input is SkinInput.L or SkinInput.R && TouchContains(control, p))
+                return control;
+        return null;
+    }
+
     /// <summary>Round controls are touched inside their (stretched) circle, the others inside their rectangle.</summary>
     private static bool TouchContains(Control control, SKPoint p)
     {
@@ -339,6 +395,8 @@ public sealed class TouchControls
         SkinInput.Select => Bit(Button.Select),
         SkinInput.Start => Bit(Button.Start),
         SkinInput.AB => Bit(Button.A) | Bit(Button.B),
+        SkinInput.L => Bit(Button.L),
+        SkinInput.R => Bit(Button.R),
         _ => 0,
     };
 
@@ -573,6 +631,8 @@ public sealed class TouchControls
                 SkinInput.Select => "SELECT",
                 SkinInput.Start => "START",
                 SkinInput.AB => "A+B",
+                SkinInput.L => "L",
+                SkinInput.R => "R",
                 _ => "",
             };
             fillPaint.Color = down ? colors.Accent : colors.Fill;

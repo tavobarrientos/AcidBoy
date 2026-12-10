@@ -398,7 +398,8 @@ public sealed class PlayPage : ContentPage
 
         if (!Split)
         {
-            _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked, skin: skin);
+            _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked, skin: skin,
+                hasShoulders: HasShoulders);
             _controls[0].DrawBackground(canvas);
             DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, IsColor(_host.Session), highlight: false, density, dark);
             _controls[0].Draw(canvas, _touchButtons[0], _fastForwarding, opacity, dark, _fastForwardLocked);
@@ -421,9 +422,11 @@ public sealed class PlayPage : ContentPage
                 second = SKRect.Create(0, 0, whole.Width, whole.Height / 2);
                 first = SKRect.Create(0, whole.Height / 2, whole.Width, whole.Height / 2);
             }
-            _controls[0].Layout(first, rotated: false, width, height, density, buttons, portrait: true, showFastForward: false, skin: skin);
+            _controls[0].Layout(first, rotated: false, width, height, density, buttons, portrait: true, showFastForward: false, skin: skin,
+                hasShoulders: HasShoulders);
             _controls[1].Layout(second, rotated: !landscape, partnerWidth, partnerHeight, density, buttons, portrait: true,
-                showPause: false, showFastForward: false, skin: skin);
+                showPause: false, showFastForward: false, skin: skin,
+                hasShoulders: _host.Partner is { } partnerSession && Buttons.HasShoulders(partnerSession.Core.Family));
             _controls[0].DrawBackground(canvas);
             _controls[1].DrawBackground(canvas);
 
@@ -568,7 +571,7 @@ public sealed class PlayPage : ContentPage
             if (changed == 0) continue;
             anyChange = true;
             anyPress |= (buttons & changed) != 0;
-            for (int b = 0; b < Buttons.GameBoyCount; b++)
+            for (int b = 0; b < Buttons.Count; b++) // the core ignores buttons it doesn't have
                 if ((changed & (1 << b)) != 0)
                     _host.SetButton(player, InputSource.Touch, (Button)b, (buttons & (1 << b)) != 0);
             _touchButtons[player] = buttons;
