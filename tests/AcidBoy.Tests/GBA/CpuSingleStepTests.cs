@@ -175,8 +175,16 @@ public class CpuSingleStepTests(ITestOutputHelper output)
         if (cpu.Pipeline != (final.Pipeline0, final.Pipeline1))
             diff.Append($"pipeline {cpu.Pipeline.Decoded:X8},{cpu.Pipeline.Fetched:X8} != {final.Pipeline0:X8},{final.Pipeline1:X8}; ");
         if (bus.WriteMismatch is { } write) diff.Append(write);
+        // N/S of every access, in order (NBA also ORs in Dma = 4 and Lock = 8), and of the next fetch.
+        var expectedAccesses = vector.Transactions.Select(t => (t.Kind, t.Access & 1));
+        if (!bus.Accesses.SequenceEqual(expectedAccesses))
+            diff.Append($"accesses {string.Join(",", bus.Accesses.Select(Format))} != {string.Join(",", expectedAccesses.Select(Format))}; ");
+        if (((uint)cpu.NextFetchAccess & 1) != (final.Access & 1))
+            diff.Append($"next fetch {cpu.NextFetchAccess} != {final.Access}; ");
         return diff.Length == 0 ? null : diff.ToString();
     }
+
+    private static string Format((uint Kind, uint Access) a) => $"{"FRW"[(int)a.Kind]}{(a.Access != 0 ? 'S' : 'N')}";
 
     private sealed record State(uint[] R, uint[] Fiq, uint[][] Banked, uint Cpsr, uint[] Spsr, uint Pipeline0, uint Pipeline1, uint Access)
     {
@@ -189,7 +197,7 @@ public class CpuSingleStepTests(ITestOutputHelper output)
         }
     }
 
-    private readonly record struct Transaction(uint Kind, uint Size, uint Address, uint Data);
+    private readonly record struct Transaction(uint Kind, uint Size, uint Address, uint Data, uint Access);
 
     private sealed record Vector(State Initial, State Final, Transaction[] Transactions, uint Opcode, uint BaseAddress)
     {
@@ -209,7 +217,7 @@ public class CpuSingleStepTests(ITestOutputHelper output)
             for (int t = 0; t < transactionCount; t++)
             {
                 int at = p + 12 + t * 24;
-                transactions[t] = new Transaction(UInt(at), UInt(at + 4), UInt(at + 8), UInt(at + 12));
+                transactions[t] = new Transaction(UInt(at), UInt(at + 4), UInt(at + 8), UInt(at + 12), UInt(at + 20));
             }
             p += transactionsSize;
             uint opcode = UInt(p + 8), baseAddress = UInt(p + 12);
@@ -224,6 +232,9 @@ public class CpuSingleStepTests(ITestOutputHelper output)
         private Vector _vector = null!;
         private int _nextWrite;
 
+        /// <summary>Every access as (kind: 0 fetch, 1 read, 2 write; N/S).</summary>
+        public List<(uint Kind, uint Access)> Accesses { get; } = [];
+
         public string? WriteMismatch { get; private set; }
 
         public void Start(Vector vector)
@@ -231,14 +242,15 @@ public class CpuSingleStepTests(ITestOutputHelper output)
             _vector = vector;
             _nextWrite = 0;
             WriteMismatch = null;
+            Accesses.Clear();
         }
 
         public byte Read8(uint address, Access access) => (byte)Read(address, 1, access);
         public ushort Read16(uint address, Access access) => (ushort)Read(address, 2, access);
         public uint Read32(uint address, Access access) => Read(address, 4, access);
-        public void Write8(uint address, byte value, Access access) => Write(address, 1, value);
-        public void Write16(uint address, ushort value, Access access) => Write(address, 2, value);
-        public void Write32(uint address, uint value, Access access) => Write(address, 4, value);
+        public void Write8(uint address, byte value, Access access) => Write(address, 1, value, access);
+        public void Write16(uint address, ushort value, Access access) => Write(address, 2, value, access);
+        public void Write32(uint address, uint value, Access access) => Write(address, 4, value, access);
         public void Idle(int cycles) { }
         public bool IrqLine => false;
         public bool WakeLine => false;
@@ -247,6 +259,7 @@ public class CpuSingleStepTests(ITestOutputHelper output)
         private uint Read(uint address, uint size, Access access)
         {
             bool code = (access & Access.Code) != 0;
+            Accesses.Add((code ? 0u : 1u, (uint)access & 1));
             if (code && address == _vector.BaseAddress) return _vector.Opcode;
             uint kind = code ? 0u : 1u;
             foreach (var t in _vector.Transactions)
@@ -261,8 +274,9 @@ public class CpuSingleStepTests(ITestOutputHelper output)
             return code ? address : 0;
         }
 
-        private void Write(uint address, uint size, uint value)
+        private void Write(uint address, uint size, uint value, Access access)
         {
+            Accesses.Add((2, (uint)access & 1));
             if (WriteMismatch is not null) return;
             int index = Array.FindIndex(_vector.Transactions, _nextWrite, t => t.Kind == 2);
             if (index < 0)
