@@ -158,7 +158,7 @@ public sealed class SettingsPage : ContentPage
             Row("Effect strength", "How strong scanlines, the LCD grid and the CRT look are.", strength),
             Row("Frame blending", "Blends each frame with the last, like the original LCD. Some games flicker without it.",
                 MakeSwitch(MobileSettings.Blending, on => MobileSettings.Blending = on)),
-            Row("GBC color correction", "Softer colors like the Game Boy Color screen (color games only).",
+            Row("Color correction", "Softer colors like the Game Boy Color / Advance screen (color games only).",
                 MakeSwitch(MobileSettings.ColorCorrection, on => MobileSettings.ColorCorrection = on)),
         ];
     }
