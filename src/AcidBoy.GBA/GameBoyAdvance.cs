@@ -15,7 +15,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
     public const int CyclesPerFrame = 280_896;
     public const int ClockRate = 16_777_216;
 
-    private readonly SilentAudio _audio;
+    private readonly GbaAudio _audio;
 
     /// <exception cref="InvalidDataException"><see cref="EmulatorOptions.GbaBiosPath"/> isn't a 16K file.</exception>
     public GameBoyAdvance(GbaCartridge cartridge, EmulatorOptions options)
@@ -29,6 +29,9 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
         Timers = new Timers(Scheduler, Io, Interrupts);
         Dma = new Dma(Scheduler, Io, Interrupts, Bus);
         DirectSound = new DirectSound(Io, Timers, Dma);
+        // Before the BIOS boots, so its sound register writes (SOUNDBIAS) reach their owners.
+        Psg = new Psg(Scheduler, Io);
+        _audio = new GbaAudio(Scheduler, Io, Psg, DirectSound, options.AudioSampleRate, FramesPerSecond);
         cartridge.ResetSaveState();
         Bus.SaveChip = cartridge.SaveChip;
         if (cartridge.SaveChip is Eeprom eeprom) eeprom.DmaCount = () => Dma.LatchedCount(3);
@@ -36,7 +39,6 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
         Lcd = new Lcd(Scheduler, Io, Interrupts, Dma, Bus.Palette, Bus.Vram, Bus.Oam);
         Interrupts.HaltRequested += _ => Cpu.Halted = true; // Stop waits like Halt until there is a low-power state
         Bios.Boot(Cpu, Bus, Interrupts, Io);
-        _audio = new SilentAudio(options.AudioSampleRate, FramesPerSecond);
     }
 
     public GbaCartridge Cartridge { get; }
@@ -58,8 +60,14 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
     public Timers Timers { get; }
     public Dma Dma { get; }
 
-    /// <summary>The sound FIFOs A and B, which feed nothing yet but keep the sound DMAs running.</summary>
+    /// <summary>The sound FIFOs A and B and their DMAs.</summary>
     public DirectSound DirectSound { get; }
+
+    /// <summary>The four Game Boy sound channels.</summary>
+    public Psg Psg { get; }
+
+    /// <summary>The mixer and the host-rate output.</summary>
+    public GbaAudio Sound => _audio;
 
     public Keypad Keypad { get; }
     public Lcd Lcd { get; }
@@ -93,44 +101,4 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
 
     /// <summary>Reads memory without side effects or time (automation, the headless runner).</summary>
     public byte Peek(uint address) => Bus.Peek(address);
-
-    /// <summary>
-    /// Silence at the right rate: the hosts pace emulation by the audio they get, so each frame makes
-    /// SampleRate / FramesPerSecond stereo frames of it, until there is sound emulation.
-    /// </summary>
-    private sealed class SilentAudio(int sampleRate, double framesPerSecond) : IAudioSource
-    {
-        private readonly Lock _lock = new();
-        private readonly double _perFrame = sampleRate / framesPerSecond;
-        private double _pending;
-
-        public int SampleRate => sampleRate;
-
-        public int AvailableFrames
-        {
-            get { lock (_lock) return (int)_pending; }
-        }
-
-        public void Produce()
-        {
-            lock (_lock) _pending = Math.Min(_pending + _perFrame, sampleRate);
-        }
-
-        public int ReadSamples(Span<float> destination)
-        {
-            int frames;
-            lock (_lock)
-            {
-                frames = Math.Min(destination.Length / 2, (int)_pending);
-                _pending -= frames;
-            }
-            destination[..(frames * 2)].Clear();
-            return frames * 2;
-        }
-
-        public void DiscardSamples()
-        {
-            lock (_lock) _pending = 0;
-        }
-    }
 }
