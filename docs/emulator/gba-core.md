@@ -10,8 +10,8 @@
   call, and the sound FIFOs with their special-timing DMA.
 - **Phase 5 (done):** sound (the four PSG channels, Direct Sound A and B, the mixer), `.sav` files on disk, and the
   game pak's GPIO port with its real-time clock.
-- **Phase 6 (in progress):** the default core in both apps (done), with an optional BIOS file setting (done), and
-  full speed on phones.
+- **Phase 6 (done):** the default core in both apps, an optional BIOS file setting, and full speed on phones
+  ([Performance](#performance)).
 
 The core passes jsmolka's [`gba-tests`](https://github.com/jsmolka/gba-tests) (see [Test ROMs](#test-roms)) and plays
 games with sound and saves: Pokémon Emerald runs from its intro through a new game to an in-game save, and CONTINUE
@@ -74,9 +74,10 @@ shifter and ALU in `Cpu/Arm7Tdmi.Alu.cs`).
   `SetBankedRegister`/`GetBankedRegister` reach another mode's registers.
 - **Pipeline:** the CPU holds two prefetched opcodes, so `R[15]` reads as the executing instruction + 8 in ARM and + 4
   in Thumb. `Branch(address, thumb)` flushes and refills the pipeline (one non-sequential and one sequential fetch).
-- **Decoding:** two lookup tables built once, of static lambdas: 4096 ARM entries indexed by opcode bits 27-20 and
-  7-4, and 1024 Thumb entries indexed by bits 15-6. ARM conditions are checked against a 16-entry table. A step
-  allocates nothing.
+- **Decoding:** two tables built once, of function pointers to static methods (`delegate*`): 4096 ARM entries indexed
+  by opcode bits 27-20 and 7-4, and 1024 Thumb entries indexed by bits 15-6. An instruction is one lookup and one
+  indirect call, with no delegate object. ARM conditions are checked against a 16-entry table. A step allocates
+  nothing.
 - **Fetch timing rule:** a code fetch is sequential, except the first fetch after an instruction that accessed data
   memory or spent internal cycles (register shifts, multiplies), which is non-sequential. This matches
   NanoBoyAdvance and the SingleStepTests vectors.
@@ -101,7 +102,8 @@ The CPU talks to the rest of the system only through `IArmBus`:
 | `WakeLine` | IE & IF nonzero: what ends a halt |
 | `IdleUntilNextEvent()` | Lets time pass to the next scheduled event while the CPU is halted |
 
-The tests' `TestArmBus` is a flat implementation of it.
+The tests' `TestArmBus` is a flat implementation of it. On the console, the CPU and DMA call the sealed `GbaBus`
+directly (`Cpu/Arm7Tdmi.Bus.cs`) and use the interface only for other buses, so the hot path has no interface call.
 
 ## Timing: `Scheduler`
 
@@ -109,8 +111,8 @@ The scheduler is the system clock: `Now` counts 16.78 MHz cycles since power-on.
 calls `Advance` with each access's cost, and components schedule their next event instead:
 
 - **One slot per `EventId`:** `LcdHBlank`, `LcdLineEnd`, `Timer0` to `Timer3`, `Dma`, `AudioSample` (the mixer,
-  every 512 cycles) and `PsgFrame` (the PSG's 512 Hz frame sequencer); `Irq` is declared but not used yet. Scheduling or moving an event writes its slot; the next event is found by scanning the slots, so
-  nothing is allocated.
+  every 512 cycles) and `PsgFrame` (the PSG's 512 Hz frame sequencer); `Irq` is declared but not used yet. Scheduling or moving an event writes its slot; the next event is found by scanning the slots (only when the next
+  event moves; `Advance` itself is inlined), so nothing is allocated.
 - **Lateness:** a handler gets how many cycles late it runs, so periodic events reschedule from the time they were due
   (`Now - late + period`) and don't drift.
 - **Halt:** `SkipToNextEvent` jumps `Now` to the next event and runs it.
@@ -406,6 +408,59 @@ Emerald put a Seiko S-3511 real-time clock on it.
   original games never enable the port, so they are unaffected. When `HasRtc` is set, `GameBoyAdvance` puts a `Gpio`
   with an `Rtc` (on the cartridge's `Time`) on the bus.
 
+## Performance
+
+The core is written for Mono's ahead-of-time code on phones as much as for CoreCLR on the desktop: interface and
+delegate calls, bounds checks and span creation cost much more there, and CoreCLR's tiered PGO hides them on a PC.
+
+- **CPU:** decoding through function-pointer tables (above), direct calls to the sealed `GbaBus`, and the IRQ line
+  kept up to date in `InterruptController` instead of computed per instruction.
+- **Bus:** memory reads and writes go through `Unsafe` on masked offsets, with fast paths for the BIOS, EWRAM, IWRAM
+  and the ROM. `Scheduler.Advance` is inlined and rescans its slots only when the next event moves.
+- **Idle-loop skip** (`Cpu/Arm7Tdmi.IdleLoop.cs`): games often wait for VBlank by polling a flag in a tight loop
+  rather than halting. After a branch, when an iteration came back to the same target with the same registers and
+  CPSR, with no write, no read other than RAM or ROM (IO, save chip, GPIO, BIOS, palette, VRAM and OAM reads count as
+  side effects), no event, exception, SWI or mode change, every further iteration would repeat it exactly. The CPU
+  then lets whole iterations pass at once (`Scheduler.SkipIdle`), as many as end before the next event, so every
+  event still runs at its own cycle with the CPU at the same point of the loop. `IdleLoopTests` run programs with
+  skipping on and off and compare.
+- **Video:** colors go through a 32768-entry BGR555-to-RGBA table (`Lcd.ColorTable`). Lines whose effect changes no
+  pixel (with or without windows) are painted back to front, four pixels per 64-bit word, and only semi-transparent
+  sprite pixels are redone one by one; full-effect lines keep the per-pixel search. Text backgrounds decode whole
+  tiles into the line and skip empty tile rows; bitmap rows copy a word at a time; sprites reject those off the line
+  first and draw without a call per pixel.
+- **Sound:** the mixer reads its state from fields and calls the PSG channels directly, and the noise channel steps
+  its LFSR up to 14 steps at once.
+
+**Exact output.** None of this may change what the console does. Each change was checked against recorded output:
+the Game Boy acid tests, jsmolka's ROMs, Emerald screenshots and a 25-second Emerald WAV, all bit-identical, plus the
+2,187,395 SingleStepTests vectors. Video changes were also checked against per-frame hashes of 6000 Emerald frames and
+a random PPU fuzz over modes 0-5, windows, effects, mosaic, affine and every sprite type.
+
+**Speed** (x real time, unthrottled). Desktop, one development PC, `--benchmark --seconds 30`:
+
+| ROM | Before phase 6 | Now |
+|---|---|---|
+| Pokémon Emerald (intro) | 4.37x | 19.9x |
+| `ppu/stripes` | 20.1x | 38.7x |
+| `ppu/hello` | 29.4x | 95.6x |
+
+Phone, Samsung Galaxy A17 (mid-range arm64), Release build, the automation port's `bench 20`
+([Development](../development.md)):
+
+| Build | `ppu/hello` | `ppu/stripes` | Emerald intro | Emerald title |
+|---|---|---|---|---|
+| Before phase 6 (profiled AOT) | 4.62 | 3.75 | 1.03 | 1.02 |
+| Full AOT | 4.45 | 3.64 | 1.07 | 0.97 |
+| Full AOT, first CPU and video changes | 5.43 | 4.86 | 1.15 | 1.09 |
+| Full AOT through LLVM, the same changes | 12.31 | 8.68 | 2.46 | 2.34 |
+
+<!-- TODO: the phone numbers with every phase 6 change merged (the last row predates the later CPU, bus and video work). -->
+
+Full AOT alone is no faster than profiled AOT (Mono's AOT code is about as fast as its JIT); LLVM is what doubles the
+speed. Played at its normal pace with sound, Emerald holds 59.7 frames per second (the GBA's rate) on that phone with
+no audio underruns.
+
 ## What is missing
 
 - **Video:** DMA3's video capture.
@@ -475,15 +530,10 @@ dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --benchmark --sec
 # [benchmark] 597 frames in 0.283s: 2108.8 fps, 35.31x real time, 0 gen0 GCs
 ```
 
-That run took about 35 times real time on a development PC. Most of it is the ROM's final loop, so read it as an upper
-bound, not a game's workload. A game is the real measure: Pokémon Emerald's intro runs at about 9 times real time on
-the same kind of PC, with tile backgrounds, sprites and blending on every line, the PSG, both FIFOs and the mixer:
-
-```text
-[benchmark] 1791 frames in 3.280s: 546.0 fps, 9.14x real time, 0 gen0 GCs
-```
-
-The zero collections show the step loop, the renderer and the sound allocate nothing.
+A test ROM mostly runs its final loop, so read its speed as an upper bound, not a game's workload. A game is the real
+measure: Pokémon Emerald's intro, with tile backgrounds, sprites and blending on every line, the PSG, both FIFOs and
+the mixer. Speeds on a PC and on a phone are in [Performance](#performance). The zero collections show the step
+loop, the renderer and the sound allocate nothing.
 
 ### CPU vectors
 
