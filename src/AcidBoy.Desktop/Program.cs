@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using AcidBoy.Core;
 using AcidBoy.GB;
+using AcidBoy.GBA;
 using Raylib_cs;
 
 namespace AcidBoy.Desktop;
@@ -49,8 +50,9 @@ internal static unsafe class Program
     // ------------------------------------------------------------------ headless mode
 
     /// <summary>
-    /// Runs a ROM without a window. Serial output is echoed to stdout, which is how most test ROMs
-    /// (e.g. Blargg's cpu_instrs) report results. Optionally saves the final frame as an image.
+    /// Runs a ROM without a window. Serial output is echoed to stdout, which is how most Game Boy test ROMs
+    /// (e.g. Blargg's cpu_instrs) report results; jsmolka's GBA tests are recognized by their final loop.
+    /// Optionally saves the final frame as an image and reports the emulation speed.
     /// </summary>
     private static int RunHeadless(Options options)
     {
@@ -63,7 +65,7 @@ internal static unsafe class Program
         IEmulator emulator;
         try
         {
-            var (core, media) = Emulators.Default.Load(options.RomPath);
+            var (core, media) = options.Factory.Load(options.RomPath);
             emulator = core.Create(media, options.ToEmulatorOptions(SampleRate));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException)
@@ -86,13 +88,30 @@ internal static unsafe class Program
             };
         }
 
+        // jsmolka's gba-tests end on a branch to self with the failed test's number in r12.
+        var gba = emulator as GameBoyAdvance;
+        var jsmolka = gba is not null ? new JsmolkaCheck() : null;
+
         int totalFrames = (int)(options.Seconds * emulator.FramesPerSecond);
+        int gcBefore = GC.CollectionCount(0);
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         int frame;
         for (frame = 0; frame < totalFrames; frame++)
         {
             emulator.RunFrame();
             emulator.Audio.DiscardSamples();
+
+            if (gba is not null && jsmolka!.Observe(gba, gba.Cpu.ExecutingAddress, gba.Cpu.Thumb, gba.Interrupts.WakeLine))
+            {
+                Console.WriteLine(JsmolkaCheck.Report(gba.Cpu.R[12]));
+                for (int i = 0; i < 10; i++, frame++) // let the ROM finish drawing its result
+                {
+                    emulator.RunFrame();
+                    emulator.Audio.DiscardSamples();
+                }
+                frame++;
+                break;
+            }
             if (gb is null) continue;
 
             string text = serial.ToString();
@@ -113,11 +132,23 @@ internal static unsafe class Program
         double emulated = frame / emulator.FramesPerSecond;
         Console.WriteLine($"[headless] emulated {emulated:F1}s in {stopwatch.Elapsed.TotalSeconds:F2}s " +
                           $"({emulated / Math.Max(stopwatch.Elapsed.TotalSeconds, 1e-9):F1}x realtime)");
+        if (options.Benchmark)
+            Console.WriteLine(BenchmarkReport(frame, emulator.FramesPerSecond, stopwatch.Elapsed, GC.CollectionCount(0) - gcBefore));
 
         if (options.ScreenshotPath is not null)
             SaveScreenshot(emulator, options.ScreenshotPath);
 
         return 0;
+    }
+
+    /// <summary>The <c>--benchmark</c> line: emulated frames, wall time, frames per second and speed against real time.</summary>
+    internal static string BenchmarkReport(int frames, double framesPerSecond, TimeSpan wallTime, int gen0Collections)
+    {
+        double seconds = Math.Max(wallTime.TotalSeconds, 1e-9);
+        double fps = frames / seconds;
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"[benchmark] {frames} frames in {wallTime.TotalSeconds:F3}s: {fps:F1} fps, " +
+            $"{fps / framesPerSecond:F2}x real time, {gen0Collections} gen0 GCs");
     }
 
     private static void SaveScreenshot(IEmulator emulator, string path)

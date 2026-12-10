@@ -370,7 +370,7 @@ internal sealed class DesktopApp
         try
         {
             _session?.SaveIfDirty(force: true);
-            var session = new EmulatorSession(path, CreateEmulatorOptions());
+            var session = new EmulatorSession(path, CreateEmulatorOptions(), factory: _options.Factory);
             _session = session;
             OnEmulatorCreated(session.Emulator);
             _paused = false;
@@ -959,7 +959,7 @@ internal sealed class DesktopApp
         {
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             bool sameRom = _session.RomPath is { } current && string.Equals(Path.GetFullPath(path), Path.GetFullPath(current), comparison);
-            _partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav");
+            _partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav", _options.Factory);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
         {
