@@ -182,6 +182,9 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
 
 - **Android** needs a JDK 17 or newer and the Android SDK (Visual Studio or Android Studio installs both). Run it
   on a phone with USB debugging, or on an emulator created with the SDK's `avdmanager`. `adb devices` lists both.
+  A Release build compiles everything ahead of time through LLVM for `android-arm64` and `android-x64` (see
+  **Measuring speed on a phone** below), so a clean one takes about 6-7 minutes and makes an APK of about 60 MB; a
+  Debug build is much quicker but too slow to play.
 - **iOS** targets are added only on macOS. Running on an iPhone needs your Apple signing identity.
 - **Shared code** goes in `AcidBoy.Client` when it has no platform dependencies, so it is tested with the
   desktop tests (`EmulatorSessionTests`, `GameLibraryTests`, `EmulatorHostTests`). The app's own code (pages,
