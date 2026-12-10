@@ -27,7 +27,7 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Item | What it does |
 |---|---|
 | Resume, Reset game, Quit | (Ctrl+Q quits from anywhere) |
-| Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`/`.gba` (Game Boy Advance games are refused until the GBA core plays games, except with `--experimental-gba`), drive list on Windows, Backspace for the parent folder, type a letter to jump |
+| Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`/`.gba` (Game Boy Advance games are refused until the GBA core is the default, except with `--experimental-gba`), drive list on Windows, Backspace for the parent folder, type a letter to jump |
 | Recent ROMs | The last 10 games |
 | Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)) |
 | Online... | AcidBoy Online ([Online client](online-client.md)) |
@@ -162,8 +162,8 @@ Line effects fade out below 3x scale, where they would only cause aliasing.
 acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--scale n]
         [--filter none|scanlines|lcd|crt|smooth] [--mute]
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
-acidboy rom --headless [--seconds n] [--screenshot out.png]
-acidboy rom --benchmark [--seconds n]
+acidboy rom --headless [--seconds n] [--screenshot out.png] [--wav out.wav]
+acidboy rom --benchmark [--seconds n] [--wav out.wav]
 acidboy rom.gba --experimental-gba [--headless ...]
 acidboy --ram-diff a.ram b.ram
 ```
@@ -175,10 +175,11 @@ acidboy --ram-diff a.ram b.ram
 | `--link-local <rom>` | Link a second game side by side in this window |
 | `--link-host [port]`, `--link-join <addr>` | Direct network link (default port 5738) |
 | `--server <url>` | AcidBoy Online server for this run. Its sign-in is saved only if the server is in your list (Online > Servers) |
-| `--headless` | No window; prints serial output, stops early on Blargg `Passed`/`Failed`, the Mooneye success signature or the end of a jsmolka GBA test (`jsmolka: passed` / `jsmolka: failed test N`) |
+| `--headless` | No window, and no `.sav` read or written; prints serial output, stops early on Blargg `Passed`/`Failed`, the Mooneye success signature or the end of a jsmolka GBA test (`jsmolka: passed` / `jsmolka: failed test N`) |
 | `--seconds`, `--screenshot` | Headless: maximum emulated seconds; save the last frame as an image |
 | `--benchmark` | Headless, for the whole `--seconds` without stopping early; prints the frames, wall time, speed against real time and gen-0 garbage collections |
-| `--experimental-gba` | Also open Game Boy Advance ROMs, with the core in development (test ROMs only: no tile or sprite video, audio or saves yet). See [Game Boy Advance core](gba-core.md) |
+| `--wav <path>` | Headless or benchmark: record the run's sound as a 16-bit stereo WAV (48 kHz) and print its frames, peak, RMS and clipped samples |
+| `--experimental-gba` | Also open Game Boy Advance ROMs, with the core in development: games play with sound, `.sav` saves (windowed) and the cartridge clock. See [Game Boy Advance core](gba-core.md) |
 | `--ram-diff <a> <b>` | Compare two RAM dumps ([Win detection](win-detection.md#adding-a-game)) |
 
 ## Standalone builds

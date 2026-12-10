@@ -112,7 +112,7 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
 | AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
-| Game Boy Advance | In development. The core (`AcidBoy.GBA`) has its CPU and system: the ARM7TDMI (ARM and Thumb), the memory map and its waitstates, interrupts, timers, DMA, the keypad, the LCD's timing and an HLE BIOS, the full picture (tile and bitmap backgrounds, sprites, windows, blending, mosaic), save chips held in memory and the sound FIFOs' DMA, and it passes jsmolka's CPU, system, PPU and save tests. It draws games (Pokémon Emerald reaches its title screen and the new game's introduction), but has no sound and writes no save files yet. Until it plays games fully, `.gba` files are refused with "Not a Game Boy ROM", except with the desktop's `--experimental-gba` (for development). The apps are ready for it: the desktop file browser lists `.gba` files, the mobile library has room for them (32 MiB, the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. See [Game Boy Advance core](docs/emulator/gba-core.md) |
+| Game Boy Advance | Plays games with sound and saves, behind the desktop's `--experimental-gba`. The core (`AcidBoy.GBA`) has the ARM7TDMI (ARM and Thumb), the memory map and its waitstates, interrupts, timers, DMA, the keypad and an HLE BIOS; the full picture (tile and bitmap backgrounds, sprites, windows, blending, mosaic); sound (the four PSG channels, Direct Sound A and B, the mixer); SRAM, flash and EEPROM saves written as `.sav` files; and the game pak's real-time clock. It passes jsmolka's CPU, system, PPU and save tests, and Pokémon Emerald plays from its intro through a new game to an in-game save that CONTINUE brings back. Until it becomes the default, `.gba` files are refused with "Not a Game Boy ROM", except with `--experimental-gba`. The apps are ready for it: the desktop file browser lists `.gba` files, the mobile library has room for them (32 MiB, the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. See [Game Boy Advance core](docs/emulator/gba-core.md) |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 **Verified with:**
@@ -128,6 +128,7 @@ Battery-backed RAM is saved next to the ROM as `<rom>.sav`.
 - **MBC3 cartridges with a clock** append the RTC state in the common 48-byte VBA-M/BGB footer format, so saves work in those emulators too.
 - **The clock runs on emulated time.** It pauses and fast-forwards with the game. When a save is loaded, it catches up on the real time that passed since the save was written.
 - **Rumble cartridges** (MBC5 types 0x1C-0x1E) vibrate player 1's controllers. Turn this off in Settings > Controllers.
+- **Game Boy Advance games** (with `--experimental-gba`) save their SRAM, flash or EEPROM as the raw chip image, the layout mGBA and VBA-M use. Their cartridge clock follows your computer's time and isn't saved.
 
 ## Controls
 
@@ -470,18 +471,19 @@ acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] 
         [--filter none|scanlines|lcd|crt|smooth] [--mute]
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
 acidboy --ram-diff a.ram b.ram
-acidboy rom --headless [--seconds n] [--screenshot out.png]
-acidboy rom --benchmark [--seconds n]
+acidboy rom --headless [--seconds n] [--screenshot out.png] [--wav out.wav]
+acidboy rom --benchmark [--seconds n] [--wav out.wav]
 acidboy rom.gba --experimental-gba [--headless ...]
 ```
 
 Headless mode runs without a window and prints serial output, which is how most test ROMs report
 results. It stops early when a Blargg test prints `Passed`/`Failed` or a Mooneye test hits its
 success signature. `--benchmark` runs headless for the whole time and reports the emulation speed (frames per
-second, times real time and garbage collections).
+second, times real time and garbage collections). `--wav` records a headless run's sound as a 16-bit stereo WAV
+and prints its peak, RMS and clipped samples. Headless runs don't read or write `.sav` files.
 
-`--experimental-gba` loads Game Boy Advance ROMs through the core in development, windowed or headless. It draws games
-and runs test ROMs, but has no sound and writes no save files yet. Headless, it stops at the end of a jsmolka
+`--experimental-gba` loads Game Boy Advance ROMs through the core in development, windowed or headless. It plays games
+with sound, saves (windowed) and the cartridge clock, and runs test ROMs. Headless, it stops at the end of a jsmolka
 `gba-tests` ROM and prints `jsmolka: passed` or `jsmolka: failed test N`. See
 [Game Boy Advance core](docs/emulator/gba-core.md#test-roms).
 
@@ -566,7 +568,8 @@ src/AcidBoy.GBA        Game Boy Advance core, in development (depends only on th
   Bios/                HLE BIOS image and SWIs (decompression included), BIOS math, real-BIOS loading
   Video/               Ppu: video registers, background and sprite renderers, compositor (windows, effects)
   Saves/               Save chips: SRAM, flash (64/128 KB), EEPROM
-  Audio/               DirectSound: the sound FIFOs A and B
+  Audio/               Psg (the four Game Boy channels), DirectSound (FIFOs A and B), GbaAudio (the mixer)
+  Cartridge/           Gpio (the game pak's I/O port) and Rtc (the Seiko real-time clock)
 src/AcidBoy.Client     Shared by the desktop and mobile apps: Emulators.Default (the factory with the finished cores),
                        Emulators.WithExperimental (plus the GBA core, for --experimental-gba),
                        EmulatorSession (ROM + .sav), GameLibrary,
@@ -630,7 +633,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Mode 3 has a fixed length (no sprite or scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
 - There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - There are no save states or MBC1 multicart (MBC1M) detection yet.
-- The Game Boy Advance core has no sound, writes no save files and has no cartridge clock (RTC) yet; it runs only with `--experimental-gba`.
+- The Game Boy Advance core runs only with `--experimental-gba` (the mobile app doesn't load it yet); it has no link cable, the cartridge clock isn't saved between sessions (it starts at your computer's time each time), and the apps have no BIOS setting.
 - The link cable transfers whole bytes; the 8 bits are not clocked individually.
 - Network play needs both sides to use the same AcidBoy version (link protocol 5).
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
@@ -645,7 +648,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 |---|---|
 | [Getting started](docs/getting-started.md) | Install, run your first game, play online |
 | [Core](docs/emulator/core.md) | How the emulator works inside: the facade and the Game Boy core |
-| [Game Boy Advance core](docs/emulator/gba-core.md) | The GBA core in development: ARM7TDMI CPU, bus, BIOS, system, video, save chips, sound FIFOs, test ROMs |
+| [Game Boy Advance core](docs/emulator/gba-core.md) | The GBA core in development: ARM7TDMI CPU, bus, BIOS, system, video, sound, save files, the cartridge clock, test ROMs and games |
 | [Desktop app](docs/emulator/desktop-app.md) | Menus, input, video and audio |
 | [Mobile app](docs/emulator/mobile-app.md) | Android and iOS: installing, touch controls, controllers, link cable, saves |
 | [Mobile skins](docs/emulator/mobile-skins.md) | Choosing and importing play-screen skins, and the skin pack format |

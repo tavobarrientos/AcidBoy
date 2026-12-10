@@ -99,17 +99,18 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
 
 The Game Boy Advance core (namespace `AcidBoy.GBA`) depends only on the facade and is platform independent: `GbaCore`
 implements `IEmulatorCore`, `GameBoyAdvance` implements `IEmulator` and `IMemoryInspector`, `GbaCartridge` implements
-`IGameMedia` (save chips in memory; `HasBattery` stays false until phase 6). `InternalsVisibleTo` exposes its internals
-to the tests. It has the CPU, the system and the full picture, and draws games (Emerald reaches its title and intro);
-audio is silent. Page: `docs/emulator/gba-core.md`.
+`IGameMedia` (`HasBattery` when there is a save chip, so the apps write `.sav` files). `InternalsVisibleTo` exposes its
+internals to the tests. It plays games with sound, saves and the cartridge clock (Emerald runs through a new game to an
+in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
 
 - **It is not in `Emulators.Default`.** `Emulators.WithExperimental` (GB + GBA) is used only by the desktop's
-  `--experimental-gba` (`Options.Factory`), so the apps still refuse `.gba` files. It joins `Default` once it plays games.
+  `--experimental-gba` (`Options.Factory`), so the apps still refuse `.gba` files. Making it the default is next.
 - **Timing is driven by the `Scheduler`, not by ticking.**
   - `Scheduler.Now` counts 16.78 MHz cycles. The bus calls `Advance` with each access's cost, and the CPU reports
     internal cycles through `IArmBus.Idle`.
   - Components schedule their next event in one slot per `EventId` (LCD HBlank and line end, timer overflows, DMA
-    starts); handlers get how late they run and reschedule from the due time. Nothing allocates per event.
+    starts, the mixer's sample, the PSG's frame sequencer); handlers get how late they run and reschedule from the
+    due time. Nothing allocates per event.
   - Timers are computed lazily from their start cycle; only overflows are events.
   - `GameBoyAdvance.RunFrame()` steps the CPU until the LCD enters VBlank (`Lcd.FrameCompleted`), or 280,896 cycles.
 - **`IArmBus` is the CPU's only view of the system.** 8/16/32-bit reads and writes take an `Access`
@@ -136,10 +137,21 @@ audio is silent. Page: `docs/emulator/gba-core.md`.
   windows and effects. No allocations per line or pixel; decode per tile row, not per pixel.
 - **Saves (`Saves/`):** `GbaCartridge.SaveType` from the ROM's ID string; `Sram`, `Flash` (64 KB Panasonic, 128 KB
   Sanyo) and `Eeprom` (width from `Dma.LatchedCount(3)`) behind `ISaveChip`, on `GbaBus.SaveChip` at 0x0D-0x0F.
-  `Peek` never moves a chip's state.
-- **Sound FIFOs (`Audio/DirectSound`):** FIFO_A/B and SOUNDCNT_H; timer overflows play samples (discarded for now)
-  and call `Dma.RequestFifo`, which runs DMA1/2 special timing (4 words, fixed destination).
-- **Not there yet:** audio output, save files on disk, the GPIO RTC, DMA3 video capture, exact prefetch.
+  `Peek` never moves a chip's state. The `.sav` is the raw chip (mGBA/VBA-M layout); `Dirty` only when data changes;
+  an EEPROM of unknown size never written exports nothing. Headless runs don't use `EmulatorSession`, so they never
+  read or write `.sav` files.
+- **Sound (`Audio/`):** `Psg` (the four Game Boy channels, NRxy bytes side by side in each halfword, catching up to
+  `Scheduler.Now` when sampled or written, `EventId.PsgFrame` at 512 Hz); `DirectSound` (FIFO_A/B and SOUNDCNT_H;
+  timer overflows play samples and call `Dma.RequestFifo`, DMA1/2 special timing); `GbaAudio` (`IAudioSource`: a
+  sample every 512 cycles (`EventId.AudioSample`, 32768 Hz), PSG >> by SOUNDCNT_H's volume plus Direct Sound x 2/x 1,
+  plus SOUNDBIAS clamped to 10 bits, x 1/512, linear resampling to the host rate, the GB core's high-pass). The
+  desktop's `--wav` records a headless run.
+- **GPIO and clock (`Cartridge/`):** `Gpio` (`IGpioDevice` on `GbaBus.Gpio`: 0x080000C4/C6/C8, in the 0x08 window
+  only; reads give the port only while control bit 0 is set) and `Rtc` (Seiko S-3511: LSB-first bytes, reset, control,
+  date/time, time; control starts 0x40; time is `GbaCartridge.Time.GetLocalNow()` plus an offset the game sets, not
+  saved). `GbaCartridge.HasRtc`: `SIIRTC_V`, or game codes AXV/AXP/BPE and BPR/BPG (for ROM hacks).
+- **Not there yet:** DMA3 video capture, the SoundBias ramp, exact prefetch, the serial port (GBA link cable), the
+  apps' BIOS setting, saving the clock.
 - **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
   `ArmAsm` encoding instructions, component tests through the scheduler and IO table, console tests on ROMs from
   `GbaTestRoms.Create` (header without logo bytes, ARM code at 0x080000C0 or Thumb code at 0x080000C8 behind a `bx` stub). `CpuSingleStepTests` runs the
