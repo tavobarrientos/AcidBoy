@@ -211,6 +211,16 @@ public class GameBoyCoreTests
         Assert.True(gb.Joypad.AnyPressed);
     }
 
+    [Fact]
+    public void Each_Family_Has_Its_Own_Buttons()
+    {
+        Assert.Equal(Buttons.GameBoyCount, Buttons.For(ConsoleFamily.GameBoy));
+        Assert.Equal(Buttons.Count, Buttons.For(ConsoleFamily.GameBoyAdvance));
+        Assert.False(Buttons.HasShoulders(ConsoleFamily.GameBoy));
+        Assert.True(Buttons.HasShoulders(ConsoleFamily.GameBoyAdvance));
+        Assert.Equal((int)Button.R + 1, Buttons.Count);
+    }
+
     private sealed class OtherMedia : IGameMedia
     {
         public string Title => "OTHER";
