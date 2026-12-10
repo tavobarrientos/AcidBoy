@@ -27,10 +27,10 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Item | What it does |
 |---|---|
 | Resume, Reset game, Quit | (Ctrl+Q quits from anywhere) |
-| Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`/`.gba` (Game Boy Advance games are refused until the GBA core is the default, except with `--experimental-gba`), drive list on Windows, Backspace for the parent folder, type a letter to jump |
+| Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`/`.gba` (Game Boy and Game Boy Advance games; ROMs can also be dropped onto the window), drive list on Windows, Backspace for the parent folder, type a letter to jump |
 | Recent ROMs | The last 10 games |
-| Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)) |
-| Online... | AcidBoy Online ([Online client](online-client.md)) |
+| Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)). Game Boy games only: the item is off while a Game Boy Advance game runs (unless a link is still open, to reach Disconnect), and loading a GBA game closes any link |
+| Online... | AcidBoy Online ([Online client](online-client.md)). A Game Boy Advance game isn't shown to the lobby and can't be challenged |
 | Settings | Below |
 
 <table>
@@ -55,11 +55,21 @@ and Greek/Cyrillic letters display. Without one, it falls back to raylib's ASCII
 | Hardware model | Game Boy games: Auto, DMG, MGB, CGB, AGB, SGB, SGB2 (applies on load or reset). AGB is listed as "Game Boy Color games on a GBA": it runs Game Boy games the way a GBA does, it doesn't emulate the GBA |
 | DMG palette | Green, Gray, Pocket, Light (original, monochrome Game Boy games) |
 | SGB border | The Super Game Boy frame (Game Boy games) |
+| GBA BIOS | Built-in, or a Game Boy Advance BIOS file you choose (below) |
 | Window scale, fullscreen, volume, fast-forward speed | |
 | Video effects... | Filter (Scanlines, LCD grid, CRT, Smooth), effect strength, frame blending, color correction (below) |
 | Controls... | Remap every action for keyboard and gamepad; swap gamepad A/B |
 | Controllers... | Players 1-4, stick sensitivity, rumble, setup for unrecognized controllers |
-| Restore defaults | Everything except recent ROMs, controller assignments, link addresses and the online sign-in |
+| Restore defaults | Everything except recent ROMs, controller assignments, link addresses and the online sign-in (the GBA BIOS goes back to built-in) |
+
+**GBA BIOS.** Game Boy Advance games boot with AcidBoy's built-in (HLE) BIOS, which needs no file and skips the
+intro. **Settings > GBA BIOS** shows the file in use or "Built-in" and opens a small menu: **Choose file...** (a file
+browser that lists every file, since BIOS dumps have any name, often `gba_bios.bin`) and **Use the built-in BIOS**.
+Only the size is checked: a file that isn't exactly 16 KB is refused with a message and the old setting stays.
+The choice applies when a GBA game is loaded or reset; a real BIOS boots from address 0 and shows its intro. If the
+saved file is later missing or changed size, the game runs with the built-in BIOS and a message says so once.
+`--gba-bios <file>` overrides the setting for one run ("(cmd line)" next to the file name). AcidBoy includes no BIOS.
+The setting is `GbaBiosPath` in `settings.json` (null for built-in), and `AcidBoy.Client.GbaBiosFile` does the check.
 
 <table>
   <tr>
@@ -159,12 +169,11 @@ Line effects fade out below 3x scale, where they would only cause aliasing.
 ## Command line
 
 ```
-acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--scale n]
+acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--gba-bios file] [--scale n]
         [--filter none|scanlines|lcd|crt|smooth] [--mute]
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
 acidboy rom --headless [--seconds n] [--screenshot out.png] [--wav out.wav]
 acidboy rom --benchmark [--seconds n] [--wav out.wav]
-acidboy rom.gba --experimental-gba [--headless ...]
 acidboy --ram-diff a.ram b.ram
 ```
 
@@ -172,6 +181,7 @@ acidboy --ram-diff a.ram b.ram
 |---|---|
 | `--model`, `--dmg` | Console to emulate (default: auto) |
 | `--no-border`, `--gray`, `--scale`, `--filter`, `--mute` | Display and sound for this run |
+| `--gba-bios <file>` | Boot Game Boy Advance games with this BIOS file (16 KB) for this run. Headless runs refuse a file of the wrong size (exit code 1); windowed, it falls back to the built-in BIOS with a message |
 | `--link-local <rom>` | Link a second game side by side in this window |
 | `--link-host [port]`, `--link-join <addr>` | Direct network link (default port 5738) |
 | `--server <url>` | AcidBoy Online server for this run. Its sign-in is saved only if the server is in your list (Online > Servers) |
@@ -179,7 +189,7 @@ acidboy --ram-diff a.ram b.ram
 | `--seconds`, `--screenshot` | Headless: maximum emulated seconds; save the last frame as an image |
 | `--benchmark` | Headless, for the whole `--seconds` without stopping early; prints the frames, wall time, speed against real time and gen-0 garbage collections |
 | `--wav <path>` | Headless or benchmark: record the run's sound as a 16-bit stereo WAV (48 kHz) and print its frames, peak, RMS and clipped samples |
-| `--experimental-gba` | Also open Game Boy Advance ROMs, with the core in development: games play with sound, `.sav` saves (windowed) and the cartridge clock. See [Game Boy Advance core](gba-core.md) |
+| `--experimental-gba` | Accepted for old scripts and ignored: it prints a note, since Game Boy Advance ROMs open without it. See [Game Boy Advance core](gba-core.md) |
 | `--ram-diff <a> <b>` | Compare two RAM dumps ([Win detection](win-detection.md#adding-a-game)) |
 
 ## Standalone builds
