@@ -93,6 +93,9 @@ internal static unsafe class Program
         var jsmolka = gba is not null ? new JsmolkaCheck() : null;
         int resultRegister = gba is not null ? JsmolkaCheck.FindResultRegister(gba.Cartridge.Rom) : 0;
 
+        using var wav = options.WavPath is { } wavPath ? new WavWriter(wavPath, emulator.Audio.SampleRate) : null;
+        var audioScratch = new float[8192];
+
         int totalFrames = (int)(options.Seconds * emulator.FramesPerSecond);
         int gcBefore = GC.CollectionCount(0);
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
@@ -100,7 +103,7 @@ internal static unsafe class Program
         for (frame = 0; frame < totalFrames; frame++)
         {
             emulator.RunFrame();
-            emulator.Audio.DiscardSamples();
+            DrainAudio(emulator.Audio, wav, audioScratch);
 
             if (gba is not null && jsmolka is not null && jsmolka.Observe(gba, gba.Cpu.ExecutingAddress, gba.Cpu.Thumb, IrqWillBeTaken(gba)))
             {
@@ -113,7 +116,7 @@ internal static unsafe class Program
                 for (int i = 0; i < 10; i++, frame++) // let the ROM finish drawing its result
                 {
                     emulator.RunFrame();
-                    emulator.Audio.DiscardSamples();
+                    DrainAudio(emulator.Audio, wav, audioScratch);
                 }
                 frame++;
                 break;
@@ -144,7 +147,25 @@ internal static unsafe class Program
         if (options.ScreenshotPath is not null)
             SaveScreenshot(emulator, options.ScreenshotPath);
 
+        if (wav is not null)
+        {
+            Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"[headless] wav: {wav.Frames} frames at {emulator.Audio.SampleRate} Hz, peak {wav.Peak:F3}, " +
+                $"RMS {wav.Rms:F4}, {wav.Clipped} clipped samples, saved to {options.WavPath}"));
+        }
         return 0;
+    }
+
+    /// <summary>Takes the frame's samples: into the <c>--wav</c> file when there is one, otherwise dropped.</summary>
+    private static void DrainAudio(IAudioSource audio, WavWriter? wav, float[] scratch)
+    {
+        if (wav is not null)
+        {
+            int count;
+            while ((count = audio.ReadSamples(scratch)) > 0)
+                wav.Write(scratch.AsSpan(0, count));
+        }
+        audio.DiscardSamples();
     }
 
     /// <summary>
