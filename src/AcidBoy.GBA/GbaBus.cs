@@ -85,15 +85,21 @@ public sealed class GbaBus : IArmBus
     public uint BiosLatch { get => _biosLatch; set => _biosLatch = value; }
 
     /// <summary>
-    /// The game pak's backup memory (GBATEK "GBA Cart Backup"): SRAM or flash answer at 0x0E000000-0x0FFFFFFF, the
-    /// EEPROM at 0x0D000000. Without one, the save region reads 0xFF and ignores writes.
-    /// </summary>
-    /// <summary>
     /// The game pak's GPIO port at 0x080000C4-0x080000C9 (GBATEK "GBA Cart I/O Port (GPIO)"), or null for plain ROM.
-    /// CONTRACT (phase 5, T0): agent D routes the bus's ROM reads and writes there.
+    /// Stores of any width reach it; reads give the port only while <see cref="IGpioDevice.ReadEnabled"/>, and the
+    /// ROM's bytes otherwise. Only the wait state 0 window (0x08) decodes it: GBATEK names no mirrors, and games use
+    /// 0x080000C4.
     /// </summary>
     public IGpioDevice? Gpio { get; set; }
 
+    private const uint GpioStart = 0x0800_00C4, GpioLength = 6;
+
+    private bool IsGpioRead(uint address) => address - GpioStart < GpioLength && Gpio is { ReadEnabled: true };
+
+    /// <summary>
+    /// The game pak's backup memory (GBATEK "GBA Cart Backup"): SRAM or flash answer at 0x0E000000-0x0FFFFFFF, the
+    /// EEPROM at 0x0D000000. Without one, the save region reads 0xFF and ignores writes.
+    /// </summary>
     public ISaveChip? SaveChip
     {
         get => _saveChip;
@@ -171,6 +177,7 @@ public sealed class GbaBus : IArmBus
             case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
             case >= 0x08 and <= 0x0D:
             {
+                if (IsGpioRead(address)) return (byte)(Gpio!.Read(address & 0xFE) >> (int)((address & 1) * 8));
                 uint offset = address & 0x01FFFFFF;
                 if (offset < (uint)_rom.Length) return _rom[offset];
                 return (byte)(OutOfRomHalf(address) >> (int)((address & 1) * 8));
@@ -199,6 +206,7 @@ public sealed class GbaBus : IArmBus
             case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
             case >= 0x08 and <= 0x0D:
             {
+                if (IsGpioRead(address)) return Gpio!.Read(address & 0xFE);
                 uint offset = address & 0x01FFFFFF;
                 if (offset + 1 < (uint)_rom.Length) return BinaryPrimitives.ReadUInt16LittleEndian(_rom.AsSpan((int)offset));
                 return OutOfRomHalf(address);
@@ -230,6 +238,8 @@ public sealed class GbaBus : IArmBus
             case 0x0D when IsEeprom(address): return _eeprom!.Read(address & 0x00FFFFFF);
             case >= 0x08 and <= 0x0D:
             {
+                if (address - GpioStart < GpioLength && Gpio is { ReadEnabled: true }) // 0xC4 or 0xC8; 0xCA is ROM
+                    return (uint)(Load16(address) | Load16(address + 2) << 16);
                 uint offset = address & 0x01FFFFFF;
                 if (offset + 3 < (uint)_rom.Length) return BinaryPrimitives.ReadUInt32LittleEndian(_rom.AsSpan((int)offset));
                 return (uint)(Load16(address) | Load16(address + 2) << 16);
@@ -283,7 +293,11 @@ public sealed class GbaBus : IArmBus
             }
             case 0x0D when IsEeprom(address): _eeprom!.Write(address & 0x00FFFFFF, value); break;
             case 0x0E: case 0x0F: _backup?.Write(address & 0xFFFF, value); break;
-            // 0x07: byte writes to OAM are ignored, and so are ROM writes.
+            // The ROM bus has no byte selects: a byte store puts its byte on both halves of the port's halfword.
+            case 0x08 when Gpio is not null && address - GpioStart < GpioLength:
+                Gpio.Write(address & 0xFE, (ushort)(value * 0x0101));
+                break;
+            // 0x07: byte writes to OAM are ignored, and so are other ROM writes.
         }
     }
 
@@ -341,6 +355,7 @@ public sealed class GbaBus : IArmBus
             case 0x06: StoreHalf(Vram, VramOffset(address), value); break;
             case 0x07: StoreHalf(Oam, address & (OamSize - 1), value); break;
             case 0x0D when IsEeprom(address): _eeprom!.Write(address & 0x00FFFFFF, (byte)value); break; // the bit is bit 0
+            case 0x08 when Gpio is not null && address - GpioStart < GpioLength: Gpio.Write(address & 0xFE, value); break;
         }
     }
 

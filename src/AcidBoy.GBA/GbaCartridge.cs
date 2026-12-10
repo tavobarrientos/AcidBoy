@@ -25,6 +25,7 @@ public sealed class GbaCartridge : IGameMedia
         Title = ReadText(rom, TitleOffset, TitleLength);
         GameCode = ReadText(rom, GameCodeOffset, GameCodeLength);
         SaveType = DetectSaveType(rom);
+        HasRtc = DetectRtc(rom, GameCode);
         SaveChip = SaveType switch
         {
             SaveType.Sram => new Sram(),
@@ -49,9 +50,22 @@ public sealed class GbaCartridge : IGameMedia
 
     /// <summary>
     /// True when the game pak has the Seiko S-3511 real-time clock on its GPIO port (Pokemon Ruby, Sapphire, Emerald,
-    /// Boktai...). CONTRACT (phase 5, T0): agent D detects it; until then false.
+    /// Boktai...): see <see cref="DetectRtc"/>.
     /// </summary>
-    public bool HasRtc => false;
+    public bool HasRtc { get; }
+
+    /// <summary>
+    /// True when the ROM holds Seiko's RTC library ID "SIIRTC_V" at a word-aligned offset (like the backup IDs), or,
+    /// when a game lacks it, its code is Pokemon Ruby (AXV), Sapphire (AXP) or Emerald (BPE).
+    /// </summary>
+    public static bool DetectRtc(ReadOnlySpan<byte> rom, string gameCode)
+    {
+        ReadOnlySpan<byte> id = "SIIRTC_V"u8;
+        for (int i = 0; i + id.Length <= rom.Length; i += 4)
+            if (rom[i] == (byte)'S' && rom[i..].StartsWith(id)) return true;
+        return gameCode.StartsWith("AXV", StringComparison.Ordinal) || gameCode.StartsWith("AXP", StringComparison.Ordinal)
+            || gameCode.StartsWith("BPE", StringComparison.Ordinal);
+    }
 
     /// <summary>The backup memory, from the ID string the save library left in the ROM.</summary>
     public SaveType SaveType { get; }
