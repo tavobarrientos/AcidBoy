@@ -375,6 +375,64 @@ public class SpriteRendererTests
         Assert.Equal(1, _line.Color[0]);
     }
 
+    /// <summary>Four 4bpp tiles of a 16x16 sprite, tile t's pixel (x, y) being 1 + 3 * t + (x % 3) (y unused).</summary>
+    private void QuadrantTiles(int topLeft, int stride)
+    {
+        int[] tiles = [topLeft, topLeft + 1, topLeft + stride, topLeft + stride + 1];
+        for (int t = 0; t < 4; t++)
+        {
+            int quadrant = t;
+            Tile4(tiles[t], (x, _) => 1 + 3 * quadrant + x % 3);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Affine_Four_Bpp_Reads_Every_Tile_And_Nibble(bool oneDimensional)
+    {
+        QuadrantTiles(4, oneDimensional ? 2 : 32);
+        SetMatrix(0, 0x100, 0, 0, 0x100);
+        SetSprite(0, Affine, 1 << 14, 4); // 16x16, 4bpp
+        ushort dispCnt = oneDimensional ? (ushort)(Obj | OneD) : Obj;
+        Render(2, dispCnt);
+        for (int x = 0; x < 16; x++) Assert.Equal(1 + 3 * (x / 8) + x % 8 % 3, _line.Color[x]);
+        Render(13, dispCnt);
+        for (int x = 0; x < 16; x++) Assert.Equal(7 + 3 * (x / 8) + x % 8 % 3, _line.Color[x]);
+    }
+
+    [Fact]
+    public void Affine_Non_Square_Sprites_Center_On_Their_Own_Width_And_Height()
+    {
+        for (int t = 0; t < 4; t++)
+        {
+            int column = t;
+            Tile8(2 * t, (x, y) => 1 + column * 8 + x + 32 * (y & 1));
+        }
+        SetMatrix(0, 0x100, 0, 0, 0x100);
+        SetSprite(0, Affine | Bpp8 | Horizontal, 1 << 14, 0); // 32x8, 8bpp, 1D
+        Render(0);
+        Assert.Equal(32, DrawnWidth());
+        for (int x = 0; x < 32; x++) Assert.Equal(1 + x, _line.Color[x]);
+        Render(7);
+        Assert.Equal(33, _line.Color[0]);
+        Assert.Equal(64, _line.Color[31]);
+        Render(8);
+        Assert.Equal(0, DrawnWidth());
+    }
+
+    [Fact]
+    public void Mosaic_Samples_Before_The_Horizontal_Flip()
+    {
+        Tile4(0, (x, _) => x + 1);
+        _regs.Mosaic = 0x0300;
+        SetSprite(0, Mosaic, HFlip, 0);
+        Render(0);
+        Assert.Equal(8, _line.Color[0]);
+        Assert.Equal(8, _line.Color[3]);
+        Assert.Equal(4, _line.Color[4]);
+    }
+
     // ---- priority, modes ----
 
     [Fact]
