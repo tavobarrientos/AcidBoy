@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace AcidBoy.GBA.Video;
 
 /// <summary>
@@ -8,6 +11,10 @@ namespace AcidBoy.GBA.Video;
 /// Sprites are visited in OAM order. A pixel takes the first opaque sprite with the lowest priority value, so ties go
 /// to the lower OAM index; transparent texels never hide a sprite behind them. OBJ window sprites only set the window
 /// mask. Each sprite on the line spends part of the line's rendering budget; once it is spent the rest are dropped.
+/// </para>
+/// <para>
+/// OAM, VRAM and palette RAM are read through <see cref="Unsafe"/> without bounds checks, in the host's (little endian)
+/// byte order; each read says why its index is in range. Screen columns stay in <c>[0, 240)</c>.
 /// </para>
 /// </summary>
 public sealed class SpriteRenderer
@@ -56,10 +63,14 @@ public sealed class SpriteRenderer
         int mosaicH = ((mosaic >> 8) & 0xF) + 1;
         int mosaicV = ((mosaic >> 12) & 0xF) + 1;
 
+        // OAM is 0x400 bytes: 128 entries of 8, attributes at 0, 2 and 4.
+        ref ushort oam = ref Unsafe.As<byte, ushort>(ref MemoryMarshal.GetArrayDataReference(_oam));
         for (int index = 0; index < 128; index++)
         {
-            int at = index * 8;
-            int attr0 = _oam[at] | (_oam[at + 1] << 8);
+            int at = index * 4;
+            int attr0 = Unsafe.Add(ref oam, at);
+            // No sprite is drawn over more than 128 lines: most of those off this line go here.
+            if (((line - attr0) & 0xFF) >= 128) continue;
             bool affine = (attr0 & 0x0100) != 0;
             bool doubleSize = (attr0 & 0x0200) != 0;
             if (!affine && doubleSize) continue; // disabled
@@ -67,7 +78,7 @@ public sealed class SpriteRenderer
             int shape = attr0 >> 14;
             if (mode == 3 || shape == 3) continue; // prohibited
 
-            int attr1 = _oam[at + 2] | (_oam[at + 3] << 8);
+            int attr1 = Unsafe.Add(ref oam, at + 1);
             int sizeIndex = shape * 4 + (attr1 >> 14);
             int width = Widths[sizeIndex], height = Heights[sizeIndex];
             int drawnWidth = doubleSize ? width * 2 : width;
@@ -82,7 +93,7 @@ public sealed class SpriteRenderer
 
             if (mode == 2 ? !drawWindow : !drawObj) continue;
 
-            int attr2 = _oam[at + 4] | (_oam[at + 5] << 8);
+            int attr2 = Unsafe.Add(ref oam, at + 2);
             int tile = attr2 & 0x3FF;
             if (bitmapMode && tile < 512) continue; // the bitmap overlaps OBJ tiles 0-511
 
@@ -112,47 +123,87 @@ public sealed class SpriteRenderer
             else
             {
                 if ((attr1 & 0x2000) != 0) row = height - 1 - row;
-                DecodeRow(row, width, tile, tileStep, rowStride, eightBpp);
-                DrawRegular(in sprite, x, width, (attr1 & 0x1000) != 0);
+                if (DecodeRow(row, width, tile, tileStep, rowStride, eightBpp))
+                    DrawRegular(in sprite, x, width, (attr1 & 0x1000) != 0);
             }
         }
     }
 
-    /// <summary>Decodes sprite row <paramref name="row"/> into <see cref="_row"/>, eight pixels per tile.</summary>
-    private void DecodeRow(int row, int width, int tile, int tileStep, int rowStride, bool eightBpp)
+    /// <summary>
+    /// Decodes sprite row <paramref name="row"/> into <see cref="_row"/>, eight pixels per tile, a tile row per
+    /// word. False when the row has no opaque pixel.
+    /// </summary>
+    private bool DecodeRow(int row, int width, int tile, int tileStep, int rowStride, bool eightBpp)
     {
+        ref byte vram = ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_vram), ObjVramBase);
+        ref byte pixels = ref MemoryMarshal.GetArrayDataReference(_row);
         int tileRow = tile + (row >> 3) * rowStride;
         int fine = row & 7;
-        for (int tx = 0, px = 0; px < width; tx++, px += 8)
+        ulong any = 0;
+        for (int tx = 0, px = 0; px < width; tx++, px += 8) // width <= 64 = _row.Length
         {
             int address = ((tileRow + tx * tileStep) & 0x3FF) * 32;
+            ulong data;
             if (eightBpp)
             {
-                address += fine * 8;
-                for (int i = 0; i < 8; i++)
-                    _row[px + i] = _vram[ObjVramBase + ((address + i) & ObjVramMask)];
+                // A multiple of 8 below 0x8000 after the mask: the 8 bytes stay in OBJ VRAM.
+                data = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref vram, (address + fine * 8) & ObjVramMask));
             }
             else
             {
-                address = ObjVramBase + ((address + fine * 4) & ObjVramMask);
-                for (int i = 0; i < 4; i++)
-                {
-                    byte pair = _vram[address + i];
-                    _row[px + 2 * i] = (byte)(pair & 0xF);
-                    _row[px + 2 * i + 1] = (byte)(pair >> 4);
-                }
+                // A multiple of 4 below 0x8000 after the mask. Nibble k (low nibble first) goes to byte k.
+                data = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref vram, (address + fine * 4) & ObjVramMask));
+                data = (data | (data << 16)) & 0x0000_FFFF_0000_FFFFUL;
+                data = (data | (data << 8)) & 0x00FF_00FF_00FF_00FFUL;
+                data = (data | (data << 4)) & 0x0F0F_0F0F_0F0F_0F0FUL;
             }
+            Unsafe.WriteUnaligned(ref Unsafe.Add(ref pixels, px), data);
+            any |= data;
         }
+        return any != 0;
     }
 
     private void DrawRegular(in SpriteLine sprite, int x, int width, bool hFlip)
     {
-        for (int sx = sprite.Start; sx < sprite.End; sx++)
+        ref byte pixels = ref MemoryMarshal.GetArrayDataReference(_row);
+        int start = sprite.Start, end = sprite.End;
+        // Columns of the sprite: sx - x is in [0, width) for sx in [start, end), and so is width - 1 - (sx - x).
+        int first = hFlip ? width - 1 + x : -x, step = hFlip ? -1 : 1;
+        ObjLine output = sprite.Output;
+        if (sprite.MosaicH != 1)
         {
-            int local = sprite.Sample(sx, x);
-            if (hFlip) local = width - 1 - local;
-            int color = _row[local];
-            if (color != 0) Plot(in sprite, sx, color);
+            for (int sx = start; sx < end; sx++)
+            {
+                int local = sprite.Sample(sx, x);
+                if (hFlip) local = width - 1 - local;
+                int color = Unsafe.Add(ref pixels, local);
+                if (color != 0) Plot(in sprite, sx, color);
+            }
+        }
+        else if (sprite.Mode == 2)
+        {
+            bool[] window = output.Window;
+            for (int sx = start; sx < end; sx++)
+                if (Unsafe.Add(ref pixels, first + step * sx) != 0) window[sx] = true;
+        }
+        else
+        {
+            ref ushort palette = ref Unsafe.Add(ref Unsafe.As<byte, ushort>(ref MemoryMarshal.GetArrayDataReference(_palette)), sprite.PaletteBase >> 1);
+            ref ushort outColor = ref MemoryMarshal.GetArrayDataReference(output.Color);
+            ref byte outPriority = ref MemoryMarshal.GetArrayDataReference(output.Priority);
+            ref byte outFlags = ref MemoryMarshal.GetArrayDataReference(output.Flags);
+            int priority = sprite.Priority;
+            byte flags = sprite.Mode == 1 ? ObjLine.SemiTransparent : (byte)0;
+            for (int sx = start; sx < end; sx++)
+            {
+                int color = Unsafe.Add(ref pixels, first + step * sx);
+                // An earlier sprite with priority <= this one is in front.
+                if (color == 0 || priority >= Unsafe.Add(ref outPriority, sx)) continue;
+                // PaletteBase / 2 + color is at most 0x100 + 0xF0 + 15 (4bpp) or 0x100 + 255 (8bpp): palette RAM has 0x200 halfwords.
+                Unsafe.Add(ref outColor, sx) = (ushort)(Unsafe.Add(ref palette, color) & 0x7FFF);
+                Unsafe.Add(ref outPriority, sx) = (byte)priority;
+                Unsafe.Add(ref outFlags, sx) = flags;
+            }
         }
     }
 

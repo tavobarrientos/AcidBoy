@@ -45,11 +45,8 @@ public sealed class GbaAudio : IAudioSource
 
     // SOUNDBIAS: bits 1-9 the bias level, 14-15 the resolution; the rest read 0.
     private const ushort BiasReadable = 0xC3FE, BiasLevel = 0x03FE;
-    private const uint SoundCntX = 0x084;
-    private const ushort MasterEnable = 0x0080;
 
     private readonly Scheduler _scheduler;
-    private readonly IoRegisters _io;
     private readonly Psg _psg;
     private readonly DirectSound _directSound;
     private readonly int _sampleRate;
@@ -67,7 +64,6 @@ public sealed class GbaAudio : IAudioSource
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         _scheduler = scheduler;
-        _io = io;
         _psg = psg;
         _directSound = directSound;
         _sampleRate = sampleRate;
@@ -133,19 +129,14 @@ public sealed class GbaAudio : IAudioSource
     internal void Mix(out int left, out int right)
     {
         left = right = 0;
-        if ((_io.Read16(SoundCntX) & MasterEnable) == 0) return;
+        if (!_psg.Powered) return; // SOUNDCNT_X bit 7
 
         _psg.Sample(out int psgLeft, out int psgRight);
         int volume = _directSound.PsgVolume;
         left = ScalePsg(psgLeft, volume);
         right = ScalePsg(psgRight, volume);
 
-        for (int channel = 0; channel < 2; channel++)
-        {
-            int sample = _directSound.Sample(channel) * (_directSound.FullVolume(channel) ? 2 : 1);
-            if (_directSound.LeftEnabled(channel)) left += sample;
-            if (_directSound.RightEnabled(channel)) right += sample;
-        }
+        _directSound.Mix(ref left, ref right);
 
         int bias = _bias & BiasLevel;
         left = Math.Clamp(left + bias, 0, 0x3FF) - bias;
@@ -163,7 +154,8 @@ public sealed class GbaAudio : IAudioSource
         left = Math.Clamp(HighPass(left, ref _capacitorLeft), -1f, 1f);
         right = Math.Clamp(HighPass(right, ref _capacitorRight), -1f, 1f);
         if (_count + 2 > _buffer.Length) return; // full: the newest samples are dropped
-        int tail = (_head + _count) % _buffer.Length; // even, as _head and _count are
+        int tail = _head + _count; // even, as _head and _count are
+        if (tail >= _buffer.Length) tail -= _buffer.Length;
         _buffer[tail] = left;
         _buffer[tail + 1] = right;
         _count += 2;

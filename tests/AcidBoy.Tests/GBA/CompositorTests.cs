@@ -275,6 +275,24 @@ public class CompositorTests
     }
 
     [Fact]
+    public void Alpha_With_No_Second_Target_Leaves_The_First_Target_But_Semi_Transparent_Sprites_Still_Blend()
+    {
+        Fill(0, Rgb(10, 0, 0));
+        Fill(1, Rgb(20, 20, 10));
+        Priority(0, 1);
+        Priority(1, 2);
+        _io.Write16(VideoRegisters.BldCntOffset, 0x40 | 0x01);
+        _io.Write16(VideoRegisters.BldAlphaOffset, 0x0808);
+        Compose(Mode0 | ObjOn);
+        AssertPixel(Rgb(10, 0, 0), 0);
+
+        Sprite(Rgb(0, 10, 20), priority: 0, semiTransparent: true);
+        _io.Write16(VideoRegisters.BldCntOffset, 0x0100 | 0x40 | 0x01); // BG0 is now a second target
+        Compose(Mode0 | ObjOn);
+        AssertPixel(Rgb(5, 5, 10), 0);
+    }
+
+    [Fact]
     public void Alpha_Saturates_At_31()
     {
         Fill(0, Rgb(20, 31, 5));

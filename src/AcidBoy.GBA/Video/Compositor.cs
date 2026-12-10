@@ -13,8 +13,9 @@ namespace AcidBoy.GBA.Video;
 /// blends the top layer with the one right below it, or brightens or darkens it.
 /// </para>
 /// <para>
-/// A line with no window, no color effect that can apply and no semi-transparent sprite only needs each pixel's top
-/// layer: it is painted back to front, one layer pass at a time, then converted through <see cref="Lcd.ColorTable"/>.
+/// A line whose color effect changes no pixel only needs each pixel's top layer: it is painted back to front, one
+/// layer pass at a time, then converted through <see cref="Lcd.ColorTable"/>. Semi-transparent sprite pixels, which
+/// blend whatever BLDCNT says, are then worked out again one by one.
 /// </para>
 /// </summary>
 public sealed class Compositor
@@ -96,19 +97,36 @@ public sealed class Compositor
         int eva = Math.Min(_regs.BldAlpha & 0x1F, 16), evb = Math.Min((_regs.BldAlpha >> 8) & 0x1F, 16);
         int evy = Math.Min(_regs.BldY & 0x1F, 16);
 
-        // Only the top layer matters without windows, without an effect with first targets and without
-        // semi-transparent sprites (which blend whatever BLDCNT says).
-        if (!windows && (effect == EffectNone || firstTargets == 0)
-            && !(showObj && obj.Flags.AsSpan().ContainsAnyExcept((byte)0)))
+        var state = new LineState(count, windows, showObj, backdrop, effect, firstTargets, secondTargets, eva, evb, evy);
+        ref uint colors = ref MemoryMarshal.GetArrayDataReference(Lcd.ColorTable);
+
+        // Only the top layer matters when the effect changes no pixel (none, no first targets, alpha blending with
+        // no second targets, or a brightness change of 0), except where a semi-transparent sprite is on top: those
+        // blend whatever BLDCNT and the windows say, so their pixels are worked out again in full.
+        bool noEffect = firstTargets == 0 || effect switch
         {
-            ComposeTop(count, bgs, showObj, obj, backdrop, row);
+            EffectNone => true,
+            EffectAlpha => secondTargets == 0,
+            _ => evy == 0,
+        };
+        if (noEffect)
+        {
+            ComposeTop(count, bgs, windows, showObj, obj, backdrop, row);
+            if (!showObj || !obj.Flags.AsSpan().ContainsAnyExcept((byte)0)) return;
+            ushort[] semiColor = obj.Color;
+            byte[] semiFlags = obj.Flags;
+            for (int x = 0; x < row.Length && x < semiColor.Length && x < semiFlags.Length; x++)
+            {
+                if ((semiFlags[x] & ObjLine.SemiTransparent) != 0 && (semiColor[x] & BgLine.Transparent) == 0)
+                    row[x] = Unsafe.Add(ref colors, PixelColor(x, in state, bgs, obj) & 0x7FFF);
+            }
             return;
         }
 
+        // Every pixel may change: the same work as PixelColor, inline with the line's state in locals.
         int[] order = _order, orderPriority = _orderPriority;
         ushort[] objColor = obj.Color;
         byte[] objPriority = obj.Priority, objFlags = obj.Flags;
-        ref uint colors = ref MemoryMarshal.GetArrayDataReference(Lcd.ColorTable);
 
         for (int x = 0; x < row.Length; x++)
         {
@@ -162,34 +180,126 @@ public sealed class Compositor
         }
     }
 
+    /// <summary>What <see cref="PixelColor"/> needs of the line.</summary>
+    private readonly record struct LineState(int Count, bool Windows, bool ShowObj, ushort Backdrop, int Effect,
+        int FirstTargets, int SecondTargets, int Eva, int Evb, int Evy);
+
+    /// <summary>
+    /// Pixel <paramref name="x"/>'s BGR555 color: its top two visible layers, front to back, then the window's and
+    /// BLDCNT's effect. The full-effect loop in <see cref="Compose"/> does the same inline; keep them in step.
+    /// </summary>
+    private ushort PixelColor(int x, in LineState s, BgLine[] bgs, ObjLine obj)
+    {
+        int control = s.Windows ? _window[x] : AllLayers;
+
+        ushort top = s.Backdrop, below = s.Backdrop;
+        int topLayer = Backdrop, belowLayer = Backdrop, found = 0;
+
+        ushort objColor = obj.Color[x];
+        bool objHere = s.ShowObj && (control & (1 << Obj)) != 0 && (objColor & BgLine.Transparent) == 0;
+        int objPri = objHere ? obj.Priority[x] : 0;
+
+        int[] order = _order, orderPriority = _orderPriority;
+        for (int i = 0; i < s.Count && found < 2; i++)
+        {
+            int bg = order[i];
+            if ((control & (1 << bg)) == 0) continue;
+            ushort c = bgs[bg].Color[x];
+            if ((c & BgLine.Transparent) != 0) continue;
+            if (objHere && objPri <= orderPriority[i])
+            {
+                objHere = false;
+                if (found++ == 0) { top = objColor; topLayer = Obj; }
+                else { below = objColor; belowLayer = Obj; break; }
+            }
+            if (found++ == 0) { top = c; topLayer = bg; }
+            else { below = c; belowLayer = bg; }
+        }
+        if (objHere && found < 2)
+        {
+            if (found == 0) { below = top; belowLayer = topLayer; top = objColor; topLayer = Obj; }
+            else { below = objColor; belowLayer = Obj; }
+        }
+
+        bool secondBelow = (s.SecondTargets & (1 << belowLayer)) != 0 && topLayer != Backdrop;
+        // A semi-transparent sprite is a first target whatever BLDCNT and the window say (as mGBA does), and then
+        // gets no brightness effect.
+        if (topLayer == Obj && (obj.Flags[x] & ObjLine.SemiTransparent) != 0 && secondBelow)
+            return Blend(top, below, s.Eva, s.Evb);
+        if (s.Effect != EffectNone && (control & EffectBit) != 0 && (s.FirstTargets & (1 << topLayer)) != 0)
+        {
+            return s.Effect switch
+            {
+                EffectAlpha => secondBelow ? Blend(top, below, s.Eva, s.Evb) : top,
+                EffectBrighten => Brighten(top, s.Evy),
+                _ => Darken(top, s.Evy),
+            };
+        }
+        return top;
+    }
+
     /// <summary>
     /// The top layer of each pixel, painted back to front: per priority from 3 to 0, that priority's backgrounds
     /// (higher BG numbers first, so lower ones win ties), then the sprite pixels of that priority (a sprite beats
-    /// backgrounds of its own priority).
+    /// backgrounds of its own priority). With <paramref name="windows"/>, a layer paints only the pixels whose
+    /// <see cref="_window"/> control shows it.
     /// </summary>
-    private void ComposeTop(int count, BgLine[] bgs, bool showObj, ObjLine obj, ushort backdrop, Span<uint> row)
+    private void ComposeTop(int count, BgLine[] bgs, bool windows, bool showObj, ObjLine obj, ushort backdrop, Span<uint> row)
     {
         ushort[] line = _line;
         Array.Fill(line, backdrop);
+
+        // The priorities some sprite pixel has: the other sprite passes are skipped.
+        int objPriorities = 0;
+        if (showObj)
+        {
+            byte[] objPriority = obj.Priority;
+            for (int x = 0; x < objPriority.Length; x++) objPriorities |= 1 << objPriority[x]; // 4 = no sprite
+            objPriorities &= 0xF;
+        }
+
+        ref ulong dst = ref Unsafe.As<ushort, ulong>(ref MemoryMarshal.GetArrayDataReference(line));
+        ref uint window = ref Unsafe.As<byte, uint>(ref MemoryMarshal.GetArrayDataReference(_window));
         int next = count - 1; // _order index of the backmost background not painted yet
         for (int priority = 3; priority >= 0; priority--)
         {
             for (; next >= 0 && _orderPriority[next] == priority; next--)
             {
-                ushort[] color = bgs[_order[next]].Color;
-                for (int x = 0; x < line.Length; x++)
+                // Four pixels at a time: a lane whose bit 15 is set (transparent) keeps what is below.
+                int bg = _order[next];
+                ref ulong src = ref Unsafe.As<ushort, ulong>(ref MemoryMarshal.GetArrayDataReference(bgs[bg].Color));
+                if (!windows)
                 {
-                    ushort c = color[x];
-                    if ((c & BgLine.Transparent) == 0) line[x] = c;
+                    for (int i = 0; i < Lcd.Width / 4; i++)
+                    {
+                        ulong c = Unsafe.Add(ref src, i);
+                        ulong keep = ((c >> 15) & 0x0001_0001_0001_0001UL) * 0xFFFF;
+                        ref ulong d = ref Unsafe.Add(ref dst, i);
+                        d = (d & keep) | (c & ~keep);
+                    }
+                    continue;
+                }
+                for (int i = 0; i < Lcd.Width / 4; i++)
+                {
+                    // The window bytes of the four pixels: bit bg of each, spread to a 16-bit lane.
+                    ulong shown = (Unsafe.Add(ref window, i) >> bg) & 0x0101_0101u;
+                    shown = (shown | (shown << 16)) & 0x0000_FFFF_0000_FFFFUL;
+                    shown = (shown | (shown << 8)) & 0x00FF_00FF_00FF_00FFUL;
+                    ulong c = Unsafe.Add(ref src, i);
+                    ulong keep = ((((c >> 15) & 0x0001_0001_0001_0001UL) | (shown ^ 0x0001_0001_0001_0001UL))) * 0xFFFF;
+                    ref ulong d = ref Unsafe.Add(ref dst, i);
+                    d = (d & keep) | (c & ~keep);
                 }
             }
-            if (!showObj) continue;
+            if ((objPriorities & (1 << priority)) == 0) continue;
             ushort[] objColor = obj.Color;
-            byte[] objPriority = obj.Priority;
-            for (int x = 0; x < line.Length; x++)
+            byte[] objPriority = obj.Priority, control = _window;
+            int objShown = windows ? 1 << Obj : 0; // without windows every _window byte passes the test below
+            for (int x = 0; x < line.Length && x < objColor.Length && x < objPriority.Length && x < control.Length; x++)
             {
                 ushort c = objColor[x];
-                if (objPriority[x] == priority && (c & BgLine.Transparent) == 0) line[x] = c;
+                if (objPriority[x] == priority && (c & BgLine.Transparent) == 0 && (control[x] & objShown) == objShown)
+                    line[x] = c;
             }
         }
 
