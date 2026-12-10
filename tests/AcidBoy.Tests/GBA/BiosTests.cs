@@ -218,6 +218,70 @@ public class BiosTests
     }
 
     [Fact]
+    public void RegisterRamReset_Of_The_Other_Registers_Leaves_The_Affine_Backgrounds_At_The_Identity()
+    {
+        _io.Write16(0x008, 0x1234); // BG0CNT
+        _io.Write16(0x022, 0x5678); // BG2PB
+
+        Swi(0x01, 0x80);
+
+        Assert.Equal(0, _io.Read16(0x008));
+        Assert.Equal(0, _io.Read16(0x022));
+        foreach (uint offset in new uint[] { 0x020, 0x026, 0x030, 0x036 })
+            Assert.Equal(0x100, _io.Read16(offset));
+    }
+
+    [Fact]
+    public void SoundBias_Sets_The_Level_And_Keeps_The_Resolution_Bits()
+    {
+        _io.Write16(0x088, 0xC123);
+        Swi(0x19, 1);
+        Assert.Equal(0xC200, _io.Read16(0x088));
+        Swi(0x19, 0);
+        Assert.Equal(0xC000, _io.Read16(0x088));
+    }
+
+    [Theory]
+    [InlineData(180, 0x10000u)]
+    [InlineData(168, 0x8000u)]
+    [InlineData(156, 0x4000u)]
+    [InlineData(192, 0x20000u)]
+    public void MidiKey2Freq_Halves_The_Rate_Every_Octave_Below_Key_180(int key, uint rate)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(_bus.Ewram.AsSpan(0x104), 0x10000);
+        Assert.Equal(rate, Swi(0x1F, 0x02000100, (uint)key, 0)[0]);
+    }
+
+    [Fact]
+    public void MidiKey2Freq_Reads_The_Bios_Without_Its_Protection()
+    {
+        uint word = BinaryPrimitives.ReadUInt32LittleEndian(_bus.Bios.AsSpan(0x18));
+        Assert.NotEqual(0u, word);
+        Assert.Equal(word, Swi(0x1F, 0x14, 180, 0)[0]);
+    }
+
+    [Theory]
+    [InlineData(0x1A)]
+    [InlineData(0x1B)]
+    [InlineData(0x1C)]
+    [InlineData(0x1D)]
+    [InlineData(0x1E)]
+    [InlineData(0x28)]
+    [InlineData(0x29)]
+    public void The_Sound_Driver_Swis_Do_Nothing(int function)
+    {
+        var r = Swi(function, 0x02000000, 2, 3);
+        Assert.Equal([0x02000000u, 2u, 3u], r[..3]);
+        Assert.Equal(0, _bus.Ewram[0]);
+    }
+
+    [Fact]
+    public void MultiBoot_Fails()
+    {
+        Assert.Equal(1u, Swi(0x25, 0x02000000, 1)[0]);
+    }
+
+    [Fact]
     public void A_Swi_Leaves_The_Bios_Latch_The_Real_Bios_Would()
     {
         _bus.Read32(0x08000000, Access.Code);
@@ -228,7 +292,7 @@ public class BiosTests
     [Fact]
     public void Unknown_Swis_Return_Without_Doing_Anything()
     {
-        var r = Swi(0x11, 1, 2, 3);
+        var r = Swi(0x2A, 1, 2, 3); // SoundGetJumpList
         Assert.Equal([1u, 2u, 3u], r[..3]);
     }
 
