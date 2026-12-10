@@ -27,10 +27,10 @@ internal static class GameInfoUpdater
             var database = s_database ??= new GameDatabase(Http, App.Library.CacheDirectory);
             foreach (var game in App.Library.Games.Where(g => !g.InfoChecked).ToList())
             {
-                // Parsing the databases takes a moment, so it stays off the main thread.
-                var info = await Task.Run(() => database.LookUpAsync(game.Sha1));
+                // The game's console picks the database (a GBA game reads only the GBA one). Parsing the databases takes a moment, so it stays off the main thread.
+                var info = await Task.Run(() => database.LookUpAsync(game.Sha1, game.Platform));
                 // Not listed (another dump or revision): a No-Intro style file name can still find the box art.
-                var art = info ?? await Task.Run(() => database.LookUpByFileNameAsync(game.FileName));
+                var art = info ?? await Task.Run(() => database.LookUpByFileNameAsync(game.FileName, game.Platform));
                 if (art is not null && await database.DownloadCoverAsync(art) is { } cover)
                 {
                     string path = App.Library.CoverPath(game);
