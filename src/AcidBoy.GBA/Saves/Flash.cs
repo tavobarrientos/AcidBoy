@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA.Saves;
 
 /// <summary>
@@ -104,6 +106,36 @@ public sealed class Flash : ISaveChip
         _phase = Phase.Ready;
         _idMode = _erasePrepared = _programNext = _bankNext = false;
         _bankBase = 0;
+    }
+
+    /// <summary>The data and the command in progress; loading marks the data dirty.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("FLSH", 1);
+        writer.Write(_data);
+        writer.Write((int)_phase);
+        writer.Write(_idMode);
+        writer.Write(_erasePrepared);
+        writer.Write(_programNext);
+        writer.Write(_bankNext);
+        writer.Write(_bankBase);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("FLSH", 1);
+        reader.ReadInto<byte>(_data);
+        int phase = reader.ReadInt32();
+        _phase = phase is >= (int)Phase.Ready and <= (int)Phase.Got55 ? (Phase)phase : Phase.Ready;
+        _idMode = reader.ReadBool();
+        _erasePrepared = reader.ReadBool();
+        _programNext = reader.ReadBool();
+        _bankNext = reader.ReadBool();
+        int bankBase = reader.ReadInt32();
+        _bankBase = bankBase == BankSize && _data.Length > BankSize ? BankSize : 0;
+        reader.EndChunk();
+        Dirty = true;
     }
 
     private void Store(int offset, byte value)

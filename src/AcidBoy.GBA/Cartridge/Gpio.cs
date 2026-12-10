@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA;
 
 /// <summary>A chip wired to the game pak's GPIO pins, such as the <see cref="Rtc"/>.</summary>
@@ -40,6 +42,25 @@ public sealed class Gpio : IGpioDevice
         ControlOffset => (ushort)_control,
         _ => 0,
     };
+
+    /// <summary>The port's latches; the chip on it saves its own state.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("GPIO", 1);
+        writer.Write(_data);
+        writer.Write(_direction);
+        writer.Write(_control);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("GPIO", 1);
+        _data = reader.ReadInt32() & 0xF;
+        _direction = reader.ReadInt32() & 0xF;
+        _control = reader.ReadInt32() & 1;
+        reader.EndChunk();
+    }
 
     public void Write(uint offset, ushort value)
     {

@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA;
 
 /// <summary>
@@ -57,6 +59,9 @@ public sealed class Rtc : IGpioChip
 
     int IGpioChip.Output => _output;
 
+    /// <summary>True while a command is being sent or answered (for tests).</summary>
+    internal bool InTransfer => _phase is Phase.Command or Phase.Receive or Phase.Send;
+
     void IGpioChip.PinsChanged(int pins)
     {
         bool sck = (pins & Sck) != 0, cs = (pins & Cs) != 0;
@@ -98,6 +103,49 @@ public sealed class Rtc : IGpioChip
                 ByteReceived(value);
             }
         }
+    }
+
+    /// <summary>
+    /// The transfer in progress, the control register and the game's adjustment of the clock (an offset from the
+    /// host's time, so a state loaded later shows the time then, plus the game's adjustment).
+    /// </summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("RTC ", 1);
+        writer.Write(_buffer);
+        writer.Write((int)_phase);
+        writer.Write(_sck);
+        writer.Write(_cs);
+        writer.Write(_bit);
+        writer.Write(_shift);
+        writer.Write(_register);
+        writer.Write(_index);
+        writer.Write(_length);
+        writer.Write(_output);
+        writer.Write(_offset.Ticks);
+        writer.Write(Control);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("RTC ", 1);
+        reader.ReadInto<byte>(_buffer);
+        int phase = reader.ReadInt32();
+        _phase = phase is >= (int)Phase.Idle and <= (int)Phase.Ignore ? (Phase)phase : Phase.Idle;
+        _sck = reader.ReadBool();
+        _cs = reader.ReadBool();
+        _bit = reader.ReadInt32() & 7;
+        _shift = reader.ReadInt32() & 0xFF;
+        _register = reader.ReadInt32() & 7;
+        int index = reader.ReadInt32();
+        _length = Math.Clamp(reader.ReadInt32(), 0, _buffer.Length);
+        // Sending may run past the answer (it reads 0xFF there); receiving stays inside the buffer.
+        _index = _phase == Phase.Receive ? Math.Clamp(index, 0, Math.Max(_length - 1, 0)) : Math.Max(index, 0);
+        _output = reader.ReadInt32() & Sio;
+        _offset = TimeSpan.FromTicks(reader.ReadInt64());
+        Control = reader.ReadByte();
+        reader.EndChunk();
     }
 
     private void PresentBit()
