@@ -3,10 +3,10 @@ using System.Buffers.Binary;
 namespace AcidBoy.GBA.Bios;
 
 /// <summary>
-/// High-level emulation of the BIOS's SWIs (GBATEK "BIOS Functions"), used when no BIOS file is given. Functions
-/// not emulated yet (decompression, sound, MidiKey2Freq...) log once and return.
+/// High-level emulation of the BIOS's SWIs (GBATEK "BIOS Functions"), used when no BIOS file is given. The sound
+/// driver SWIs do nothing (games bring their own driver), and functions not emulated log once and return.
 /// </summary>
-public sealed class HleBios : ISwiHandler
+public sealed partial class HleBios : ISwiHandler
 {
     /// <summary>What GetBiosChecksum returns for the GBA BIOS.</summary>
     public const uint Checksum = 0xBAAE187F;
@@ -81,16 +81,55 @@ public sealed class HleBios : ISwiHandler
                 break;
             case 0x0E: BgAffineSet(r[0], r[1], (int)r[2]); break;
             case 0x0F: ObjAffineSet(r[0], r[1], (int)r[2], r[3]); break;
-            default:
-                if (!_reported[function & 0xFF])
-                {
-                    _reported[function & 0xFF] = true;
-                    Console.Error.WriteLine($"GBA BIOS: SWI 0x{function:X2} is not emulated yet; it does nothing.");
-                }
+            case 0x10: BitUnPack(r[0], r[1], r[2]); break;
+            case 0x11: Lz77UnComp(r[0], r[1], vram: false); break;
+            case 0x12: Lz77UnComp(r[0], r[1], vram: true); break;
+            case 0x13: HuffUnComp(r[0], r[1]); break;
+            case 0x14: RlUnComp(r[0], r[1], vram: false); break;
+            case 0x15: RlUnComp(r[0], r[1], vram: true); break;
+            case 0x16: Diff8UnFilter(r[0], r[1], vram: false); break;
+            case 0x17: Diff8UnFilter(r[0], r[1], vram: true); break;
+            case 0x18: Diff16UnFilter(r[0], r[1]); break;
+            case 0x19: SoundBias(r[0]); break;
+            case 0x1A or 0x1B or 0x1C or 0x1D or 0x1E or 0x28 or 0x29:
+                Report(function, "is the BIOS sound driver, which games replace with their own; it does nothing");
                 break;
+            case 0x1F: r[0] = MidiKey2Freq(r[0], (byte)r[1], (byte)r[2]); break;
+            case 0x25: r[0] = 1; break; // MultiBoot: there is no link cable to boot a slave over, so it fails
+            default: Report(function, "is not emulated yet; it does nothing"); break;
         }
         _bus.BiosLatch = LatchAfterSwi;
         return true;
+    }
+
+    private void Report(int function, string what)
+    {
+        if (_reported[function & 0xFF]) return;
+        _reported[function & 0xFF] = true;
+        Console.Error.WriteLine($"GBA BIOS: SWI 0x{function:X2} {what}.");
+    }
+
+    /// <summary>SWI 19h: sets SOUNDBIAS's level to 0x000 (r0 = 0) or 0x200 at once (the BIOS ramps it), keeping bits 10-15.</summary>
+    private void SoundBias(uint level)
+    {
+        ushort bias = _io.Read16(SoundBiasOffset);
+        _io.Write16(SoundBiasOffset, (ushort)((bias & ~0x3FF) | (level != 0 ? 0x200 : 0)));
+    }
+
+    private const uint SoundBiasOffset = 0x088;
+
+    /// <summary>
+    /// SWI 1Fh: the sample rate for MIDI key <paramref name="key"/> with fine adjustment <paramref name="fine"/>
+    /// (1/256 halftones) of the wave whose rate is the word at <paramref name="wave"/> + 4. That read isn't BIOS
+    /// protected, which games and test ROMs use to read the BIOS (GBATEK "BIOS Sound Functions").
+    /// </summary>
+    private uint MidiKey2Freq(uint wave, byte key, byte fine)
+    {
+        uint at = wave + 4;
+        uint rate = at < GbaBus.BiosSize
+            ? (uint)(_bus.Peek(at & ~3u) | _bus.Peek((at & ~3u) + 1) << 8 | _bus.Peek((at & ~3u) + 2) << 16 | _bus.Peek((at & ~3u) + 3) << 24)
+            : _bus.Read32(at, Access.NonSequential);
+        return BiosMath.MidiKey2Freq(rate, key, fine);
     }
 
     private static void Div(uint[] r, int numerator, int denominator)
@@ -154,12 +193,21 @@ public sealed class HleBios : ISwiHandler
         }
         if ((flags & 0x40) != 0)
         {
-            ClearIo(0x060, 0x0AE);
+            // The FIFOs are emptied rather than written with zeros, which would queue silent samples.
+            ClearIo(0x060, 0x09E);
+            _io.Write16(0x082, 0x8800); // SOUNDCNT_H: reset FIFO A and B
+            _io.Write16(0x082, 0);
+            ClearIo(0x0A8, 0x0AE);
             _io.Write16(0x088, 0x0200); // SOUNDBIAS
         }
         if ((flags & 0x80) != 0)
         {
             ClearIo(0x002, 0x05E);
+            // The affine BGs' PA and PD come back as 1.0 (0x100), the identity.
+            _io.Write16(0x020, 0x100);
+            _io.Write16(0x026, 0x100);
+            _io.Write16(0x030, 0x100);
+            _io.Write16(0x036, 0x100);
             ClearIo(0x0B0, 0x0DE);
             ClearIo(0x100, 0x10E);
             ClearIo(0x200, 0x20A); // IE, IF (writing 0 leaves it), WAITCNT, IME; HALTCNT is left alone

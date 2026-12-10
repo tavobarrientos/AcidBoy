@@ -1,0 +1,103 @@
+namespace AcidBoy.GBA.Audio;
+
+/// <summary>
+/// The Direct Sound FIFOs A and B (GBATEK "GBA Sound Channel A and B - DMA Sound"): FIFO_A (0x0A0-0x0A2) and FIFO_B
+/// (0x0A4-0x0A6) queue up to 32 signed 8-bit samples each. On each overflow of the timer SOUNDCNT_H (0x082) selects for
+/// it (bit 10 for A, bit 14 for B), a FIFO plays its oldest sample; when 16 bytes or fewer are left it asks
+/// DMA1/DMA2 for 16 more. The samples go nowhere until there is sound output; this keeps the games' sound drivers,
+/// which wait on those DMAs, running.
+/// </summary>
+public sealed class DirectSound
+{
+    public const uint SoundCntH = 0x082, FifoA = 0x0A0, FifoB = 0x0A4;
+
+    /// <summary>The FIFOs' addresses, as sound DMAs name them as their destination.</summary>
+    public const uint FifoAAddress = 0x0400_0000 + FifoA, FifoBAddress = 0x0400_0000 + FifoB;
+
+    public const int FifoSize = 32;
+
+    /// <summary>A FIFO holding this many bytes or fewer asks for a DMA.</summary>
+    public const int RefillLevel = 16;
+
+    // SOUNDCNT_H: bits 11 and 15 reset the FIFOs and read 0; bits 4-7 don't exist.
+    private const ushort Readable = 0x770F, ResetA = 0x0800, ResetB = 0x8000, TimerA = 0x0400, TimerB = 0x4000;
+
+    private readonly Dma _dma;
+    private readonly Fifo _a = new(), _b = new();
+    private ushort _control;
+
+    public DirectSound(IoRegisters io, Timers timers, Dma dma)
+    {
+        _dma = dma;
+        io.Register(SoundCntH, () => _control, (v, m) => WriteControl(IoRegisters.Merge(_control, v, m), (ushort)(v & m)));
+        io.Register(FifoA, null, (v, m) => _a.Write(v, m));
+        io.Register(FifoA + 2, null, (v, m) => _a.Write(v, m));
+        io.Register(FifoB, null, (v, m) => _b.Write(v, m));
+        io.Register(FifoB + 2, null, (v, m) => _b.Write(v, m));
+        timers.Overflow += OnTimerOverflow;
+    }
+
+    /// <summary>SOUNDCNT_H as it reads.</summary>
+    public ushort Control => _control;
+
+    /// <summary>The bytes queued in FIFO A (channel 0) or B (channel 1).</summary>
+    public int Count(int channel) => (channel == 0 ? _a : _b).Count;
+
+    /// <summary>The sample FIFO A (channel 0) or B (channel 1) played last.</summary>
+    public sbyte Sample(int channel) => (channel == 0 ? _a : _b).Current;
+
+    private void WriteControl(ushort value, ushort written)
+    {
+        _control = (ushort)(value & Readable);
+        if ((written & ResetA) != 0) _a.Clear();
+        if ((written & ResetB) != 0) _b.Clear();
+    }
+
+    private void OnTimerOverflow(int timer)
+    {
+        if (timer > 1) return;
+        if (((_control & TimerA) != 0 ? 1 : 0) == timer && _a.Play()) _dma.RequestFifo(FifoAAddress);
+        if (((_control & TimerB) != 0 ? 1 : 0) == timer && _b.Play()) _dma.RequestFifo(FifoBAddress);
+    }
+
+    /// <summary>A 32-byte queue, filled by halfword (or byte) writes, low byte first.</summary>
+    private sealed class Fifo
+    {
+        private readonly sbyte[] _bytes = new sbyte[FifoSize];
+        private int _head;
+
+        public int Count { get; private set; }
+        public sbyte Current { get; private set; }
+
+        public void Write(ushort value, ushort mask)
+        {
+            if ((mask & 0x00FF) != 0) Push((byte)value);
+            if ((mask & 0xFF00) != 0) Push((byte)(value >> 8));
+        }
+
+        private void Push(byte value)
+        {
+            if (Count == FifoSize) return; // full: the byte is lost
+            _bytes[(_head + Count) % FifoSize] = (sbyte)value;
+            Count++;
+        }
+
+        /// <summary>Plays the next sample, if any; true when the FIFO wants a refill.</summary>
+        public bool Play()
+        {
+            if (Count > 0)
+            {
+                Current = _bytes[_head];
+                _head = (_head + 1) % FifoSize;
+                Count--;
+            }
+            return Count <= RefillLevel;
+        }
+
+        public void Clear()
+        {
+            _head = 0;
+            Count = 0;
+        }
+    }
+}
