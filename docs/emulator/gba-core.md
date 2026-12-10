@@ -454,8 +454,7 @@ Phone, Samsung Galaxy A17 (mid-range arm64), Release build, the automation port'
 | Full AOT | 4.45 | 3.64 | 1.07 | 0.97 |
 | Full AOT, first CPU and video changes | 5.43 | 4.86 | 1.15 | 1.09 |
 | Full AOT through LLVM, the same changes | 12.31 | 8.68 | 2.46 | 2.34 |
-
-<!-- TODO: the phone numbers with every phase 6 change merged (the last row predates the later CPU, bus and video work). -->
+| Full AOT through LLVM, every phase 6 change | 38.22 | 9.86 | 4.53 | 4.19 |
 
 Full AOT alone is no faster than profiled AOT (Mono's AOT code is about as fast as its JIT); LLVM is what doubles the
 speed. Played at its normal pace with sound, Emerald holds 59.7 frames per second (the GBA's rate) on that phone with
