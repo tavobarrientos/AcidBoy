@@ -8,8 +8,8 @@ namespace AcidBoy.Mobile.Game;
 /// <summary>
 /// The automation port of a build made with <c>-p:AcidBoyAutomation=true</c>: one <see cref="AutomationServer"/> for
 /// the app's life, driving the game being played, plus <c>load PATH</c>, which adds a game file to the library
-/// (a path the app reads without permissions, such as its own <c>Android/data/&lt;app id&gt;/files</c>, where
-/// <c>adb push</c> can write) and plays it in place of any game open.
+/// (a path the app reads without permissions, such as its own <c>Android/data/&lt;app id&gt;/files</c>, which it
+/// creates at start and where <c>adb push</c> can write) and plays it in place of any game open.
 /// </summary>
 internal static class AutomationHub
 {
@@ -21,6 +21,10 @@ internal static class AutomationHub
     public static void Start()
     {
         if (s_server is not null) return;
+#if ANDROID
+        // Creates Android/data/<app id>/files as the app's own; one made first by adb's shell user can't be read here.
+        Android.App.Application.Context.GetExternalFilesDir(null);
+#endif
         try { s_server = new AutomationServer(() => s_host, LoadAsync); }
         catch (System.Net.Sockets.SocketException e) { System.Diagnostics.Debug.WriteLine($"AcidBoy: automation port unavailable: {e.Message}"); }
     }
