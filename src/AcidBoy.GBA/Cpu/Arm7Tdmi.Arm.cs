@@ -4,69 +4,82 @@ namespace AcidBoy.GBA;
 
 // The ARM instruction set (GBATEK "ARM Instruction Set"). The table is indexed by opcode bits 27-20 and 7-4.
 // Handlers run with R15 = the instruction's address + 8 and the next fetch already done.
-public sealed partial class Arm7Tdmi
+public sealed unsafe partial class Arm7Tdmi
 {
-    private static readonly Action<Arm7Tdmi, uint>[] s_arm = BuildArmTable();
+    // Function pointers to static methods: one indirect call per instruction, with no delegate or closure.
+    private static readonly delegate*<Arm7Tdmi, uint, void>[] s_arm = BuildArmTable();
 
-    private static Action<Arm7Tdmi, uint>[] BuildArmTable()
+    private static delegate*<Arm7Tdmi, uint, void>[] BuildArmTable()
     {
-        var table = new Action<Arm7Tdmi, uint>[4096];
+        var table = new delegate*<Arm7Tdmi, uint, void>[4096];
         for (int i = 0; i < table.Length; i++) table[i] = DecodeArm(i >> 4, i & 0xF);
         return table;
     }
 
     /// <summary>Picks the handler for opcode bits 27-20 (<paramref name="hi"/>) and 7-4 (<paramref name="lo"/>).</summary>
-    private static Action<Arm7Tdmi, uint> DecodeArm(int hi, int lo)
+    private static delegate*<Arm7Tdmi, uint, void> DecodeArm(int hi, int lo)
     {
         switch (hi >> 5)
         {
             case 0:
-                if (hi == 0x12 && lo == 0x1) return static (c, op) => c.ArmBranchExchange(op);
+                if (hi == 0x12 && lo == 0x1) return &OpArmBranchExchange;
                 if (lo == 0x9)
                 {
-                    if ((hi & 0xFC) == 0x00) return static (c, op) => c.ArmMultiply(op);
-                    if ((hi & 0xF8) == 0x08) return static (c, op) => c.ArmMultiplyLong(op);
-                    if ((hi & 0xFB) == 0x10) return static (c, op) => c.ArmSwap(op);
-                    return static (c, _) => c.UndefinedInstruction();
+                    if ((hi & 0xFC) == 0x00) return &OpArmMultiply;
+                    if ((hi & 0xF8) == 0x08) return &OpArmMultiplyLong;
+                    if ((hi & 0xFB) == 0x10) return &OpArmSwap;
+                    return &OpUndefined;
                 }
-                if ((lo & 0x9) == 0x9) return static (c, op) => c.ArmHalfwordTransfer(op);
+                if ((lo & 0x9) == 0x9) return &OpArmHalfwordTransfer;
                 if ((hi & 0x19) == 0x10)
                 {
                     // TST/TEQ/CMP/CMN without S: the PSR transfer space.
-                    if (lo == 0 && (hi & 0xFB) == 0x10) return static (c, op) => c.ArmMrs(op);
-                    if (lo == 0 && (hi & 0xFB) == 0x12) return static (c, op) => c.ArmMsr(op, c._r[op & 0xF]);
-                    return static (c, _) => c.UndefinedInstruction();
+                    if (lo == 0 && (hi & 0xFB) == 0x10) return &OpArmMrs;
+                    if (lo == 0 && (hi & 0xFB) == 0x12) return &OpArmMsrRegister;
+                    return &OpUndefined;
                 }
-                return (lo & 1) == 0
-                    ? static (c, op) => c.ArmDataShiftImmediate(op)
-                    : static (c, op) => c.ArmDataShiftRegister(op);
+                return (lo & 1) == 0 ? &OpArmDataShiftImmediate : &OpArmDataShiftRegister;
             case 1:
                 if ((hi & 0x19) == 0x10)
                 {
-                    if ((hi & 0xFB) == 0x32)
-                        return static (c, op) => c.ArmMsr(op, BitOperations.RotateRight(op & 0xFF, (int)((op >> 7) & 0x1E)));
-                    return static (c, _) => c.UndefinedInstruction();
+                    if ((hi & 0xFB) == 0x32) return &OpArmMsrImmediate;
+                    return &OpUndefined;
                 }
-                return static (c, op) => c.ArmDataImmediate(op);
+                return &OpArmDataImmediate;
             case 2:
-                return static (c, op) => c.ArmSingleTransfer(op);
+                return &OpArmSingleTransfer;
             case 3:
-                return (lo & 1) != 0
-                    ? static (c, _) => c.UndefinedInstruction()
-                    : static (c, op) => c.ArmSingleTransfer(op);
+                return (lo & 1) != 0 ? &OpUndefined : &OpArmSingleTransfer;
             case 4:
-                return static (c, op) => c.ArmBlockTransfer(op);
+                return &OpArmBlockTransfer;
             case 5:
-                return static (c, op) => c.ArmBranch(op);
+                return &OpArmBranch;
             case 6:
                 // Coprocessor data transfers: the GBA has no coprocessor, so they are undefined.
-                return static (c, _) => c.UndefinedInstruction();
+                return &OpUndefined;
             default:
-                return (hi & 0x10) != 0
-                    ? static (c, op) => c.SoftwareInterrupt((int)((op >> 16) & 0xFF), c._r[15] - 4)
-                    : static (c, _) => c.UndefinedInstruction();
+                return (hi & 0x10) != 0 ? &OpArmSoftwareInterrupt : &OpUndefined;
         }
     }
+
+    private static void OpUndefined(Arm7Tdmi c, uint op) => c.UndefinedInstruction();
+    private static void OpArmBranchExchange(Arm7Tdmi c, uint op) => c.ArmBranchExchange(op);
+    private static void OpArmMultiply(Arm7Tdmi c, uint op) => c.ArmMultiply(op);
+    private static void OpArmMultiplyLong(Arm7Tdmi c, uint op) => c.ArmMultiplyLong(op);
+    private static void OpArmSwap(Arm7Tdmi c, uint op) => c.ArmSwap(op);
+    private static void OpArmHalfwordTransfer(Arm7Tdmi c, uint op) => c.ArmHalfwordTransfer(op);
+    private static void OpArmMrs(Arm7Tdmi c, uint op) => c.ArmMrs(op);
+    private static void OpArmMsrRegister(Arm7Tdmi c, uint op) => c.ArmMsr(op, c._r[op & 0xF]);
+    private static void OpArmMsrImmediate(Arm7Tdmi c, uint op) =>
+        c.ArmMsr(op, BitOperations.RotateRight(op & 0xFF, (int)((op >> 7) & 0x1E)));
+    private static void OpArmDataShiftImmediate(Arm7Tdmi c, uint op) => c.ArmDataShiftImmediate(op);
+    private static void OpArmDataShiftRegister(Arm7Tdmi c, uint op) => c.ArmDataShiftRegister(op);
+    private static void OpArmDataImmediate(Arm7Tdmi c, uint op) => c.ArmDataImmediate(op);
+    private static void OpArmSingleTransfer(Arm7Tdmi c, uint op) => c.ArmSingleTransfer(op);
+    private static void OpArmBlockTransfer(Arm7Tdmi c, uint op) => c.ArmBlockTransfer(op);
+    private static void OpArmBranch(Arm7Tdmi c, uint op) => c.ArmBranch(op);
+    private static void OpArmSoftwareInterrupt(Arm7Tdmi c, uint op) =>
+        c.SoftwareInterrupt((int)((op >> 16) & 0xFF), c._r[15] - 4);
 
     // --- Data processing -------------------------------------------------------------------------------------
 
