@@ -18,7 +18,7 @@ games and saves. APKs from before the first release, or from the **Mobile app** 
 games and saves, so back them up first.
 
 **Speed.** The Android release is compiled ahead of time through LLVM, so Game Boy Advance games run at full speed
-on a mid-range phone: on a Samsung Galaxy A17, Pokémon Emerald runs at about 2.5 times real time or more when
+on a mid-range phone: on a Samsung Galaxy A17, Pokémon Emerald runs at about 4.5 times real time when
 unthrottled, and holds the GBA's 59.7 frames per second with no sound dropouts when played normally. Game Boy games
 have even more headroom. Numbers per build: [Game Boy Advance core](gba-core.md#performance).
 
