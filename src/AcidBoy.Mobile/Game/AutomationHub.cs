@@ -49,10 +49,16 @@ internal static class AutomationHub
         if (new FileInfo(path).Length > MaxRomSize) throw new InvalidDataException("This file is larger than any supported ROM.");
         byte[] rom = await File.ReadAllBytesAsync(path);
         var game = App.Library.Add(rom, Path.GetFileName(path));
-        if (s_page is { } open) await open.CloseAsync();
+        var navigation = Application.Current!.Windows[0].Page!.Navigation;
+        if (s_page is { } open)
+        {
+            // Pages opened over the game (Settings, the link page) go first: quitting pops the page on top.
+            while (navigation.NavigationStack.Contains(open) && !ReferenceEquals(navigation.NavigationStack[^1], open))
+                await navigation.PopAsync(animated: false);
+            await open.CloseAsync();
+        }
         var session = App.Library.Open(game, MobileSettings.EmulatorOptions(AudioSinks.SampleRate));
         App.Library.MarkPlayed(game);
-        var navigation = Application.Current!.Windows[0].Page!.Navigation;
         await navigation.PushAsync(new PlayPage(game, session));
         return $"loaded {game.Sha1} {game.DisplayName}";
     });
