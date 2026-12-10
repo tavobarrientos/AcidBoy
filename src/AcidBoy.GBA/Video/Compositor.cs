@@ -2,18 +2,53 @@ namespace AcidBoy.GBA.Video;
 
 /// <summary>
 /// Picks each pixel's layer and applies windows and color effects. GBATEK "LCD I/O Window Feature" and "LCD I/O
-/// Color Special Effects". CONTRACT (phase 4, T0): agent C fills in windows, blending and brightness; the stub
-/// shows the frontmost enabled layer by priority.
+/// Color Special Effects".
+/// <para>
+/// Per pixel the top two visible layers are found: the lowest priority value wins, a lower BG number breaks ties
+/// between backgrounds, and a sprite beats backgrounds of its own priority. The backdrop (palette entry 0) is below
+/// everything. Windows decide which layers and whether the color effect show at each pixel; the effect then alpha
+/// blends the top layer with the one right below it, or brightens or darkens it.
+/// </para>
 /// </summary>
 public sealed class Compositor
 {
+    private const ushort ObjEnable = 0x1000, Win0Enable = 0x2000, Win1Enable = 0x4000, ObjWindowEnable = 0x8000;
+    private const ushort AnyWindow = Win0Enable | Win1Enable | ObjWindowEnable;
+
+    /// <summary>Layer numbers, which are also the bits of the window controls and of BLDCNT's targets.</summary>
+    private const int Obj = 4, Backdrop = 5;
+
+    private const int EffectBit = 0x20, AllLayers = 0x3F;
+    private const int EffectNone = 0, EffectAlpha = 1, EffectBrighten = 2, EffectDarken = 3;
+
     private readonly VideoRegisters _regs;
     private readonly byte[] _palette;
+
+    /// <summary>Per-line window control (WININ/WINOUT bits 0-5) for each pixel; filled only when a window is on.</summary>
+    private readonly byte[] _window = new byte[Lcd.Width];
+
+    /// <summary>This line's enabled backgrounds, front to back, and their priorities.</summary>
+    private readonly int[] _order = new int[4], _orderPriority = new int[4];
 
     public Compositor(VideoRegisters regs, byte[] palette)
     {
         _regs = regs;
         _palette = palette;
+    }
+
+    /// <summary>
+    /// The layers (bits 0-4: BG0-3, OBJ) that some window region of <paramref name="line"/> may show: all of them
+    /// when no window is on. Conservative (the outside counts even if the windows cover the whole line); the
+    /// <see cref="Ppu"/> skips rendering the backgrounds it leaves out.
+    /// </summary>
+    internal int VisibleLayers(int line, ushort dispCnt)
+    {
+        if ((dispCnt & AnyWindow) == 0) return 0x1F;
+        int layers = _regs.WinOut; // outside
+        if ((dispCnt & ObjWindowEnable) != 0) layers |= _regs.WinOut >> 8;
+        if ((dispCnt & Win0Enable) != 0 && InsideVertically(_regs.Win0V, line)) layers |= _regs.WinIn;
+        if ((dispCnt & Win1Enable) != 0 && InsideVertically(_regs.Win1V, line)) layers |= _regs.WinIn >> 8;
+        return layers & 0x1F;
     }
 
     /// <summary>
@@ -23,30 +58,168 @@ public sealed class Compositor
     /// </summary>
     public void Compose(int line, ushort dispCnt, int bgEnabled, BgLine[] bgs, bool objEnabled, ObjLine obj, Span<uint> row)
     {
-        // TODO (C): windows (WIN0, WIN1, OBJ window, outside), alpha blending, brighten and darken.
+        // Backgrounds front to back: priority, then BG number (insertion sort of at most four).
+        int count = 0;
+        for (int bg = 0; bg < 4; bg++)
+        {
+            if ((bgEnabled & (1 << bg)) == 0) continue;
+            int priority = _regs.BgCnt[bg] & 3;
+            int at = count++;
+            while (at > 0 && _orderPriority[at - 1] > priority)
+            {
+                _order[at] = _order[at - 1];
+                _orderPriority[at] = _orderPriority[at - 1];
+                at--;
+            }
+            _order[at] = bg;
+            _orderPriority[at] = priority;
+        }
+
+        bool showObj = objEnabled && (dispCnt & ObjEnable) != 0;
+        bool windows = (dispCnt & AnyWindow) != 0;
+        if (windows) FillWindows(line, dispCnt, objEnabled, obj);
+
         ushort backdrop = (ushort)(BackgroundRenderer.ReadHalf(_palette, 0) & 0x7FFF);
+        int bldCnt = _regs.BldCnt;
+        int effect = (bldCnt >> 6) & 3;
+        int firstTargets = bldCnt & AllLayers, secondTargets = (bldCnt >> 8) & AllLayers;
+        int eva = Math.Min(_regs.BldAlpha & 0x1F, 16), evb = Math.Min((_regs.BldAlpha >> 8) & 0x1F, 16);
+        int evy = Math.Min(_regs.BldY & 0x1F, 16);
+
+        int[] order = _order, orderPriority = _orderPriority;
+        ushort[] objColor = obj.Color;
+        byte[] objPriority = obj.Priority, objFlags = obj.Flags;
+
         for (int x = 0; x < row.Length; x++)
         {
-            ushort color = backdrop;
-            int best = 5;
-            if (objEnabled && obj.Color[x] != BgLine.Transparent)
+            int control = windows ? _window[x] : AllLayers;
+
+            ushort top = backdrop, below = backdrop;
+            int topLayer = Backdrop, belowLayer = Backdrop, found = 0;
+
+            bool objHere = showObj && (control & (1 << Obj)) != 0 && (objColor[x] & BgLine.Transparent) == 0;
+            int objPri = objHere ? objPriority[x] : 0;
+
+            for (int i = 0; i < count && found < 2; i++)
             {
-                color = obj.Color[x];
-                best = obj.Priority[x];
-            }
-            for (int bg = 0; bg < 4; bg++)
-            {
-                if ((bgEnabled & (1 << bg)) == 0) continue;
+                int bg = order[i];
+                if ((control & (1 << bg)) == 0) continue;
                 ushort c = bgs[bg].Color[x];
-                if (c == BgLine.Transparent) continue;
-                int priority = _regs.BgCnt[bg] & 3;
-                if (priority < best)
+                if ((c & BgLine.Transparent) != 0) continue;
+                if (objHere && objPri <= orderPriority[i])
                 {
-                    best = priority;
-                    color = c;
+                    objHere = false;
+                    if (found++ == 0) { top = objColor[x]; topLayer = Obj; }
+                    else { below = objColor[x]; belowLayer = Obj; break; }
                 }
+                if (found++ == 0) { top = c; topLayer = bg; }
+                else { below = c; belowLayer = bg; }
+            }
+            if (objHere && found < 2)
+            {
+                if (found == 0) { below = top; belowLayer = topLayer; top = objColor[x]; topLayer = Obj; }
+                else { below = objColor[x]; belowLayer = Obj; }
+            }
+
+            ushort color = top;
+            bool secondBelow = (secondTargets & (1 << belowLayer)) != 0 && topLayer != Backdrop;
+            // A semi-transparent sprite is a first target whatever BLDCNT and the window say (as mGBA does), and
+            // then gets no brightness effect.
+            if (topLayer == Obj && (objFlags[x] & ObjLine.SemiTransparent) != 0 && secondBelow)
+            {
+                color = Blend(top, below, eva, evb);
+            }
+            else if (effect != EffectNone && (control & EffectBit) != 0 && (firstTargets & (1 << topLayer)) != 0)
+            {
+                color = effect switch
+                {
+                    EffectAlpha => secondBelow ? Blend(top, below, eva, evb) : top,
+                    EffectBrighten => Brighten(top, evy),
+                    _ => Darken(top, evy),
+                };
             }
             row[x] = Lcd.Color(color);
         }
+    }
+
+    /// <summary>
+    /// Fills <see cref="_window"/>: outside, then the OBJ window, WIN1 and WIN0 painted over it in rising
+    /// precedence. Each window's range is worked out once for the line.
+    /// </summary>
+    private void FillWindows(int line, ushort dispCnt, bool objEnabled, ObjLine obj)
+    {
+        Array.Fill(_window, (byte)(_regs.WinOut & AllLayers));
+        if ((dispCnt & ObjWindowEnable) != 0 && objEnabled)
+        {
+            byte inside = (byte)((_regs.WinOut >> 8) & AllLayers);
+            bool[] mask = obj.Window;
+            for (int x = 0; x < Lcd.Width; x++)
+                if (mask[x]) _window[x] = inside;
+        }
+        if ((dispCnt & Win1Enable) != 0 && InsideVertically(_regs.Win1V, line))
+            PaintHorizontal(_regs.Win1H, (byte)((_regs.WinIn >> 8) & AllLayers));
+        if ((dispCnt & Win0Enable) != 0 && InsideVertically(_regs.Win0V, line))
+            PaintHorizontal(_regs.Win0H, (byte)(_regs.WinIn & AllLayers));
+    }
+
+    /// <summary>
+    /// WINxH: left is the high byte, right (exclusive) the low byte. Left above right wraps around the line; both ends
+    /// stop at 240.
+    /// </summary>
+    private void PaintHorizontal(ushort winH, byte control)
+    {
+        int left = winH >> 8, right = winH & 0xFF;
+        bool wraps = left > right;
+        left = Math.Min(left, Lcd.Width);
+        right = Math.Min(right, Lcd.Width);
+        var window = _window.AsSpan();
+        if (!wraps)
+        {
+            window[left..right].Fill(control);
+        }
+        else
+        {
+            window[..right].Fill(control);
+            window[left..].Fill(control);
+        }
+    }
+
+    /// <summary>WINxV: top is the high byte, bottom (exclusive) the low byte, with the same wraparound and a 160 limit.</summary>
+    private static bool InsideVertically(ushort winV, int line)
+    {
+        int top = winV >> 8, bottom = winV & 0xFF;
+        bool wraps = top > bottom;
+        top = Math.Min(top, Lcd.Height);
+        bottom = Math.Min(bottom, Lcd.Height);
+        return wraps ? line >= top || line < bottom : line >= top && line < bottom;
+    }
+
+    /// <summary>Alpha blending per 5-bit channel: (first * EVA + second * EVB) / 16, at most 31.</summary>
+    private static ushort Blend(ushort first, ushort second, int eva, int evb)
+    {
+        int r = Math.Min(((first & 31) * eva + (second & 31) * evb) >> 4, 31);
+        int g = Math.Min((((first >> 5) & 31) * eva + ((second >> 5) & 31) * evb) >> 4, 31);
+        int b = Math.Min((((first >> 10) & 31) * eva + ((second >> 10) & 31) * evb) >> 4, 31);
+        return (ushort)(r | (g << 5) | (b << 10));
+    }
+
+    /// <summary>Brightness increase: each channel moves toward 31 by EVY/16 of the distance.</summary>
+    private static ushort Brighten(ushort color, int evy)
+    {
+        int r = color & 31, g = (color >> 5) & 31, b = (color >> 10) & 31;
+        r += ((31 - r) * evy) >> 4;
+        g += ((31 - g) * evy) >> 4;
+        b += ((31 - b) * evy) >> 4;
+        return (ushort)(r | (g << 5) | (b << 10));
+    }
+
+    /// <summary>Brightness decrease: each channel moves toward 0 by EVY/16 of itself.</summary>
+    private static ushort Darken(ushort color, int evy)
+    {
+        int r = color & 31, g = (color >> 5) & 31, b = (color >> 10) & 31;
+        r -= (r * evy) >> 4;
+        g -= (g * evy) >> 4;
+        b -= (b * evy) >> 4;
+        return (ushort)(r | (g << 5) | (b << 10));
     }
 }
