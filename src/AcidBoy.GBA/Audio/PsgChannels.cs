@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA.Audio;
 
 // The four Game Boy sound channels, adapted from the Game Boy core's (AcidBoy.GB/Audio/Channels.cs) for the GBA
@@ -57,6 +59,23 @@ internal abstract class PsgChannel
 
     protected abstract void Trigger();
 
+    /// <summary>Writes the channel's state; each class level adds its own fields after its base's.</summary>
+    public virtual void SaveState(StateWriter writer)
+    {
+        writer.Write(Enabled);
+        writer.Write(DacEnabled);
+        writer.Write(LengthCounter);
+        writer.Write(LengthEnabled);
+    }
+
+    public virtual void LoadState(StateReader reader)
+    {
+        Enabled = reader.ReadBool();
+        DacEnabled = reader.ReadBool();
+        LengthCounter = Math.Clamp(reader.ReadInt32(), 0, MaxLength);
+        LengthEnabled = reader.ReadBool();
+    }
+
     public virtual void PowerOff()
     {
         Enabled = false;
@@ -90,6 +109,26 @@ internal abstract class PsgEnvelopeChannel : PsgChannel
     {
         Volume = _initialVolume;
         _timer = _period == 0 ? 8 : _period;
+    }
+
+    public override void SaveState(StateWriter writer)
+    {
+        base.SaveState(writer);
+        writer.Write(_initialVolume);
+        writer.Write(_increase);
+        writer.Write(_period);
+        writer.Write(_timer);
+        writer.Write(Volume);
+    }
+
+    public override void LoadState(StateReader reader)
+    {
+        base.LoadState(reader);
+        _initialVolume = reader.ReadInt32() & 0xF;
+        _increase = reader.ReadBool();
+        _period = reader.ReadInt32() & 7;
+        _timer = reader.ReadInt32();
+        Volume = reader.ReadInt32() & 0xF;
     }
 
     public void ClockEnvelope()
@@ -194,6 +233,38 @@ internal sealed class PsgSquare : PsgEnvelopeChannel
         _sweepEnabled = _sweepPeriod != 0 || _sweepShift != 0;
         _negateUsed = false;
         if (_sweepShift != 0) CalculateSweep();
+    }
+
+    public override void SaveState(StateWriter writer)
+    {
+        base.SaveState(writer);
+        writer.Write(_duty);
+        writer.Write(_dutyPosition);
+        writer.Write(_frequency);
+        writer.Write(_timer);
+        writer.Write(_sweepPeriod);
+        writer.Write(_sweepNegate);
+        writer.Write(_sweepShift);
+        writer.Write(_sweepTimer);
+        writer.Write(_shadowFrequency);
+        writer.Write(_sweepEnabled);
+        writer.Write(_negateUsed);
+    }
+
+    public override void LoadState(StateReader reader)
+    {
+        base.LoadState(reader);
+        _duty = reader.ReadInt32() & 3;
+        _dutyPosition = reader.ReadInt32() & 7;
+        _frequency = reader.ReadInt32() & 0x7FF;
+        _timer = reader.ReadInt64();
+        _sweepPeriod = reader.ReadInt32() & 7;
+        _sweepNegate = reader.ReadBool();
+        _sweepShift = reader.ReadInt32() & 7;
+        _sweepTimer = reader.ReadInt32();
+        _shadowFrequency = reader.ReadInt32() & 0xFFF;
+        _sweepEnabled = reader.ReadBool();
+        _negateUsed = reader.ReadBool();
     }
 
     public void ClockSweep()
@@ -331,6 +402,34 @@ internal sealed class PsgWave : PsgChannel
         _position = 0;
     }
 
+    public override void SaveState(StateWriter writer)
+    {
+        base.SaveState(writer);
+        writer.Write(WaveRam);
+        writer.Write(_twoBanks);
+        writer.Write(_bank);
+        writer.Write(_volumeCode);
+        writer.Write(_force75);
+        writer.Write(_frequency);
+        writer.Write(_timer);
+        writer.Write(_position);
+        writer.Write(_sample);
+    }
+
+    public override void LoadState(StateReader reader)
+    {
+        base.LoadState(reader);
+        reader.ReadInto<byte>(WaveRam);
+        _twoBanks = reader.ReadBool();
+        _bank = reader.ReadInt32() & 1;
+        _volumeCode = reader.ReadInt32() & 3;
+        _force75 = reader.ReadBool();
+        _frequency = reader.ReadInt32() & 0x7FF;
+        _timer = reader.ReadInt64();
+        _position = reader.ReadInt32() & 63;
+        _sample = reader.ReadInt32() & 0xF;
+    }
+
     public override void PowerOff()
     {
         base.PowerOff();
@@ -414,6 +513,26 @@ internal sealed class PsgNoise : PsgEnvelopeChannel
                 WriteControl(value, nextStepClocksLength);
                 break;
         }
+    }
+
+    public override void SaveState(StateWriter writer)
+    {
+        base.SaveState(writer);
+        writer.Write(_clockShift);
+        writer.Write(_shortMode);
+        writer.Write(_divisorCode);
+        writer.Write(_timer);
+        writer.Write(_lfsr);
+    }
+
+    public override void LoadState(StateReader reader)
+    {
+        base.LoadState(reader);
+        _clockShift = reader.ReadInt32() & 0xF;
+        _shortMode = reader.ReadBool();
+        _divisorCode = reader.ReadInt32() & 7;
+        _timer = reader.ReadInt64();
+        _lfsr = reader.ReadInt32() & 0x7FFF;
     }
 
     protected override void Trigger()

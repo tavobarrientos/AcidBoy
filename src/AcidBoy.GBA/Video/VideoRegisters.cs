@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA.Video;
 
 /// <summary>
@@ -93,6 +95,59 @@ public sealed class VideoRegisters
         {
             InternalX[i] += Pb[i];
             InternalY[i] += Pd[i];
+        }
+    }
+
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("VREG", 1);
+        writer.Write(BgCnt);
+        writer.Write(BgHofs);
+        writer.Write(BgVofs);
+        writer.Write(Pa);
+        writer.Write(Pb);
+        writer.Write(Pc);
+        writer.Write(Pd);
+        writer.Write(RefX);
+        writer.Write(RefY);
+        writer.Write(InternalX);
+        writer.Write(InternalY);
+        foreach (ushort value in (ReadOnlySpan<ushort>)[Win0H, Win1H, Win0V, Win1V, WinIn, WinOut, Mosaic, BldCnt, BldAlpha, BldY])
+            writer.Write(value);
+        writer.EndChunk();
+    }
+
+    /// <summary>Loads the registers with the masks their writes apply, so a damaged state can't index past the renderers' tables.</summary>
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("VREG", 1);
+        reader.ReadInto<ushort>(BgCnt);
+        reader.ReadInto<ushort>(BgHofs);
+        reader.ReadInto<ushort>(BgVofs);
+        reader.ReadInto<short>(Pa);
+        reader.ReadInto<short>(Pb);
+        reader.ReadInto<short>(Pc);
+        reader.ReadInto<short>(Pd);
+        reader.ReadInto<int>(RefX);
+        reader.ReadInto<int>(RefY);
+        reader.ReadInto<int>(InternalX);
+        reader.ReadInto<int>(InternalY);
+        Win0H = reader.ReadUInt16();
+        Win1H = reader.ReadUInt16();
+        Win0V = reader.ReadUInt16();
+        Win1V = reader.ReadUInt16();
+        WinIn = (ushort)(reader.ReadUInt16() & 0x3F3F);
+        WinOut = (ushort)(reader.ReadUInt16() & 0x3F3F);
+        Mosaic = reader.ReadUInt16();
+        BldCnt = (ushort)(reader.ReadUInt16() & 0x3FFF);
+        BldAlpha = (ushort)(reader.ReadUInt16() & 0x1F1F);
+        BldY = (ushort)(reader.ReadUInt16() & 0x1F);
+        reader.EndChunk();
+        for (int bg = 0; bg < 4; bg++)
+        {
+            BgCnt[bg] &= bg < 2 ? (ushort)0xDFFF : (ushort)0xFFFF;
+            BgHofs[bg] &= 0x1FF;
+            BgVofs[bg] &= 0x1FF;
         }
     }
 
