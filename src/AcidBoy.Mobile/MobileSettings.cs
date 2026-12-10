@@ -67,7 +67,12 @@ public static class MobileSettings
     public static string Skin
     {
         get => Preferences.Default.Get(nameof(Skin), Client.Skins.SkinChoice.Default) is { Length: > 0 } skin ? skin : Client.Skins.SkinChoice.Default;
-        set => Preferences.Default.Set(nameof(Skin), string.IsNullOrWhiteSpace(value) ? Client.Skins.SkinChoice.Default : value);
+        set
+        {
+            // GBA games keep the skin they have now: choosing a skin for all games later doesn't take their L and R away.
+            if (!Preferences.Default.ContainsKey(nameof(SkinGameBoyAdvance))) SkinGameBoyAdvance = SkinGameBoyAdvance;
+            Preferences.Default.Set(nameof(Skin), string.IsNullOrWhiteSpace(value) ? Client.Skins.SkinChoice.Default : value);
+        }
     }
 
     /// <summary>The skin for Game Boy games; empty uses <see cref="Skin"/>.</summary>
@@ -89,7 +94,8 @@ public static class MobileSettings
 
     /// <summary>
     /// The skin for Game Boy Advance games; empty uses <see cref="Skin"/>. Until it is set, GBA games get the built-in
-    /// <see cref="DefaultGameBoyAdvanceSkin"/>, unless the player chose a skin for all games, which then applies to them too.
+    /// <see cref="DefaultGameBoyAdvanceSkin"/>, unless the player had already chosen a skin for all games (before this
+    /// setting existed), which then applies to them too. Setting <see cref="Skin"/> fixes this choice first.
     /// </summary>
     public static string SkinGameBoyAdvance
     {
