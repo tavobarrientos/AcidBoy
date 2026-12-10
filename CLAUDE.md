@@ -21,7 +21,7 @@ dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb   # windo
 dotnet run --project src/AcidBoy.Desktop -c Release -- rom.gb --headless --seconds 30 --screenshot out.png
 dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --headless --seconds 10   # GBA test ROMs (jsmolka)
 dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --benchmark --seconds 10  # emulation speed, runs the full time
-dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app alone; -c Release -t:Run to deploy (Debug runs too slowly on a phone), net10.0-ios on macOS
+dotnet build src/AcidBoy.Mobile -f net10.0-android            # mobile app alone; -c Release -t:Run to deploy (Debug runs too slowly on a phone; Release is full AOT + LLVM, about 6-7 min clean), net10.0-ios on macOS
 dotnet run --project src/server/AcidBoy.AppHost                          # Aspire: PostgreSQL + server on :5280 + dashboard on :15280 (needs Docker)
 docker compose -f src/server/docker-compose.yml up -d && dotnet run --project src/server/AcidBoy.Server   # same, without Aspire
 cd site && npm install && npm run dev                                     # website (landing + docs) on :4321
@@ -106,8 +106,8 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
 - **It is in `Emulators.Default`**, after the Game Boy core, so both apps open `.gba` files. The desktop still accepts
   `--experimental-gba` (it only prints a note, `Options.Notes`); `WithExperimental` is gone.
 - **Timing is driven by the `Scheduler`, not by ticking.**
-  - `Scheduler.Now` counts 16.78 MHz cycles. The bus calls `Advance` with each access's cost, and the CPU reports
-    internal cycles through `IArmBus.Idle`.
+  - `Scheduler.Now` counts 16.78 MHz cycles. The bus calls `Advance` (inlined; it rescans the slots only when the
+    next event moves) with each access's cost, and the CPU reports internal cycles through `IArmBus.Idle`.
   - Components schedule their next event in one slot per `EventId` (LCD HBlank and line end, timer overflows, DMA
     starts, the mixer's sample, the PSG's frame sequencer); handlers get how late they run and reschedule from the
     due time. Nothing allocates per event.
@@ -118,10 +118,22 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   (IME and IE & IF), `WakeLine` (IE & IF, ends a halt) and `IdleUntilNextEvent`. `GbaBus` and the tests' flat
   `TestArmBus` implement it. The CPU rotates misaligned loads itself; the bus reads aligned units. Single STR/STRH
   pass the address unaligned and the bus aligns it, except the 8-bit save region, where it picks the byte stored.
-- **CPU (`Arm7Tdmi`, `Cpu/`):** lookup tables built once of static lambdas (4096 ARM entries by bits 27-20 and 7-4,
-  1024 Thumb entries by bits 15-6), so decoding is one lookup. `R[15]` reads as + 8 / + 4; write it only through
-  `Branch`. A fetch is sequential except after a data access or internal cycles. Keep the step loop free of
-  allocations and LINQ.
+  `GbaBus` reads and writes memory through `Unsafe` on masked offsets, with fast paths for BIOS, EWRAM, IWRAM and ROM.
+- **CPU (`Arm7Tdmi`, `Cpu/`):** tables built once of function pointers to static methods (`delegate*`, hence
+  `AllowUnsafeBlocks` in `AcidBoy.GBA.csproj`: 4096 ARM entries by bits 27-20 and 7-4, 1024 Thumb entries by bits 15-6),
+  so decoding is one lookup and one indirect call, no delegate. The CPU (and DMA) call the sealed `GbaBus` directly
+  (`Cpu/Arm7Tdmi.Bus.cs`), falling back to `IArmBus` for test buses; the IRQ line is cached in `InterruptController`.
+  `R[15]` reads as + 8 / + 4; write it only through `Branch`. A fetch is sequential except after a data access or
+  internal cycles. Keep the step loop free of allocations, LINQ, delegates and interface calls (the phone runs Mono AOT,
+  where they cost far more than on CoreCLR).
+- **Idle-loop skip (`Cpu/Arm7Tdmi.IdleLoop.cs`):** after a branch, when an iteration came back to the same target with
+  the same registers and CPSR and no write, no read other than RAM/ROM, no event, exception, SWI or mode change
+  (`GbaBus.SideEffects`, `Scheduler.EventsRun`), whole iterations up to the next event are skipped with
+  `Scheduler.SkipIdle`. It must stay exact: every event still runs at its own cycle with the CPU at the same point of
+  the loop (`IdleLoopTests` compare skipping on and off). Anything new that can change an iteration's outcome must
+  bump the epoch.
+- **Exact output:** performance changes to the core must keep its output bit-identical (frames, sound, test ROM
+  results, SingleStepTests); check them against recorded output before and after.
 - **IO (`IoRegisters`):** 16-bit registers each component registers handlers for (`Register(offset, read, write)`);
   byte writes arrive as masked halfword writes. Unregistered registers act as plain memory. Adding hardware means
   registering its halfwords; a second registration of one throws.
@@ -135,7 +147,11 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
 - **Video (`Video/`):** `Lcd` keeps the timing and calls `Ppu.RenderLine` at each visible line's HBlank.
   `VideoRegisters` parses 0x008-0x054 (affine reference latches); `BackgroundRenderer` and `SpriteRenderer` fill
   `BgLine`/`ObjLine` (BGR555, bit 15 = transparent; sprites with the OBJ cycle budget); `Compositor` does priority,
-  windows and effects. No allocations per line or pixel; decode per tile row, not per pixel.
+  windows and effects, converting colors through the 32768-entry `Lcd.ColorTable`. Fast paths: lines whose effect
+  changes no pixel (windows allowed) are painted back to front, four pixels per 64-bit word, with semi-transparent
+  sprite pixels redone one by one; full-effect lines keep the per-pixel search. Text backgrounds decode whole tiles
+  into the line and skip empty rows; sprites reject off-line ones first. VRAM reads use `Unsafe` with each bound noted
+  in a comment. No allocations per line or pixel; decode per tile row, not per pixel.
 - **Saves (`Saves/`):** `GbaCartridge.SaveType` from the ROM's ID string; `Sram`, `Flash` (64 KB Panasonic, 128 KB
   Sanyo) and `Eeprom` (width from `Dma.LatchedCount(3)`) behind `ISaveChip`, on `GbaBus.SaveChip` at 0x0D-0x0F.
   `Peek` never moves a chip's state. The `.sav` is the raw chip (mGBA/VBA-M layout); `Dirty` only when data changes;
@@ -211,6 +227,10 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
   http to a development server; Release keeps .NET's exception messages (`UseSystemResourceKeys=false`).
 - `Game/Link/`: `LinkManager` (opens local, Wi-Fi, Bluetooth and online relay links on the page's `EmulatorHost`), `IBleLink`/`BleLinks`
   (GATT host and join behind a `PacketStream`; UUIDs in `BleUuids`), `LinkPlatform` (Android multicast lock).
+- **Release on Android** is a single APK for `android-arm64` and `android-x64` only, fully compiled ahead of time
+  through LLVM (`RunAOTCompilation`, `EnableLLVM`, `AndroidEnableProfiledAot` off): profiled AOT left the emulator
+  cores to Mono's JIT, and LLVM more than doubles their speed over Mono's own code generator (Emerald 1.15x to 2.46x
+  real time on a Galaxy A17). A clean Release build takes about 6-7 minutes; the APK is about 60 MB.
 - GBA games open from the library like Game Boy games (`Emulators.Default`). Link cable and Online stay hidden for
   non-Game Boy games (`PlayPage.CanLink`). The optional GBA BIOS (Settings > Emulation) is copied to
   `AppDataDirectory/bios/gba_bios.bin`; `MobileSettings.HasGbaBios` stores only a flag (the app folder can move on iOS),
