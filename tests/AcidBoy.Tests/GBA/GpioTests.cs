@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.GBA;
 
 namespace AcidBoy.Tests.GBA;
@@ -126,5 +127,15 @@ public class GpioTests
 
         Assert.Equal(0x02, bus.Peek(0x080000C4));
         Assert.Equal(seen, chip.Seen.Count);
+    }
+
+    [Fact]
+    public void A_Console_Puts_The_Clock_On_The_Port_Only_For_Rtc_Games()
+    {
+        var plain = new GameBoyAdvance(GbaCartridge.Load(CartridgeTests.Rom()), new EmulatorOptions());
+        var rtc = new GameBoyAdvance(GbaCartridge.Load(CartridgeTests.Rom(code: "BPEE")), new EmulatorOptions());
+
+        Assert.Null(plain.Bus.Gpio);
+        Assert.IsType<Gpio>(rtc.Bus.Gpio);
     }
 }

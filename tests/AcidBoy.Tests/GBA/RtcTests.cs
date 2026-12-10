@@ -265,4 +265,24 @@ public class RtcTests
 
         Assert.Equal([0x80 | 0x14, 0x07, 0x09], ReadCommand(CmdTime, 3));
     }
+
+    [Theory]
+    [InlineData("AXVE")]
+    [InlineData("AXPJ")]
+    [InlineData("BPEE")]
+    public void Ruby_Sapphire_And_Emerald_Have_The_Clock_By_Game_Code(string code) =>
+        Assert.True(GbaCartridge.Load(CartridgeTests.Rom(code: code)).HasRtc);
+
+    [Fact]
+    public void Other_Games_Have_No_Clock() => Assert.False(GbaCartridge.Load(CartridgeTests.Rom(code: "AACE")).HasRtc);
+
+    [Theory]
+    [InlineData(0x400, true)]
+    [InlineData(0x402, false)] // not word-aligned
+    public void The_Siirtc_Id_String_Marks_A_Clock(int offset, bool expected)
+    {
+        var rom = CartridgeTests.Rom(code: "AACE");
+        "SIIRTC_V001"u8.CopyTo(rom.AsSpan(offset));
+        Assert.Equal(expected, GbaCartridge.Load(rom).HasRtc);
+    }
 }
