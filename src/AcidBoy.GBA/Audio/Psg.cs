@@ -91,7 +91,10 @@ public sealed class Psg
         right = 0;
         if (!_powered) return;
         int enables = _registers[SoundCntL + 1 - FirstRegister];
-        int c1 = Level(_ch1), c2 = Level(_ch2), c3 = Level(_ch3), c4 = Level(_ch4);
+        int c1 = _ch1.DacEnabled ? 2 * _ch1.Output - 15 : 0;
+        int c2 = _ch2.DacEnabled ? 2 * _ch2.Output - 15 : 0;
+        int c3 = _ch3.DacEnabled ? 2 * _ch3.Output - 15 : 0;
+        int c4 = _ch4.DacEnabled ? 2 * _ch4.Output - 15 : 0;
         if ((enables & 0x01) != 0) right += c1;
         if ((enables & 0x02) != 0) right += c2;
         if ((enables & 0x04) != 0) right += c3;
@@ -104,8 +107,6 @@ public sealed class Psg
         right *= (volume & 7) + 1;
         left *= ((volume >> 4) & 7) + 1;
     }
-
-    private static int Level(PsgChannel channel) => channel.DacEnabled ? 2 * channel.Output - 15 : 0;
 
     /// <summary>Runs the channels up to <paramref name="cycle"/>; never goes back.</summary>
     private void CatchUp(long cycle)

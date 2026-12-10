@@ -58,6 +58,22 @@ public sealed class DirectSound
     /// <summary>The sample FIFO A (channel 0) or B (channel 1) played last.</summary>
     public sbyte Sample(int channel) => (channel == 0 ? _a : _b).Current;
 
+    /// <summary>
+    /// Adds both channels' current samples to the sides SOUNDCNT_H enables: x 2 at 100% volume, x 1 at 50%. The same
+    /// as <see cref="Sample"/>, <see cref="FullVolume"/>, <see cref="LeftEnabled"/> and <see cref="RightEnabled"/>,
+    /// once per mixer sample.
+    /// </summary>
+    internal void Mix(ref int left, ref int right)
+    {
+        int control = _control;
+        int a = _a.Current * ((control & 0x0004) != 0 ? 2 : 1);
+        int b = _b.Current * ((control & 0x0008) != 0 ? 2 : 1);
+        if ((control & 0x0200) != 0) left += a;
+        if ((control & 0x0100) != 0) right += a;
+        if ((control & 0x2000) != 0) left += b;
+        if ((control & 0x1000) != 0) right += b;
+    }
+
     private void WriteControl(ushort value, ushort written)
     {
         _control = (ushort)(value & Readable);

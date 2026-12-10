@@ -3,7 +3,8 @@ namespace AcidBoy.GBA.Audio;
 // The four Game Boy sound channels, adapted from the Game Boy core's (AcidBoy.GB/Audio/Channels.cs) for the GBA
 // (GBATEK "GBA Sound Channel 1 - Tone & Sweep" to "... 4 - Noise"). Each channel runs lazily: Advance(cycles)
 // catches it up by that many GBA cycles (16.78 MHz, four per Game Boy 4.19 MHz cycle). Registers are written as the
-// Game Boy's NRxy bytes; Psg maps the GBA halfwords onto them.
+// Game Boy's NRxy bytes; Psg maps the GBA halfwords onto them. The channels are sealed and Output is not virtual,
+// so the mixer's calls per sample are direct.
 
 /// <summary>Shared length-counter handling for all four channels.</summary>
 internal abstract class PsgChannel
@@ -20,9 +21,6 @@ internal abstract class PsgChannel
 
     protected int LengthCounter;
     protected bool LengthEnabled;
-
-    /// <summary>The 4-bit level the channel outputs now (0 while stopped).</summary>
-    public abstract int Output { get; }
 
     public void ClockLength()
     {
@@ -139,7 +137,8 @@ internal sealed class PsgSquare : PsgEnvelopeChannel
 
     public int Frequency => _frequency;
 
-    public override int Output => Enabled && ((DutyBits[_duty] >> _dutyPosition) & 1) != 0 ? Volume : 0;
+    /// <summary>The 4-bit level the channel outputs now (0 while stopped).</summary>
+    public int Output => Enabled && ((DutyBits[_duty] >> _dutyPosition) & 1) != 0 ? Volume : 0;
 
     public void Advance(long cycles)
     {
@@ -271,7 +270,8 @@ internal sealed class PsgWave : PsgChannel
     /// <summary>The bank the CPU reads and writes: the one not played.</summary>
     public int CpuBank => _bank ^ 1;
 
-    public override int Output
+    /// <summary>The 4-bit level the channel outputs now (0 while stopped).</summary>
+    public int Output
     {
         get
         {
@@ -356,7 +356,8 @@ internal sealed class PsgNoise : PsgEnvelopeChannel
     private long _timer;
     private int _lfsr = 0x7FFF;
 
-    public override int Output => Enabled && (_lfsr & 1) == 0 ? Volume : 0;
+    /// <summary>The 4-bit level the channel outputs now (0 while stopped).</summary>
+    public int Output => Enabled && (_lfsr & 1) == 0 ? Volume : 0;
 
     private int Period => (_divisorCode == 0 ? 8 : 16 * _divisorCode) << _clockShift;
 
