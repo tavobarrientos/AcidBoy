@@ -19,7 +19,7 @@ public enum SkinElementType
 {
     /// <summary>The directions: a D-pad, or the joystick when the player chose it.</summary>
     DPad,
-    /// <summary>A Game Boy button (<see cref="SkinElement.Input"/>).</summary>
+    /// <summary>A console button (<see cref="SkinElement.Input"/>).</summary>
     Button,
     /// <summary>Opens the pause menu. Every layout has one.</summary>
     Pause,
@@ -27,8 +27,8 @@ public enum SkinElementType
     FastForward,
 }
 
-/// <summary>What a <see cref="SkinElementType.Button"/> presses.</summary>
-public enum SkinInput { None, A, B, Select, Start, AB }
+/// <summary>What a <see cref="SkinElementType.Button"/> presses. <see cref="L"/> and <see cref="R"/> need skin format 2.</summary>
+public enum SkinInput { None, A, B, Select, Start, AB, L, R }
 
 public enum SkinShape { Circle, Rect, Pill }
 
@@ -82,8 +82,11 @@ public sealed record SkinColors(uint? Fill = null, uint? Edge = null, uint? Ink 
 public sealed record SkinDefinition(
     int Format, string Id, string Name, string? Author, SkinColors Colors, SkinLayout? Portrait, SkinLayout? Landscape)
 {
-    /// <summary>The newest pack format this version reads.</summary>
-    public const int CurrentFormat = 1;
+    /// <summary>
+    /// The newest pack format this version reads. Format 2 added the <c>l</c> and <c>r</c> inputs; a pack without a
+    /// <c>format</c> is format 1.
+    /// </summary>
+    public const int CurrentFormat = 2;
 
     /// <summary>The layout for an orientation, or the other one when the skin has only one.</summary>
     public SkinLayout LayoutFor(bool landscape) =>
