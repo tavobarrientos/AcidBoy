@@ -96,7 +96,7 @@ public sealed class PlayPage : ContentPage
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 #if ACIDBOY_AUTOMATION
-        AutomationHub.Register(this, _host);
+        AutomationHub.Register(this, _host, _states);
 #endif
 
         _canvas = new SKGLView { EnableTouchEvents = true };
