@@ -136,9 +136,23 @@ public sealed class GbaBus : IArmBus
 
     // ---- Reads ----
 
+    /// <summary>
+    /// Counts the accesses that can have side effects or give time-dependent values: every write, and every read
+    /// outside the fast paths (IWRAM, EWRAM and game pak ROM). The CPU's idle-loop skip needs it unchanged.
+    /// </summary>
+    internal uint SideEffects;
+
+    internal Scheduler Scheduler => _scheduler;
+
     public byte Read8(uint address, Access access)
     {
         _scheduler.Advance(Cost16(address, access));
+        uint region = address >> 24, offset = address & 0x01FFFFFF;
+        if (region == 0x03) return _iwram[address & (IwramSize - 1)];
+        if (address - 0x0800_0000 < 0x0500_0000 && offset < (uint)_rom.Length && address - GpioStart >= GpioLength)
+            return _rom[offset];
+        if (region == 0x02) return _ewram[address & (EwramSize - 1)];
+        SideEffects++;
         return Load8(address);
     }
 
@@ -155,7 +169,11 @@ public sealed class GbaBus : IArmBus
         else if (address - 0x0800_0000 < 0x0500_0000 && offset + 1 < (uint)_rom.Length && address - GpioStart >= GpioLength)
             value = Get16(_rom, offset);
         else if (region == 0x02) value = Get16(_ewram, address & (EwramSize - 1));
-        else value = Load16(address);
+        else
+        {
+            SideEffects++;
+            value = Load16(address);
+        }
         if ((access & Access.Code) != 0) Fetched((uint)(value | value << 16));
         return value;
     }
@@ -171,7 +189,11 @@ public sealed class GbaBus : IArmBus
         else if (address - 0x0800_0000 < 0x0500_0000 && offset + 3 < (uint)_rom.Length && address - GpioStart >= GpioLength)
             value = Get32(_rom, offset);
         else if (region == 0x02) value = Get32(_ewram, address & (EwramSize - 1));
-        else value = Load32(address);
+        else
+        {
+            SideEffects++;
+            value = Load32(address);
+        }
         if ((access & Access.Code) != 0) Fetched(value);
         return value;
     }
@@ -291,6 +313,7 @@ public sealed class GbaBus : IArmBus
 
     public void Write8(uint address, byte value, Access access)
     {
+        SideEffects++;
         _scheduler.Advance(Cost16(address, access));
         switch (address >> 24)
         {
@@ -326,6 +349,7 @@ public sealed class GbaBus : IArmBus
 
     public void Write16(uint address, ushort value, Access access)
     {
+        SideEffects++;
         if (address >> 24 is 0x0E or 0x0F)
         {
             // The 8-bit bus stores the byte lane the unaligned address selects.
@@ -343,6 +367,7 @@ public sealed class GbaBus : IArmBus
 
     public void Write32(uint address, uint value, Access access)
     {
+        SideEffects++;
         if (address >> 24 is 0x0E or 0x0F)
         {
             _scheduler.Advance(Cost32(address, access));

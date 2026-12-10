@@ -36,6 +36,19 @@ public sealed class Scheduler
     /// <summary>Cycles since power-on.</summary>
     public long Now => _now;
 
+    /// <summary>How many events have run (the CPU's idle-loop skip checks that none ran during an iteration).</summary>
+    internal long EventsRun { get; private set; }
+
+    /// <summary>
+    /// Lets <paramref name="cycles"/> pass when the caller knows no event falls due in them (the CPU skipping
+    /// iterations of an idle loop): the clock moves and nothing else happens.
+    /// </summary>
+    internal void SkipIdle(long cycles)
+    {
+        if (cycles <= 0 || _now + cycles >= _next) throw new InvalidOperationException("An idle skip would cross an event.");
+        _now += cycles;
+    }
+
     /// <summary>The cycle of the next event, or <see cref="long.MaxValue"/>.</summary>
     public long NextEvent => _next;
 
@@ -96,6 +109,7 @@ public sealed class Scheduler
         int id = 0;
         while (_at[id] != due) id++;
         long late = _now - due;
+        EventsRun++;
         _at[id] = long.MaxValue;
         UpdateNext();
         _handlers[id]?.Invoke(late);
