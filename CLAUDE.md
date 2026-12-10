@@ -46,6 +46,15 @@ can be added as another core. Today the only core is the Game Boy one; Game Boy 
 - **`IGameMedia`** is the cartridge (title, `GamePlatform`, battery saves, rumble, ROM extension); it outlives resets.
 - **`IEmulator`**: frame buffer and size, `ScreenArea`, `FramesPerSecond`, `RunFrame()`, `SetButton(player, Button, down)`,
   `IAudioSource Audio`, `ColorCorrection`. `Button` lives here (ordinals 0-7 as on the Game Boy, plus `L` and `R`).
+- **Buttons per console:** `Buttons.For(family)` is 8 for the Game Boy and 10 for the GBA; `Buttons.HasShoulders(family)`
+  is true when it is more than `GameBoyCount`. Loops over buttons use `Buttons.Count` (cores ignore buttons they lack);
+  keep `GameBoyCount` for Game Boy-specific meanings.
+- **The shoulder rule (both apps):** a game button beats a hotkey while the game has it. On a game with L/R
+  (`HasShoulders(emulator.Family)`), inputs bound to L or R trigger no hotkey, so the shoulders are L/R and only the
+  right trigger (and Tab on the desktop) fast-forwards. On Game Boy games the shoulders work as before (right shoulder
+  fast-forwards). Desktop: `InputManager.ShouldersAreButtons`, set by `DesktopApp` each frame. Mobile:
+  `Gamepads.ShouldersAreButtons`, set by `PlayPage`; the platform code reports raw shoulders/trigger. Touch L/R appear only
+  on games with L/R (generated layout, or a skin's `l`/`r` elements).
 - **Optional capabilities** are small interfaces a core implements or not, tested with `is`:
   `IHasMonochromePalette`, `IHasBorder` (SGB border), `IMemoryInspector` (`Peek`, for automation).
 - **Game Boy-only for now:** the link cable (`NetworkLink`, `LinkStepping`, `LocalLink`) and the online result trackers
@@ -86,14 +95,17 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
 
 Platform-free code used by both apps, with no packages: `Emulators.Default` (the `EmulatorFactory` with every core), `EmulatorSession` (a ROM plus its save, loaded through the factory; a file path puts the
 `.sav` next to the ROM, a byte array takes an explicit save path), `GameLibrary` (the mobile app's ROM copies, saves and
-`library.json`, keyed by SHA-1, with play time and No-Intro names), `GameDatabase` (looks games up by SHA-1 in libretro's
-No-Intro DATs, cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
+`library.json`, keyed by SHA-1, with play time and No-Intro names; a copy is `roms/<sha1><ext>` with the media's
+`RomExtension` kept in `GameEntry.RomExtension`, null meaning `.gb` for older libraries; takes an optional
+`EmulatorFactory`), `GameDatabase` (looks games up by SHA-1 in libretro's
+No-Intro DATs, one per console, downloaded only when that console's games are looked up and cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
 masks, fast-forward, a live SGB border switch and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender`,
 `DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `Skins/` reads the mobile
 app's skin packs (`SkinParser` for `skin.json`, `SkinPack` unzipping with limits, `SkinStore` for imported skins,
-`SkinPlacement`, and `SkinChoice` for game, then console, then global; format in `docs/emulator/mobile-skins.md`). `Automation/` holds `AutomationServer`
+`SkinPlacement`, and `SkinChoice` for game, then console, then global; format in `docs/emulator/mobile-skins.md`). `SkinDefinition.CurrentFormat`
+is 2: format 2 added the `l`/`r` inputs, a pack without `format` is format 1, and `l`/`r` in a format-1 pack is refused. `Automation/` holds `AutomationServer`
 (a loopback command port: frame-exact scripted presses through `EmulatorHost.RunScript`, RAM peeks through `Inspect`, PNG
-pictures), which the mobile app starts only when built with `-p:AcidBoyAutomation=true` (see `docs/development.md`). `Link/` holds the link cable
+pictures; buttons `l`/`r` included), which the mobile app starts only when built with `-p:AcidBoyAutomation=true` (see `docs/development.md`). `Link/` holds the link cable
 both apps use: `NetworkLink`, `LinkStepping` (the local 8-slice interleave and the network frame), `LinkDiscovery` (UDP 5739 LAN
 search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `EmulatorHost` runs a linked second game
 (`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
@@ -129,7 +141,12 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
   http to a development server; Release keeps .NET's exception messages (`UseSystemResourceKeys=false`).
 - `Game/Link/`: `LinkManager` (opens local, Wi-Fi, Bluetooth and online relay links on the page's `EmulatorHost`), `IBleLink`/`BleLinks`
   (GATT host and join behind a `PacketStream`; UUIDs in `BleUuids`), `LinkPlatform` (Android multicast lock).
-- `Game/Skins/`: `SkinManager` (built-in packs from `Resources/Raw/Skins/<id>/`, made by `tools/make_builtin_skins.py`,
+- `Game/PreviewGbaCore.cs`: built only with `-p:AcidBoyPreviewGba=true` (`ACIDBOY_PREVIEW_GBA`), a stand-in GBA core
+  (240x160 test pattern for files starting with `ACIDGBA!`, held buttons at `peek C000 4`) that `App` puts first in its
+  factory, to check the GBA layout, skin, shoulders and color correction before the real core. Never in releases or CI.
+  Link cable and Online stay hidden for non-Game Boy games (`PlayPage.CanLink`).
+- `Game/Skins/`: `SkinManager` (built-in packs `classic`, `berry` and `advance` (format 2, for GBA games, the default of
+  `MobileSettings.SkinGameBoyAdvance`) from `Resources/Raw/Skins/<id>/`, made by `tools/make_builtin_skins.py`,
   plus imported ones; resolves a game's skin), `LoadedSkin` (decoded pictures). `TouchControls` lays out, hit-tests and
   draws a list of controls, generated in code for the default look or placed from the skin's layout. `PlayPage` swaps
   skins on its drawing thread's next frame. Settings > Skins is `SkinsPage`.
@@ -163,7 +180,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - `Poll()` must run every loop iteration, even while paused or in a menu.
 - **`Input/`** abstracts controllers behind `IInputBackend`/`IGamepad`:
   - `SdlInput` is the primary backend and `RaylibInput` the fallback when SDL3 fails to load.
-  - `InputManager` maps settings bindings to `InputAction`s per player (the keyboard is always player 1) and handles rumble.
+  - `InputManager` maps settings bindings to `InputAction`s per player (the keyboard is always player 1) and handles rumble. `InputAction` lists the game buttons (Right to `R`, same order as `Button`) before the hotkeys; L/R default to A/S and the shoulders, and `ControlsScreen` dedupes a binding among game buttons and among hotkeys separately, so R and FastForward share the right shoulder.
   - Pad bindings are by **position** (`PadInput.South/East/...`), not by printed label. Labels come from `GamepadKind`. Menu confirm/cancel swap on Nintendo pads.
   - `ControllerMapping` and `MappingRecorder` write SDL mapping strings to `gamecontrollerdb.txt` next to `settings.json`.
 - **`Settings`** is JSON in the per-OS settings directory. Fields added there must also be handled in `Normalize()`/`RestoreDefaults`. Command-line `Options` override settings for a single run only.
