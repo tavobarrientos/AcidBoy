@@ -1,13 +1,14 @@
+using AcidBoy.GBA.Video;
+
 namespace AcidBoy.GBA;
 
 /// <summary>
-/// The LCD's timing (DISPCNT 0x000, green swap 0x002, DISPSTAT 0x004, VCOUNT 0x006) and, for phase 3, a renderer for
-/// the bitmap modes. GBATEK "LCD Dimensions and Timings" and "LCD I/O Display Control/Status".
+/// The LCD's timing (DISPCNT 0x000, green swap 0x002, DISPSTAT 0x004, VCOUNT 0x006); the drawing is the
+/// <see cref="Video.Ppu"/>'s. GBATEK "LCD Dimensions and Timings" and "LCD I/O Display Control/Status".
 /// <para>
 /// A line is 1232 cycles: the H-Blank flag is 0 for the first 1006 (960 drawing cycles plus a delay), then 1 until
 /// the line ends. 228 lines a frame; VBlank is lines 160-226 (the flag is clear on 227). Each visible line is drawn
-/// at its HBlank start. The BG, window and blend registers (0x008-0x054) are left unregistered, as plain storage,
-/// for the phase-4 renderer.
+/// at its HBlank start.
 /// </para>
 /// </summary>
 public sealed class Lcd
@@ -21,26 +22,21 @@ public sealed class Lcd
     private const ushort VBlankFlag = 1, HBlankFlag = 2, VCountFlag = 4;
     private const ushort VBlankIrq = 0x08, HBlankIrq = 0x10, VCountIrq = 0x20;
     private const ushort DispStatWritable = 0xFF38;
-    private const ushort ForcedBlank = 0x0080, FrameSelect = 0x0010, Bg2 = 0x0400, CgbMode = 0x0008;
-
-    private static bool s_tileModeNoted;
+    private const ushort CgbMode = 0x0008;
 
     private readonly Scheduler _scheduler;
     private readonly InterruptController _interrupts;
     private readonly Dma _dma;
-    private readonly byte[] _palette;
-    private readonly byte[] _vram;
 
     private ushort _dispCnt;
     private ushort _dispStat;
 
-    public Lcd(Scheduler scheduler, IoRegisters io, InterruptController interrupts, Dma dma, byte[] palette, byte[] vram)
+    public Lcd(Scheduler scheduler, IoRegisters io, InterruptController interrupts, Dma dma, byte[] palette, byte[] vram, byte[] oam)
     {
         _scheduler = scheduler;
         _interrupts = interrupts;
         _dma = dma;
-        _palette = palette;
-        _vram = vram;
+        Ppu = new Ppu(io, palette, vram, oam);
         Array.Fill(FrameBuffer, 0xFF00_0000);
 
         io.Register(DispCntOffset, () => _dispCnt, (v, m) =>
@@ -59,6 +55,9 @@ public sealed class Lcd
         scheduler.Schedule(EventId.LcdHBlank, lineStart + HBlankStart);
         scheduler.Schedule(EventId.LcdLineEnd, lineStart + CyclesPerLine);
     }
+
+    /// <summary>The renderer: video registers 0x008-0x054, backgrounds, sprites and the compositor.</summary>
+    public Ppu Ppu { get; }
 
     /// <summary>The 240x160 frame, RGBA as 0xAABBGGRR.</summary>
     public uint[] FrameBuffer { get; } = new uint[Width * Height];
@@ -107,6 +106,7 @@ public sealed class Lcd
         if (vblankStart)
         {
             FrameCompleted = true;
+            Ppu.OnVBlank();
             if ((_dispStat & VBlankIrq) != 0) _interrupts.Request(GbaInterrupt.VBlank);
             _dma.OnVBlank();
         }
@@ -121,62 +121,7 @@ public sealed class Lcd
         return match;
     }
 
-    private void RenderLine(int line)
-    {
-        var row = FrameBuffer.AsSpan(line * Width, Width);
-        ushort dispCnt = _dispCnt;
-        if ((dispCnt & ForcedBlank) != 0)
-        {
-            row.Fill(0xFFFF_FFFF);
-            return;
-        }
-
-        uint backdrop = Color(ReadHalf(_palette, 0));
-        int mode = dispCnt & 7;
-        if (mode is 3 or 4 or 5 && (dispCnt & Bg2) == 0) mode = -1;
-        switch (mode)
-        {
-            case 3:
-            {
-                int at = line * Width * 2;
-                for (int x = 0; x < Width; x++, at += 2) row[x] = Color(ReadHalf(_vram, at));
-                break;
-            }
-            case 4:
-            {
-                int at = ((dispCnt & FrameSelect) != 0 ? 0xA000 : 0) + line * Width;
-                for (int x = 0; x < Width; x++)
-                {
-                    int index = _vram[at + x];
-                    row[x] = index == 0 ? backdrop : Color(ReadHalf(_palette, index * 2));
-                }
-                break;
-            }
-            case 5:
-            {
-                const int width5 = 160, height5 = 128;
-                if (line >= height5)
-                {
-                    row.Fill(backdrop);
-                    break;
-                }
-                int at = ((dispCnt & FrameSelect) != 0 ? 0xA000 : 0) + line * width5 * 2;
-                for (int x = 0; x < width5; x++, at += 2) row[x] = Color(ReadHalf(_vram, at));
-                row[width5..].Fill(backdrop);
-                break;
-            }
-            default:
-                if (mode is >= 0 and <= 2 && (dispCnt & 0x1F00) != 0 && !s_tileModeNoted)
-                {
-                    s_tileModeNoted = true;
-                    Console.Error.WriteLine($"GBA: tile mode {mode} is not drawn yet (phase 4); showing the backdrop.");
-                }
-                row.Fill(backdrop);
-                break;
-        }
-    }
-
-    private static ushort ReadHalf(byte[] memory, int at) => (ushort)(memory[at] | (memory[at + 1] << 8));
+    private void RenderLine(int line) => Ppu.RenderLine(line, _dispCnt, FrameBuffer.AsSpan(line * Width, Width));
 
     /// <summary>BGR555 to 0xAABBGGRR, expanding each 5-bit channel to 8 bits.</summary>
     public static uint Color(ushort bgr555)
