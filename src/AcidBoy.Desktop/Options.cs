@@ -31,6 +31,8 @@ internal sealed class Options
           --headless          Run without a window, echoing serial output (for test ROMs)
           --seconds <n>       Headless: maximum emulated seconds (default: 60)
           --screenshot <png>  Headless: save the final frame to an image
+          --benchmark         Run headless and report the emulation speed
+          --experimental-gba  Also open Game Boy Advance ROMs (in development: test ROMs only)
           -h, --help          Show this help
 
         Settings chosen in the in-app menu are saved; the options above override them
@@ -67,6 +69,13 @@ internal sealed class Options
     public bool Headless { get; private set; }
     public double Seconds { get; private set; } = 60;
     public string? ScreenshotPath { get; private set; }
+    /// <summary>Headless, reporting emulated frames, wall time and speed at the end.</summary>
+    public bool Benchmark { get; private set; }
+    /// <summary>Loads ROMs through <see cref="Emulators.WithExperimental"/> (the GBA core in development).</summary>
+    public bool ExperimentalGba { get; private set; }
+
+    /// <summary>The cores this run loads ROMs with.</summary>
+    public EmulatorFactory Factory => ExperimentalGba ? Emulators.WithExperimental : Emulators.Default;
     public bool ShowHelp { get; private set; }
     /// <summary>Two RAM dumps to compare (--ram-diff), for finding a game's state when adding a result tracker.</summary>
     public (string First, string Second)? RamDiff { get; private set; }
@@ -109,6 +118,8 @@ internal sealed class Options
                 case "--no-border": options.NoBorder = true; break;
                 case "--mute": options.Mute = true; break;
                 case "--headless": options.Headless = true; break;
+                case "--benchmark": options.Benchmark = options.Headless = true; break;
+                case "--experimental-gba": options.ExperimentalGba = true; break;
                 case "--scale": options.Scale = Math.Clamp(int.Parse(Next(args, ref i), CultureInfo.InvariantCulture), 1, 10); break;
                 case "--filter":
                 {
