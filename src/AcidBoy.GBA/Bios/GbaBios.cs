@@ -19,6 +19,9 @@ public sealed class GbaBios
     /// <summary>What a protected BIOS read gives right after the real BIOS has booted the game.</summary>
     public const uint LatchAfterBoot = 0xE129F000;
 
+    /// <summary>What a protected BIOS read gives after an IRQ has returned: the real BIOS's word at 0x144.</summary>
+    public const uint LatchAfterIrq = 0xE55EC002;
+
     /// <summary>Builds the HLE image, used when <paramref name="path"/> is null; otherwise loads the file.</summary>
     /// <exception cref="InvalidDataException">The file isn't 16K.</exception>
     public GbaBios(string? path = null)
@@ -109,6 +112,9 @@ public sealed class GbaBios
         Put(IrqHandlerAddress + 0x0C, 0xE510F004); // ldr pc, [r0, #-4]
         Put(IrqHandlerAddress + 0x10, 0xE8BD500F); // ldmfd sp!, {r0-r3, r12, lr}
         Put(IrqHandlerAddress + 0x14, SubsPcLr4);  // subs pc, lr, #4
+        // The instruction the real BIOS has at 0x144, fetched while its IRQ handler returns: games see it through a
+        // protected BIOS read after an interrupt (jsmolka's bios.gba test 4; mGBA and other emulators do the same).
+        Put(IrqHandlerAddress + 0x1C, LatchAfterIrq);
         return image;
     }
 }

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using AcidBoy.Core;
 using AcidBoy.GBA;
+using AcidBoy.GBA.Bios;
 
 namespace AcidBoy.Tests.GBA;
 
@@ -77,7 +78,7 @@ public class IntegrationBiosTests
 
         Assert.Equal(1u, Word(gba, 0x02000004));
         Assert.Equal(0xE25EF004u, Word(gba, 0x02000008));
-        Assert.Equal(0xE55EC002u, Word(gba, 0x02000000));
+        Assert.Equal(GbaBios.LatchAfterIrq, Word(gba, 0x02000000));
     }
 
     private static uint Word(GameBoyAdvance gba, uint address) =>
