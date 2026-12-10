@@ -147,11 +147,15 @@ public sealed class GbaBus : IArmBus
         address &= ~1u;
         _scheduler.Advance(Cost16(address, access));
         if ((access & Access.Code) != 0) _executingBios = address < BiosSize;
-        // Fast path: game pak ROM (0x08-0x0C), most of the code fetches and many loads, away from the GPIO port.
-        uint offset = address & 0x01FFFFFF;
-        ushort value = address - 0x0800_0000 < 0x0500_0000 && offset + 1 < (uint)_rom.Length && address - GpioStart >= GpioLength
-            ? Get16(_rom, offset)
-            : Load16(address);
+        // Fast paths: IWRAM, game pak ROM (0x08-0x0C, inside the ROM, away from the GPIO port) and EWRAM, where
+        // nearly all code fetches and most loads go.
+        uint region = address >> 24, offset = address & 0x01FFFFFF;
+        ushort value;
+        if (region == 0x03) value = Get16(_iwram, address & (IwramSize - 1));
+        else if (address - 0x0800_0000 < 0x0500_0000 && offset + 1 < (uint)_rom.Length && address - GpioStart >= GpioLength)
+            value = Get16(_rom, offset);
+        else if (region == 0x02) value = Get16(_ewram, address & (EwramSize - 1));
+        else value = Load16(address);
         if ((access & Access.Code) != 0) Fetched((uint)(value | value << 16));
         return value;
     }
@@ -161,10 +165,13 @@ public sealed class GbaBus : IArmBus
         address &= ~3u;
         _scheduler.Advance(Cost32(address, access));
         if ((access & Access.Code) != 0) _executingBios = address < BiosSize;
-        uint offset = address & 0x01FFFFFF;
-        uint value = address - 0x0800_0000 < 0x0500_0000 && offset + 3 < (uint)_rom.Length && address - GpioStart >= GpioLength
-            ? Get32(_rom, offset)
-            : Load32(address);
+        uint region = address >> 24, offset = address & 0x01FFFFFF;
+        uint value;
+        if (region == 0x03) value = Get32(_iwram, address & (IwramSize - 1));
+        else if (address - 0x0800_0000 < 0x0500_0000 && offset + 3 < (uint)_rom.Length && address - GpioStart >= GpioLength)
+            value = Get32(_rom, offset);
+        else if (region == 0x02) value = Get32(_ewram, address & (EwramSize - 1));
+        else value = Load32(address);
         if ((access & Access.Code) != 0) Fetched(value);
         return value;
     }
@@ -328,7 +335,10 @@ public sealed class GbaBus : IArmBus
         }
         address &= ~1u;
         _scheduler.Advance(Cost16(address, access));
-        Store16(address, value);
+        uint region = address >> 24;
+        if (region == 0x03) StoreHalf(_iwram, address & (IwramSize - 1), value);
+        else if (region == 0x02) StoreHalf(_ewram, address & (EwramSize - 1), value);
+        else Store16(address, value);
     }
 
     public void Write32(uint address, uint value, Access access)
