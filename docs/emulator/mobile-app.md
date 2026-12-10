@@ -9,13 +9,18 @@ Bluetooth with another phone, or with anyone through an AcidBoy Online server.
 
 | Platform | How |
 |---|---|
-| Android 8.0 or newer | Download `AcidBoy-<version>-android.apk` from the [releases](https://github.com/tavobarrientos/AcidBoy/releases) and open it on the phone. Android asks you to allow installing apps from that source once. Or build it yourself (below) |
+| Android 8.0 or newer, 64-bit (arm64, or an x86-64 emulator) | Download `AcidBoy-<version>-android.apk` (about 60 MB) from the [releases](https://github.com/tavobarrientos/AcidBoy/releases) and open it on the phone. Android asks you to allow installing apps from that source once. Or build it yourself (below) |
 | iOS 15 or newer | Download `AcidBoy-<version>-ios-unsigned.ipa` from the [releases](https://github.com/tavobarrientos/AcidBoy/releases) and install it with a sideloading tool such as [AltStore](https://altstore.io/) or [Sideloadly](https://sideloadly.io/), which signs it with your Apple ID. With a free Apple ID the app has to be refreshed every 7 days. Or build it on a Mac with Xcode and your own signing identity (below) |
 
 Release APKs are signed with the project's release key, so each release installs over the last and keeps your
 games and saves. APKs from before the first release, or from the **Mobile app** CI artifact, are signed with the
 .NET SDK's debug key instead: replacing one with a release APK needs an uninstall first, which deletes the app's
 games and saves, so back them up first.
+
+**Speed.** The Android release is compiled ahead of time through LLVM, so Game Boy Advance games run at full speed
+on a mid-range phone: on a Samsung Galaxy A17, Pokémon Emerald runs at about 2.5 times real time or more when
+unthrottled, and holds the GBA's 59.7 frames per second with no sound dropouts when played normally. Game Boy games
+have even more headroom. Numbers per build: [Game Boy Advance core](gba-core.md#performance).
 
 ## Adding games
 
