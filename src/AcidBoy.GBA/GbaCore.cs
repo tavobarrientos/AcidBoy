@@ -13,7 +13,7 @@ public sealed class GbaCore : IEmulatorCore
     /// <summary>A GBA ROM header: at least 0xC0 bytes, 0x96 at 0xB2 and a valid complement check at 0xBD.</summary>
     public bool Recognizes(ReadOnlySpan<byte> rom) => GbaCartridge.HasValidHeader(rom);
 
-    public IGameMedia Load(byte[] rom, TimeProvider? time = null) => GbaCartridge.Load(rom);
+    public IGameMedia Load(byte[] rom, TimeProvider? time = null) => GbaCartridge.Load(rom, time);
 
     public IEmulator Create(IGameMedia media, EmulatorOptions options)
     {

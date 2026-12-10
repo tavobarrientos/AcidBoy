@@ -88,6 +88,12 @@ public sealed class GbaBus : IArmBus
     /// The game pak's backup memory (GBATEK "GBA Cart Backup"): SRAM or flash answer at 0x0E000000-0x0FFFFFFF, the
     /// EEPROM at 0x0D000000. Without one, the save region reads 0xFF and ignores writes.
     /// </summary>
+    /// <summary>
+    /// The game pak's GPIO port at 0x080000C4-0x080000C9 (GBATEK "GBA Cart I/O Port (GPIO)"), or null for plain ROM.
+    /// CONTRACT (phase 5, T0): agent D routes the bus's ROM reads and writes there.
+    /// </summary>
+    public IGpioDevice? Gpio { get; set; }
+
     public ISaveChip? SaveChip
     {
         get => _saveChip;
