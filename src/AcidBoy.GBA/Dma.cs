@@ -1,0 +1,256 @@
+using System.Numerics;
+
+namespace AcidBoy.GBA;
+
+/// <summary>
+/// The four DMA channels (0xB0-0xDE). GBATEK "GBA DMA Transfers".
+/// Each transfer goes through the bus, which charges its waitstates and lets time pass, so the CPU is stalled for
+/// as long as the transfer takes. Transfers run inside scheduler events (the LCD's blanks, <see cref="EventId.Dma"/>),
+/// whose bus accesses advance the scheduler again: triggers that arrive meanwhile only mark a channel active, and one
+/// non-recursive loop moves a unit of the highest-priority (lowest-numbered) active channel at a time, which gives
+/// DMA0 &gt; 1 &gt; 2 &gt; 3 and lets a higher channel interrupt a lower one between units.
+/// </summary>
+public sealed class Dma
+{
+    public const uint BaseOffset = 0xB0;
+    private const int ChannelStride = 12;
+
+    /// <summary>The start delay of an immediate transfer after its enable write.</summary>
+    public const int StartDelay = 2;
+
+    private const ushort DestControl = 0x0060, SourceControl = 0x0180, Repeat = 0x0200, Word = 0x0400;
+    private const ushort Timing = 0x3000, IrqEnable = 0x4000, Enable = 0x8000;
+    private const int TimingImmediate = 0, TimingVBlank = 1, TimingHBlank = 2;
+    private const int Increment = 0, Decrement = 1, Fixed = 2, IncrementReload = 3;
+
+    // GBATEK: DMA0 is limited to internal memory; only DMA3 reaches the game pak with its destination.
+    private static readonly uint[] SourceMask = [0x07FF_FFFF, 0x0FFF_FFFF, 0x0FFF_FFFF, 0x0FFF_FFFF];
+    private static readonly uint[] DestMask = [0x07FF_FFFF, 0x07FF_FFFF, 0x07FF_FFFF, 0x0FFF_FFFF];
+    private static readonly int[] CountMask = [0x3FFF, 0x3FFF, 0x3FFF, 0xFFFF];
+    private static readonly ushort[] ControlMask = [0xF7E0, 0xF7E0, 0xF7E0, 0xFFE0]; // bit 11: DMA3's game pak DRQ
+
+    private readonly Scheduler _scheduler;
+    private readonly InterruptController _interrupts;
+    private readonly IArmBus _bus;
+
+    // The registers as written.
+    private readonly uint[] _sad = new uint[4];
+    private readonly uint[] _dad = new uint[4];
+    private readonly ushort[] _count = new ushort[4];
+    private readonly ushort[] _control = new ushort[4];
+
+    // The internal latches, loaded when a channel is enabled.
+    private readonly uint[] _source = new uint[4];
+    private readonly uint[] _dest = new uint[4];
+    private readonly int[] _remaining = new int[4];
+    private readonly bool[] _fresh = new bool[4];
+    private readonly long[] _startAt = new long[4];
+
+    private int _active;
+    private bool _running;
+    private uint _latch;
+
+    public Dma(Scheduler scheduler, IoRegisters io, InterruptController interrupts, IArmBus bus)
+    {
+        _scheduler = scheduler;
+        _interrupts = interrupts;
+        _bus = bus;
+        Array.Fill(_startAt, long.MaxValue);
+        for (int i = 0; i < 4; i++)
+        {
+            int ch = i;
+            uint offset = BaseOffset + (uint)(ChannelStride * i);
+            // SAD, DAD and CNT_L are write-only.
+            io.Register(offset, null, (v, m) => _sad[ch] = MergeLow(_sad[ch], v, m));
+            io.Register(offset + 2, null, (v, m) => _sad[ch] = MergeHigh(_sad[ch], v, m));
+            io.Register(offset + 4, null, (v, m) => _dad[ch] = MergeLow(_dad[ch], v, m));
+            io.Register(offset + 6, null, (v, m) => _dad[ch] = MergeHigh(_dad[ch], v, m));
+            io.Register(offset + 8, null, (v, m) => _count[ch] = IoRegisters.Merge(_count[ch], v, m));
+            io.Register(offset + 10, () => _control[ch], (v, m) => WriteControl(ch, IoRegisters.Merge(_control[ch], v, m)));
+        }
+        scheduler.Register(EventId.Dma, OnStartEvent);
+    }
+
+    /// <summary>DMAxCNT_H.</summary>
+    public ushort Control(int channel) => _control[channel];
+
+    /// <summary>True while a transfer is moving data.</summary>
+    public bool IsRunning => _running;
+
+    /// <summary>The LCD entered VBlank (line 160): starts the enabled VBlank-timed channels.</summary>
+    public void OnVBlank() => TriggerTiming(TimingVBlank);
+
+    /// <summary>The LCD entered HBlank on a visible line: starts the enabled HBlank-timed channels.</summary>
+    public void OnHBlank() => TriggerTiming(TimingHBlank);
+
+    // Special timing: DMA1/2 feed the sound FIFOs (phase 5) and DMA3 does video capture.
+    // TODO: DMA3 video capture (lines 2-161), when a game needs it.
+
+    private static uint MergeLow(uint current, ushort value, ushort mask) =>
+        (current & 0xFFFF_0000) | IoRegisters.Merge((ushort)current, value, mask);
+
+    private static uint MergeHigh(uint current, ushort value, ushort mask) =>
+        (current & 0x0000_FFFF) | ((uint)IoRegisters.Merge((ushort)(current >> 16), value, mask) << 16);
+
+    private static int TimingOf(ushort control) => (control & Timing) >> 12;
+
+    private void WriteControl(int ch, ushort value)
+    {
+        value &= ControlMask[ch];
+        ushort old = _control[ch];
+        _control[ch] = value;
+
+        if ((old & Enable) == 0 && (value & Enable) != 0)
+        {
+            int size = (value & Word) != 0 ? 4 : 2;
+            _source[ch] = _sad[ch] & SourceMask[ch] & (uint)~(size - 1);
+            _dest[ch] = _dad[ch] & DestMask[ch] & (uint)~(size - 1);
+            _remaining[ch] = LatchedCount(ch);
+            if (TimingOf(value) == TimingImmediate)
+            {
+                _startAt[ch] = _scheduler.Now + StartDelay;
+                ScheduleStart();
+            }
+        }
+        else if ((old & Enable) != 0 && (value & Enable) == 0)
+        {
+            _active &= ~(1 << ch);
+            if (_startAt[ch] != long.MaxValue)
+            {
+                _startAt[ch] = long.MaxValue;
+                ScheduleStart();
+            }
+        }
+    }
+
+    private int LatchedCount(int ch)
+    {
+        int count = _count[ch] & CountMask[ch];
+        return count == 0 ? CountMask[ch] + 1 : count;
+    }
+
+    private void ScheduleStart()
+    {
+        long next = long.MaxValue;
+        foreach (long at in _startAt)
+            if (at < next) next = at;
+        if (next == long.MaxValue) _scheduler.Cancel(EventId.Dma);
+        else _scheduler.Schedule(EventId.Dma, next);
+    }
+
+    private void OnStartEvent(long late)
+    {
+        long now = _scheduler.Now;
+        for (int ch = 0; ch < 4; ch++)
+        {
+            if (_startAt[ch] > now) continue;
+            _startAt[ch] = long.MaxValue;
+            Activate(ch);
+        }
+        ScheduleStart();
+        Run();
+    }
+
+    private void TriggerTiming(int timing)
+    {
+        bool any = false;
+        for (int ch = 0; ch < 4; ch++)
+        {
+            ushort control = _control[ch];
+            if ((control & Enable) == 0 || TimingOf(control) != timing) continue;
+            Activate(ch);
+            any = true;
+        }
+        if (any) Run();
+    }
+
+    private void Activate(int ch)
+    {
+        int bit = 1 << ch;
+        if ((_active & bit) != 0) return; // still busy with the last trigger
+        _active |= bit;
+        _fresh[ch] = true;
+    }
+
+    /// <summary>Moves units until no channel is active. A call made while a transfer runs returns at once.</summary>
+    private void Run()
+    {
+        if (_running) return;
+        _running = true;
+        int last = -1;
+        while (_active != 0)
+        {
+            int ch = BitOperations.TrailingZeroCount(_active);
+            if (_fresh[ch])
+            {
+                // GBATEK: 2I of processing per transfer, 4I when both ends are in the game pak.
+                _fresh[ch] = false;
+                _bus.Idle(_source[ch] >= 0x0800_0000 && _dest[ch] >= 0x0800_0000 ? 4 : 2);
+                last = -1;
+                continue;
+            }
+            MoveUnit(ch, ch == last ? Access.Sequential : Access.NonSequential);
+            last = ch;
+            if (--_remaining[ch] == 0) Finish(ch);
+        }
+        _running = false;
+    }
+
+    private void MoveUnit(int ch, Access access)
+    {
+        ushort control = _control[ch];
+        uint source = _source[ch], dest = _dest[ch];
+        int size;
+        if ((control & Word) != 0)
+        {
+            size = 4;
+            if (source >= 0x0200_0000) _latch = _bus.Read32(source, access);
+            else _bus.Idle(1); // BIOS and unused memory: the DMA writes its last value again
+            _bus.Write32(dest, _latch, access);
+        }
+        else
+        {
+            size = 2;
+            if (source >= 0x0200_0000)
+            {
+                uint half = _bus.Read16(source, access);
+                _latch = half | (half << 16);
+            }
+            else _bus.Idle(1);
+            _bus.Write16(dest, (ushort)(_latch >> (int)((dest & 2) * 8)), access);
+        }
+
+        // GBATEK: a game pak ROM source always increments.
+        int sourceStep = source is >= 0x0800_0000 and < 0x0E00_0000
+            ? size
+            : Step((control & SourceControl) >> 7, size);
+        _source[ch] = (uint)(source + sourceStep) & SourceMask[ch];
+        _dest[ch] = (uint)(dest + Step((control & DestControl) >> 5, size)) & DestMask[ch];
+    }
+
+    private static int Step(int mode, int size) => mode switch
+    {
+        Decrement => -size,
+        Fixed => 0,
+        _ => size, // Increment, IncrementReload, and the prohibited source mode 3
+    };
+
+    private void Finish(int ch)
+    {
+        _active &= ~(1 << ch);
+        ushort control = _control[ch];
+        if ((control & Repeat) != 0 && TimingOf(control) != TimingImmediate)
+        {
+            _remaining[ch] = LatchedCount(ch);
+            if ((control & DestControl) >> 5 == IncrementReload)
+                _dest[ch] = _dad[ch] & DestMask[ch] & (uint)~((control & Word) != 0 ? 3 : 1);
+        }
+        else
+        {
+            _control[ch] = (ushort)(control & ~Enable);
+        }
+
+        if ((control & IrqEnable) != 0)
+            _interrupts.Request((GbaInterrupt)((int)GbaInterrupt.Dma0 << ch));
+    }
+}
