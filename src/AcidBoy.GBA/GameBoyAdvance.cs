@@ -34,6 +34,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
         _audio = new GbaAudio(Scheduler, Io, Psg, DirectSound, options.AudioSampleRate, FramesPerSecond);
         cartridge.ResetSaveState();
         Bus.SaveChip = cartridge.SaveChip;
+        if (cartridge.HasRtc) Bus.Gpio = new Gpio(new Rtc(cartridge.Time));
         if (cartridge.SaveChip is Eeprom eeprom) eeprom.DmaCount = () => Dma.LatchedCount(3);
         Keypad = new Keypad(Io, Interrupts);
         Lcd = new Lcd(Scheduler, Io, Interrupts, Dma, Bus.Palette, Bus.Vram, Bus.Oam);
