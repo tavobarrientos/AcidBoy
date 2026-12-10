@@ -283,6 +283,33 @@ public class PsgTests
         Assert.Equal(16383, bits.Take(32767).Count(b => b));
     }
 
+    [Theory]
+    [InlineData(0x00)] // 15-bit
+    [InlineData(0x08)] // 7-bit
+    public void Noise_caught_up_many_steps_at_once_matches_one_step_at_a_time(int mode)
+    {
+        const int Jump = 29; // two batches of 14 steps and one more
+        PowerOn(0x0800);
+        _io.Write16(0x078, 0xF000);
+        _io.Write16(0x07C, (ushort)(0x8000 | mode));
+        bool[] bits = NoiseBits(32, 100 * Jump);
+
+        var scheduler = new Scheduler();
+        var io = new IoRegisters();
+        var psg = new Psg(scheduler, io);
+        io.Write16(Psg.SoundCntX, 0x0080);
+        io.Write16(Psg.SoundCntL, 0x0800);
+        io.Write16(0x078, 0xF000);
+        io.Write16(0x07C, (ushort)(0x8000 | mode));
+        scheduler.Advance(16);
+        for (int i = 0; i < 100; i++)
+        {
+            psg.Sample(out _, out int right);
+            Assert.Equal(bits[i * Jump], right > 0);
+            scheduler.Advance(32 * Jump);
+        }
+    }
+
     private static byte[] Ramp(int start, int step)
     {
         var bytes = new byte[16];
