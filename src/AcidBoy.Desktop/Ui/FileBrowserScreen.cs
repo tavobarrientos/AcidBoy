@@ -1,13 +1,13 @@
 namespace AcidBoy.Desktop.Ui;
 
 /// <summary>
-/// Cross-platform ROM picker: lists folders and Game Boy ROMs (.gb, .gbc, .sgb). On Windows, going
+/// Cross-platform ROM picker: lists folders and ROMs (.gb, .gbc, .sgb, .gba). On Windows, going
 /// up from a drive root shows the list of drives. Type a letter to jump to matching entries;
 /// Backspace goes to the parent folder.
 /// </summary>
 internal sealed class FileBrowserScreen : MenuScreen
 {
-    private static readonly string[] RomExtensions = [".gb", ".gbc", ".sgb", ".cgb"];
+    private static readonly string[] RomExtensions = [".gb", ".gbc", ".sgb", ".cgb", ".gba"];
 
     private readonly Action<string> _onFileChosen;
     private string? _directory; // null = drive list (Windows)
