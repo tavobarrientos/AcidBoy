@@ -13,7 +13,6 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
     public const int CyclesPerFrame = 280_896;
     public const int ClockRate = 16_777_216;
 
-    private readonly uint[] _frame = new uint[ScreenWidth * ScreenHeight];
     private readonly SilentAudio _audio;
 
     /// <exception cref="InvalidDataException"><see cref="EmulatorOptions.GbaBiosPath"/> isn't a 16K file.</exception>
@@ -25,6 +24,10 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
         Interrupts.Attach(Io);
         Bus = new GbaBus(Scheduler, Io, Interrupts, cartridge.Rom, Bios.Image);
         Cpu = new Arm7Tdmi(Bus);
+        Timers = new Timers(Scheduler, Io, Interrupts);
+        Dma = new Dma(Scheduler, Io, Interrupts, Bus);
+        Keypad = new Keypad(Io, Interrupts);
+        Lcd = new Lcd(Scheduler, Io, Interrupts, Dma, Bus.Palette, Bus.Vram);
         Interrupts.HaltRequested += _ => Cpu.Halted = true; // Stop waits like Halt until there is a low-power state
         Bios.Boot(Cpu, Bus, Interrupts, Io);
         _audio = new SilentAudio(options.AudioSampleRate, FramesPerSecond);
@@ -46,11 +49,16 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
     /// <summary>The BIOS: a real image, or the HLE one with its SWI emulation.</summary>
     public GbaBios Bios { get; }
 
+    public Timers Timers { get; }
+    public Dma Dma { get; }
+    public Keypad Keypad { get; }
+    public Lcd Lcd { get; }
+
     IGameMedia IEmulator.Media => Cartridge;
     public ConsoleFamily Family => ConsoleFamily.GameBoyAdvance;
     public int FrameWidth => ScreenWidth;
     public int FrameHeight => ScreenHeight;
-    public ReadOnlySpan<uint> FrameBuffer => _frame;
+    public ReadOnlySpan<uint> FrameBuffer => Lcd.FrameBuffer;
     public ScreenArea ScreenArea => new(0, 0, ScreenWidth, ScreenHeight);
     public double FramesPerSecond => (double)ClockRate / CyclesPerFrame;
     public int MaxPlayers => 1;
@@ -59,14 +67,17 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
 
     public void SetButton(int player, Button button, bool pressed)
     {
+        if (player == 0) Keypad.SetButton(button, pressed);
     }
 
     /// <summary>Runs until the LCD enters VBlank, or one frame's worth of cycles.</summary>
     public void RunFrame()
     {
+        Lcd.FrameCompleted = false;
         long end = Scheduler.Now + CyclesPerFrame;
-        while (Scheduler.Now < end)
+        while (!Lcd.FrameCompleted && Scheduler.Now < end)
             Cpu.Step();
+        Lcd.FrameCompleted = false;
         _audio.Produce();
     }
 
