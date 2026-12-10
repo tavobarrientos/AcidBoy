@@ -88,9 +88,10 @@ internal static unsafe class Program
             };
         }
 
-        // jsmolka's gba-tests end on a branch to self with the failed test's number in r12.
+        // jsmolka's gba-tests end on a branch to self with the failed test's number in a register (r12 or r7).
         var gba = emulator as GameBoyAdvance;
         var jsmolka = gba is not null ? new JsmolkaCheck() : null;
+        int resultRegister = gba is not null ? JsmolkaCheck.FindResultRegister(gba.Cartridge.Rom) : 0;
 
         int totalFrames = (int)(options.Seconds * emulator.FramesPerSecond);
         int gcBefore = GC.CollectionCount(0);
@@ -103,7 +104,7 @@ internal static unsafe class Program
 
             if (gba is not null && jsmolka!.Observe(gba, gba.Cpu.ExecutingAddress, gba.Cpu.Thumb, gba.Interrupts.WakeLine))
             {
-                Console.WriteLine(JsmolkaCheck.Report(gba.Cpu.R[12]));
+                Console.WriteLine(JsmolkaCheck.Report(gba.Cpu.R[resultRegister]));
                 for (int i = 0; i < 10; i++, frame++) // let the ROM finish drawing its result
                 {
                     emulator.RunFrame();

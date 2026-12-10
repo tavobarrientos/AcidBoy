@@ -1,11 +1,13 @@
+using System.Buffers.Binary;
 using AcidBoy.Core;
 
 namespace AcidBoy.Desktop;
 
 /// <summary>
 /// Spots the end of a jsmolka gba-tests ROM (github.com/jsmolka/gba-tests) in headless mode. Those ROMs draw their
-/// result, then sit on a branch to themselves (<c>b .</c>) with the number of the failed test in r12, 0 when every
-/// test passed. Call <see cref="Observe"/> once per frame.
+/// result, then sit on a branch to themselves (<c>b .</c>) with the number of the failed test in a register, 0 when
+/// every test passed: r12, except in thumb.gba (see <see cref="FindResultRegister"/>). Call <see cref="Observe"/> once
+/// per frame.
 /// </summary>
 internal sealed class JsmolkaCheck
 {
@@ -35,8 +37,29 @@ internal sealed class JsmolkaCheck
         return _frames >= FramesToConfirm;
     }
 
-    /// <summary>The result line for the r12 the ROM left.</summary>
-    public static string Report(uint r12) => r12 == 0 ? "jsmolka: passed" : $"jsmolka: failed test {r12}";
+    /// <summary>The register most of the ROMs keep the failed test's number in.</summary>
+    public const int DefaultResultRegister = 12;
+
+    /// <summary>The result line for the failed test's number the ROM left (0: passed).</summary>
+    public static string Report(uint failedTest) => failedTest == 0 ? "jsmolka: passed" : $"jsmolka: failed test {failedTest}";
+
+    /// <summary>
+    /// The register holding the result at the final loop. The ROMs evaluate it with <c>stmfd sp!, {r0-r12}</c> then
+    /// <c>movs r12, rN</c>, print, restore r0-r12 and loop. In arm, memory, bios and nes, N is 12. In thumb, N is 7
+    /// (the Thumb tests count in r7), so r12 is back to its old value at the loop and r7 has the result.
+    /// Returns N from the first such pair in the ROM, or <see cref="DefaultResultRegister"/> without one.
+    /// </summary>
+    public static int FindResultRegister(ReadOnlySpan<byte> rom)
+    {
+        const uint PushR0ToR12 = 0xE92D_1FFF, MovsR12 = 0xE1B0_C000;
+        for (int i = 0; i + 8 <= rom.Length; i += 4)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(rom[i..]) != PushR0ToR12) continue;
+            uint next = BinaryPrimitives.ReadUInt32LittleEndian(rom[(i + 4)..]);
+            if ((next & 0xFFFF_FFF0) == MovsR12) return (int)(next & 0xF);
+        }
+        return DefaultResultRegister;
+    }
 
     private static bool IsBranchToSelf(IMemoryInspector memory, uint address, bool thumb)
     {

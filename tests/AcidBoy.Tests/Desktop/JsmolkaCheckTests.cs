@@ -101,6 +101,29 @@ public sealed class JsmolkaCheckTests
         Assert.Equal(expected, JsmolkaCheck.Report(r12));
     }
 
+    [Theory]
+    [InlineData(0xE1B0C00Cu, 12)] // movs r12, r12: arm, memory, bios, nes
+    [InlineData(0xE1B0C007u, 7)]  // movs r12, r7: thumb
+    public void The_Result_Register_Comes_From_The_Evaluation_Code(uint movs, int expected)
+    {
+        var rom = new byte[0x40];
+        BitConverter.TryWriteBytes(rom.AsSpan(0x20), 0xE92D1FFFu); // stmfd sp!, {r0-r12}
+        BitConverter.TryWriteBytes(rom.AsSpan(0x24), movs);
+
+        Assert.Equal(expected, JsmolkaCheck.FindResultRegister(rom));
+    }
+
+    [Fact]
+    public void Without_The_Evaluation_Code_The_Result_Is_In_R12()
+    {
+        var rom = new byte[0x40];
+        BitConverter.TryWriteBytes(rom.AsSpan(0x20), 0xE92D1FFFu);
+        BitConverter.TryWriteBytes(rom.AsSpan(0x24), 0xE3A0C000u); // mov r12, #0: not the pattern
+
+        Assert.Equal(12, JsmolkaCheck.FindResultRegister(rom));
+        Assert.Equal(12, JsmolkaCheck.FindResultRegister([]));
+    }
+
     [Fact]
     public void The_Benchmark_Line_Has_Frames_Time_Speed_And_Ratio()
     {
