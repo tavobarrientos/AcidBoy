@@ -568,7 +568,8 @@ src/AcidBoy.GBA        Game Boy Advance core, in development (depends only on th
   Bios/                HLE BIOS image and SWIs (decompression included), BIOS math, real-BIOS loading
   Video/               Ppu: video registers, background and sprite renderers, compositor (windows, effects)
   Saves/               Save chips: SRAM, flash (64/128 KB), EEPROM
-  Audio/               DirectSound: the sound FIFOs A and B
+  Audio/               Psg (the four Game Boy channels), DirectSound (FIFOs A and B), GbaAudio (the mixer)
+  Cartridge/           Gpio (the game pak's I/O port) and Rtc (the Seiko real-time clock)
 src/AcidBoy.Client     Shared by the desktop and mobile apps: Emulators.Default (the factory with the finished cores),
                        Emulators.WithExperimental (plus the GBA core, for --experimental-gba),
                        EmulatorSession (ROM + .sav), GameLibrary,
