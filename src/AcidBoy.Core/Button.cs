@@ -19,4 +19,17 @@ public static class Buttons
 
     /// <summary>The Game Boy's buttons: Right to Start.</summary>
     public const int GameBoyCount = 8;
+
+    /// <summary>
+    /// How many of the buttons, from <see cref="Button.Right"/> on, a console family has: 8 for the Game Boy, 10 (with
+    /// L and R) for the Game Boy Advance.
+    /// </summary>
+    public static int For(ConsoleFamily family) => family switch
+    {
+        ConsoleFamily.GameBoyAdvance => Count,
+        _ => GameBoyCount,
+    };
+
+    /// <summary>True when the console family has the L and R shoulder buttons.</summary>
+    public static bool HasShoulders(ConsoleFamily family) => For(family) > GameBoyCount;
 }
