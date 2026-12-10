@@ -130,8 +130,13 @@ public sealed partial class Arm7Tdmi
             return;
         }
 
-        // Rd = PC: with S, CPSR = SPSR (the exception return), then the jump in the restored state.
-        if (s) RestoreCpsr();
+        // Rd = PC: with S, CPSR = SPSR (the exception return), then the jump in the restored state. User and
+        // System have no SPSR: there S sets the flags as usual.
+        if (s)
+        {
+            if (s_bankOfMode[_cpsr & 0x1F] != BankUser) RestoreCpsr();
+            else if (logicalFlags) SetNZC(result, carry);
+        }
         Branch(result, (_cpsr & FlagT) != 0);
     }
 
@@ -145,36 +150,36 @@ public sealed partial class Arm7Tdmi
 
     private void ArmMultiply(uint op)
     {
-        uint rs = _r[(op >> 8) & 0xF];
-        uint result = _r[op & 0xF] * rs;
+        uint rs = ReadLate((op >> 8) & 0xF);
+        uint result = ReadLate(op & 0xF) * rs;
         int cycles = MultiplyCycles(rs, true);
         if ((op & (1u << 21)) != 0)
         {
-            result += _r[(op >> 12) & 0xF];
+            result += ReadLate((op >> 12) & 0xF);
             cycles++;
         }
         _bus.Idle(cycles);
         if ((op & (1u << 20)) != 0) SetNZ(result);
-        _r[(op >> 16) & 0xF] = result;
+        WriteRegister((int)((op >> 16) & 0xF), result);
     }
 
     private void ArmMultiplyLong(uint op)
     {
         bool signed = (op & (1u << 22)) != 0, accumulate = (op & (1u << 21)) != 0;
-        uint rm = _r[op & 0xF], rs = _r[(op >> 8) & 0xF];
+        uint rm = ReadLate(op & 0xF), rs = ReadLate((op >> 8) & 0xF);
         int lo = (int)((op >> 12) & 0xF), hi = (int)((op >> 16) & 0xF);
         ulong result = signed ? (ulong)((long)(int)rm * (int)rs) : (ulong)rm * rs;
         int cycles = MultiplyCycles(rs, signed) + 1;
         if (accumulate)
         {
-            result += ((ulong)_r[hi] << 32) | _r[lo];
+            result += ((ulong)ReadLate((uint)hi) << 32) | ReadLate((uint)lo);
             cycles++;
         }
         _bus.Idle(cycles);
         if ((op & (1u << 20)) != 0)
             _cpsr = (_cpsr & ~(FlagN | FlagZ)) | ((uint)(result >> 32) & FlagN) | (result == 0 ? FlagZ : 0);
-        _r[lo] = (uint)result;
-        _r[hi] = (uint)(result >> 32);
+        WriteRegister(lo, (uint)result);
+        WriteRegister(hi, (uint)(result >> 32));
     }
 
     // --- Loads and stores ------------------------------------------------------------------------------------
@@ -337,7 +342,7 @@ public sealed partial class Arm7Tdmi
     /// <summary>SWP/SWPB: read, then write Rm, then Rd = the old value.</summary>
     private void ArmSwap(uint op)
     {
-        uint address = _r[(op >> 16) & 0xF], source = _r[op & 0xF];
+        uint address = ReadLate((op >> 16) & 0xF), source = ReadLate(op & 0xF);
         uint value;
         if ((op & (1u << 22)) != 0)
         {
@@ -351,7 +356,7 @@ public sealed partial class Arm7Tdmi
         }
         _bus.Idle(1);
         _fetchAccess = CodeN;
-        _r[(op >> 12) & 0xF] = value;
+        WriteRegister((int)((op >> 12) & 0xF), value);
     }
 
     // --- PSR transfers ---------------------------------------------------------------------------------------
@@ -363,7 +368,10 @@ public sealed partial class Arm7Tdmi
         _r[(op >> 12) & 0xF] = (op & (1u << 22)) != 0 && bank != BankUser ? _spsr[bank] : _cpsr;
     }
 
-    /// <summary>MSR by field mask (f, s, x, c). User mode writes only the flags; the T bit is not changed by MSR.</summary>
+    /// <summary>
+    /// MSR by field mask (f, s, x, c). User mode writes only the flags. Writing T switches the decoding state as on
+    /// hardware (GBATEK: not to be relied on; use BX).
+    /// </summary>
     private void ArmMsr(uint op, uint value)
     {
         uint mask = 0;
@@ -380,8 +388,8 @@ public sealed partial class Arm7Tdmi
         }
 
         if ((CpuMode)(_cpsr & 0x1F) == CpuMode.User) mask &= 0xFF000000;
-        mask &= ~FlagT;
-        Cpsr = (_cpsr & ~mask) | (value & mask);
+        // Mode bit 4 always reads as set on the ARM7TDMI (there are no 26-bit modes).
+        Cpsr = (_cpsr & ~mask) | (value & mask) | 0x10;
     }
 
     // --- Branches --------------------------------------------------------------------------------------------
@@ -396,6 +404,19 @@ public sealed partial class Arm7Tdmi
     {
         uint target = _r[op & 0xF];
         Branch(target, (target & 1) != 0);
+    }
+
+    /// <summary>
+    /// A register read after the instruction's first internal cycle (multiplies, SWP): PC has moved on and reads
+    /// as + 12. Only unusual code uses PC there.
+    /// </summary>
+    private uint ReadLate(uint register) => register == 15 ? _r[15] + 4 : _r[register];
+
+    /// <summary>Writes a result register; R15 (unpredictable for most of these instructions) jumps.</summary>
+    private void WriteRegister(int register, uint value)
+    {
+        if (register == 15) Branch(value, (_cpsr & FlagT) != 0);
+        else _r[register] = value;
     }
 
     // --- Memory helpers (shared with Thumb) ------------------------------------------------------------------

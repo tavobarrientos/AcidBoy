@@ -195,7 +195,7 @@ public sealed partial class Arm7Tdmi
             _pipe1 = _bus.Read16(r[15], _fetchAccess);
             _fetchAccess = CodeS;
             _flushed = false;
-            s_thumb[op >> 6](this, op);
+            s_thumb[(op >> 6) & 0x3FF](this, op);
             if (!_flushed) r[15] += 2;
         }
         else
@@ -218,6 +218,19 @@ public sealed partial class Arm7Tdmi
     {
         get => (_pipe0, _pipe1);
         set => (_pipe0, _pipe1) = value;
+    }
+
+    /// <summary>Another mode's SPSR (0 for User/System), for tests that set up a full CPU state.</summary>
+    internal uint GetSpsr(CpuMode mode)
+    {
+        int bank = s_bankOfMode[(uint)mode & 0x1F];
+        return bank == BankUser ? 0 : _spsr[bank];
+    }
+
+    internal void SetSpsr(CpuMode mode, uint value)
+    {
+        int bank = s_bankOfMode[(uint)mode & 0x1F];
+        if (bank != BankUser) _spsr[bank] = value;
     }
 
     /// <summary>The access type of the next code fetch.</summary>
