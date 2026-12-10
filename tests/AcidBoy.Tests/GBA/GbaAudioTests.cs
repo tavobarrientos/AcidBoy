@@ -167,9 +167,26 @@ public class GbaAudioTests
         int count = _audio.ReadSamples(samples);
         Assert.True(count > 90000);
         Assert.All(samples.AsSpan(0, count).ToArray(), s => Assert.False(float.IsNaN(s) || float.IsInfinity(s)));
-        Assert.True(samples.AsSpan(0, 20).ToArray().Max() > 0.25f, "the step comes through first");
+        Assert.True(samples.AsSpan(0, 20).ToArray().Max() > 0.45f, "the step comes through first"); // 254 / 512
         Assert.InRange(samples[count - 1], -0.01f, 0.01f); // and the DC is gone a second later
         Assert.InRange(samples.Max(), 0f, 1f);
+    }
+
+    [Fact]
+    public void A_Jump_From_One_Clamp_Limit_To_The_Other_Stays_In_The_Float_Range()
+    {
+        _io.Write16(SoundCntX, Power);
+        _io.Write16(SoundCntH, ABoth | BBoth | AFull | BFull);
+        Play(-128, -128); // -512: the low limit
+        _scheduler.Advance(GameBoyAdvance.ClockRate); // the filter settles on it
+        _audio.DiscardSamples();
+        Play(127, 127); // 508: the high limit, about 2 after the filter
+        _scheduler.Advance(GameBoyAdvance.ClockRate / 10);
+
+        var samples = new float[48000];
+        int count = _audio.ReadSamples(samples);
+        Assert.All(samples.AsSpan(0, count).ToArray(), s => Assert.InRange(s, -1f, 1f));
+        Assert.Equal(1f, samples.AsSpan(0, count).ToArray().Max());
     }
 
     [Fact]
