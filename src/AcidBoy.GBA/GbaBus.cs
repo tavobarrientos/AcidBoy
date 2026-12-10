@@ -99,6 +99,7 @@ public sealed class GbaBus : IArmBus
 
     private const uint GpioStart = 0x0800_00C4, GpioLength = 6;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsGpioRead(uint address) => address - GpioStart < GpioLength && Gpio is { ReadEnabled: true };
 
     /// <summary>
@@ -146,7 +147,11 @@ public sealed class GbaBus : IArmBus
         address &= ~1u;
         _scheduler.Advance(Cost16(address, access));
         if ((access & Access.Code) != 0) _executingBios = address < BiosSize;
-        ushort value = Load16(address);
+        // Fast path: game pak ROM (0x08-0x0C), most of the code fetches and many loads, away from the GPIO port.
+        uint offset = address & 0x01FFFFFF;
+        ushort value = address - 0x0800_0000 < 0x0500_0000 && offset + 1 < (uint)_rom.Length && address - GpioStart >= GpioLength
+            ? Get16(_rom, offset)
+            : Load16(address);
         if ((access & Access.Code) != 0) Fetched((uint)(value | value << 16));
         return value;
     }
@@ -156,7 +161,10 @@ public sealed class GbaBus : IArmBus
         address &= ~3u;
         _scheduler.Advance(Cost32(address, access));
         if ((access & Access.Code) != 0) _executingBios = address < BiosSize;
-        uint value = Load32(address);
+        uint offset = address & 0x01FFFFFF;
+        uint value = address - 0x0800_0000 < 0x0500_0000 && offset + 3 < (uint)_rom.Length && address - GpioStart >= GpioLength
+            ? Get32(_rom, offset)
+            : Load32(address);
         if ((access & Access.Code) != 0) Fetched(value);
         return value;
     }
