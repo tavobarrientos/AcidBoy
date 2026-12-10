@@ -20,7 +20,7 @@ namespace AcidBoy.Client.Automation;
 /// <item><c>state</c>: <c>ok frames=N paused=0|1 title=...</c>.</item>
 /// <item><c>peek ADDR [COUNT]</c>: COUNT bytes (default 1, at most 4096) from hex ADDR (C000-DFFF, FF80-FFFE), as hex.</item>
 /// <item><c>press STEP...</c>: STEP is <c>BUTTONS:FRAMES</c>, BUTTONS <c>none</c> or names joined by <c>+</c>
-///   (<c>right left up down a b select start</c>); replies <c>ok frames=N</c> once the last frame has run.</item>
+///   (<c>right left up down a b select start l r</c>; L and R only on consoles that have them); replies <c>ok frames=N</c> once the last frame has run.</item>
 /// <item><c>speed N</c>: fast-forward factor, 1 (normal) to 16.</item>
 /// <item><c>pause</c> / <c>resume</c>.</item>
 /// <item><c>shot [SCALE]</c>: the current picture as a base-64 PNG, scaled 1 to 4 times.</item>
@@ -160,6 +160,8 @@ public sealed class AutomationServer : IDisposable
                     "b" => 1 << (int)Button.B,
                     "select" => 1 << (int)Button.Select,
                     "start" => 1 << (int)Button.Start,
+                    "l" => 1 << (int)Button.L,
+                    "r" => 1 << (int)Button.R,
                     _ => throw new ArgumentException($"unknown button '{name}'"),
                 };
             }
