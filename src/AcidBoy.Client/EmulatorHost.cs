@@ -491,13 +491,16 @@ public sealed class EmulatorHost : IDisposable
         return Task.Run(() =>
         {
             var (header, state) = store.Read(slot);
-            store.BackupBatterySaveOnce();
             lock (_emulation)
             {
                 EnsureStates();
+                // The .sav on disk may be behind the game's battery RAM; keep the newest one as the backup.
+                _session.SaveIfDirty();
+                store.BackupBatterySaveOnce();
                 try
                 {
-                    SaveStateStore.Apply(_session, header, state, () => ResetSession(_session, s => s.Reset(), _screens[0]));
+                    // A half-loaded console's battery RAM must not reach the .sav: no SaveIfDirty before this reset.
+                    SaveStateStore.Apply(_session, header, state, () => _session.Reset());
                 }
                 finally
                 {
