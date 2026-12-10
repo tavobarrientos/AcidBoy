@@ -13,7 +13,7 @@ public class IdleLoopTests
     /// Main: an IRQ handler for VBlank and a running timer 0, then a loop that polls an IWRAM flag the handler sets,
     /// clears it and counts. The handler acknowledges IF, counts interrupts at 0x03000000 and sets the flag at 0x03000004.
     /// </summary>
-    private static byte[] Rom()
+    internal static byte[] Rom()
     {
         uint[] main =
         [
