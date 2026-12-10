@@ -73,7 +73,7 @@ public sealed class SettingsPage : ContentPage
     private static string EmulationSummary() =>
         $"{ModelName(MobileSettings.Model)} · {PaletteName(MobileSettings.Palette)} · "
         + $"Border {(MobileSettings.SgbBorder ? "on" : "off")} · {MobileSettings.FastForwardSpeed}x"
-        + (MobileSettings.GbaBiosPath.Length > 0 ? " · GBA BIOS file" : "");
+        + (MobileSettings.HasGbaBios ? " · GBA BIOS file" : "");
 
     private static string PictureSummary()
     {
@@ -159,7 +159,7 @@ public sealed class SettingsPage : ContentPage
         Button clear = null!;
         void Show()
         {
-            bool chosen = MobileSettings.GbaBiosPath.Length > 0;
+            bool chosen = MobileSettings.HasGbaBios;
             current.Text = chosen ? $"In use: {(MobileSettings.GbaBiosName is { Length: > 0 } name ? name : "a BIOS file")}" : "In use: built-in";
             clear.IsEnabled = chosen;
         }
@@ -177,7 +177,7 @@ public sealed class SettingsPage : ContentPage
                     if (page is not null) await page.DisplayAlertAsync("Can't use this file", error + ". The BIOS in use stays.", "OK");
                     return;
                 }
-                MobileSettings.GbaBiosPath = MobileSettings.GbaBiosCopyPath;
+                MobileSettings.HasGbaBios = true;
                 MobileSettings.GbaBiosName = file.FileName;
                 Show();
             }
