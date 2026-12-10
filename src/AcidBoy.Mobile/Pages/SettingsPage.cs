@@ -41,7 +41,7 @@ public sealed class SettingsPage : ContentPage
                 Padding = new Thickness(20, 8, 20, 32), Spacing = 10,
                 Children =
                 {
-                    Category("Emulation", "Console, colors, SGB border, GBA BIOS, fast-forward", EmulationSummary, BuildEmulation),
+                    Category("Emulation", "Console, colors, SGB border, GBA BIOS, fast-forward, resume", EmulationSummary, BuildEmulation),
                     Category("Picture", "Filters and color", PictureSummary, BuildPicture),
                     Category("Sound", "Sound and volume", SoundSummary, BuildSound),
                     Category("Controls", "Touch buttons and controllers", ControlsSummary, BuildControls),
@@ -139,6 +139,8 @@ public sealed class SettingsPage : ContentPage
                         MakeSwitch(MobileSettings.SgbBorder, on => MobileSettings.SgbBorder = on)),
                     Row("Fast-forward speed", "While you hold the fast-forward button, or a controller's right shoulder or trigger.",
                         fastForward),
+                    Row("Resume where you left off", "Leaving a game saves its state; opening it again offers to continue from there.",
+                        MakeSwitch(MobileSettings.AutoResume, on => MobileSettings.AutoResume = on)),
                     BuildGbaBios(),
         ];
     }
