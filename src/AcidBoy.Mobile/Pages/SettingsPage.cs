@@ -131,7 +131,7 @@ public sealed class SettingsPage : ContentPage
 
         return
         [
-                    Row("Hardware model", "Applies when a game starts or is reset. Auto: Game Boy Color for color games, "
+                    Row("Hardware model", "For Game Boy games; applies when a game starts or is reset. Auto: Game Boy Color for color games, "
                         + "Super Game Boy for SGB games, else the original Game Boy.", model),
                     Row("Game Boy colors", "For original Game Boy games; color games keep their own.", palette),
                     Row("SGB border", "The Super Game Boy frame around the screen, for SGB games.",
