@@ -146,7 +146,7 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(EffectStrength), Math.Clamp(value, 0.1, 1));
     }
 
-    /// <summary>Softer colors like the Game Boy Color screen, for color games.</summary>
+    /// <summary>Softer colors like the Game Boy Color or Game Boy Advance screen, for color games.</summary>
     public static bool ColorCorrection
     {
         get => Preferences.Default.Get(nameof(ColorCorrection), false);

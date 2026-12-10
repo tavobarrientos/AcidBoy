@@ -401,7 +401,7 @@ public sealed class PlayPage : ContentPage
             _controls[0].Layout(whole, rotated: false, width, height, density, buttons, showFastForward: !_host.Linked, skin: skin,
                 hasShoulders: HasShoulders);
             _controls[0].DrawBackground(canvas);
-            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, IsColor(_host.Session), highlight: false, density, dark);
+            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session, highlight: false, density, dark);
             _controls[0].Draw(canvas, _touchButtons[0], _fastForwarding, opacity, dark, _fastForwardLocked);
         }
         else
@@ -431,9 +431,9 @@ public sealed class PlayPage : ContentPage
             _controls[1].DrawBackground(canvas);
 
             int heard = _host.AudioConsole;
-            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, IsColor(_host.Session), heard == 0, density, dark);
+            DrawScreen(canvas, _controls[0], _frame, width, height, _drawnVersion > 0, _host.Session, heard == 0, density, dark);
             DrawScreen(canvas, _controls[1], _partnerFrame, partnerWidth, partnerHeight, partnerVersion > 0,
-                _host.Partner is { } partner && IsColor(partner), heard == 1, density, dark);
+                _host.Partner ?? _host.Session, heard == 1, density, dark);
             _controls[0].Draw(canvas, _touchButtons[0], fastForward: false, opacity, dark);
             _controls[1].Draw(canvas, _touchButtons[1], fastForward: false, opacity, dark);
 
@@ -452,12 +452,13 @@ public sealed class PlayPage : ContentPage
         return (area.Width, area.Height);
     }
 
-    /// <summary>A color console's picture gets the color correction setting.</summary>
-    private static bool IsColor(EmulatorSession session) => session.Emulator.ColorCorrection != ColorCorrection.None;
-
-    /// <summary>One game's picture in its bezel, in its controls' region (turned round with it). <paramref name="highlight"/>: the one heard.</summary>
+    /// <summary>
+    /// One game's picture in its bezel, in its controls' region (turned round with it). <paramref name="session"/>: the
+    /// game shown, whose console says how its colors are corrected and what its blank screen looks like.
+    /// <paramref name="highlight"/>: the one heard.
+    /// </summary>
     private unsafe void DrawScreen(SKCanvas canvas, TouchControls controls, uint[] frame, int width, int height, bool hasFrame,
-                                   bool isColor, bool highlight, float density, bool dark)
+                                   EmulatorSession session, bool highlight, float density, bool dark)
     {
         canvas.Save();
         controls.ApplyTransform(canvas);
@@ -482,12 +483,15 @@ public sealed class PlayPage : ContentPage
             fixed (uint* pixels = frame)
             {
                 using var image = SKImage.FromPixels(info, (IntPtr)pixels, width * sizeof(uint));
-                _effects.Draw(canvas, image, screen, _filter, _effectStrength, _colorCorrection && isColor);
+                // A color console's picture gets its screen's color correction when the setting is on.
+                var correction = _colorCorrection ? session.Emulator.ColorCorrection : ColorCorrection.None;
+                _effects.Draw(canvas, image, screen, _filter, _effectStrength, correction);
             }
         }
         else
         {
-            using var blank = new SKPaint { Color = SKColor.Parse("#9BBC0F") };
+            // Before the first frame: the Game Boy's green, or a neutral gray for other consoles.
+            using var blank = new SKPaint { Color = session.Core.Family == ConsoleFamily.GameBoy ? SKColor.Parse("#9BBC0F") : SKColor.Parse("#8A8A8A") };
             canvas.DrawRect(screen, blank);
         }
         canvas.Restore();
