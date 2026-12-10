@@ -270,6 +270,37 @@ public class DmaTests
     }
 
     [Fact]
+    public void A_Fifo_Request_Moves_Four_Words_To_The_Fixed_Fifo_Address()
+    {
+        const ushort Special = 0x3000;
+        for (uint i = 0; i < 8; i++) _bus.Poke32(0x0200_0000 + 4 * i, 0x1111_1111 * i);
+        Setup(1, 0x0200_0002, 0x0400_00A0, 1, Enable | Repeat | Special); // halfword width and count 1: ignored
+        _scheduler.Advance(10);
+        Assert.Empty(_bus.Writes); // special timing waits for the FIFO
+
+        _dma.RequestFifo(0x0400_00A4); // the other FIFO
+        Assert.Empty(_bus.Writes);
+        _dma.RequestFifo(0x0400_00A0);
+        _dma.RequestFifo(0x0400_00A0);
+
+        Assert.Equal(8, _bus.Writes.Count);
+        Assert.All(_bus.Writes, w => Assert.Equal(0x0400_00A0u, w.Address));
+        Assert.Equal(Enumerable.Range(0, 8).Select(i => 0x1111_1111u * (uint)i), _bus.Writes.Select(w => w.Value));
+        Assert.Equal(Enable | Repeat | Special, _dma.Control(1));
+    }
+
+    [Fact]
+    public void Dma0_And_Dma3_Do_Not_Answer_A_Fifo_Request()
+    {
+        const ushort Special = 0x3000;
+        Setup(0, 0x0200_0000, 0x0400_00A0, 4, Enable | Repeat | Special | Word);
+        Setup(3, 0x0200_0000, 0x0400_00A0, 4, Enable | Repeat | Special | Word);
+        _dma.RequestFifo(0x0400_00A0);
+        _scheduler.Advance(10);
+        Assert.Empty(_bus.Writes);
+    }
+
+    [Fact]
     public void A_Bios_Source_Writes_The_Last_Transferred_Value_Again()
     {
         _bus.Poke32(0x0200_0000, 0xCAFEF00D);
