@@ -116,8 +116,9 @@ video draws only the bitmap modes 3-5, audio is silent and the save area is a st
   (IME and IE & IF), `WakeLine` (IE & IF, ends a halt) and `IdleUntilNextEvent`. `GbaBus` and the tests' flat
   `TestArmBus` implement it. The CPU rotates misaligned loads itself; the bus reads aligned units.
 - **CPU (`Arm7Tdmi`, `Cpu/`):** lookup tables built once of static lambdas (4096 ARM entries by bits 27-20 and 7-4,
-  1024 Thumb entries by bits 15-6). `R[15]` reads as + 8 / + 4; write it only through `Branch`. A fetch is sequential
-  except after a data access or internal cycles. No allocation, LINQ or `switch` cascade per instruction.
+  1024 Thumb entries by bits 15-6), so decoding is one lookup. `R[15]` reads as + 8 / + 4; write it only through
+  `Branch`. A fetch is sequential except after a data access or internal cycles. Keep the step loop free of
+  allocations and LINQ.
 - **IO (`IoRegisters`):** 16-bit registers each component registers handlers for (`Register(offset, read, write)`);
   byte writes arrive as masked halfword writes. Unregistered registers act as plain memory. Adding hardware means
   registering its halfwords; a second registration of one throws.
@@ -129,7 +130,7 @@ video draws only the bitmap modes 3-5, audio is silent and the save area is a st
 - **Not there yet:** tile and sprite video, audio, saves, the other SWIs, DMA special timing, exact prefetch.
 - **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
   `ArmAsm` encoding instructions, component tests through the scheduler and IO table, console tests on ROMs from
-  `GbaTestRoms.Create` (header without logo bytes, code at 0x080000C0). `CpuSingleStepTests` runs the
+  `GbaTestRoms.Create` (header without logo bytes, ARM code at 0x080000C0 or Thumb code at 0x080000C8 behind a `bx` stub). `CpuSingleStepTests` runs the
   SingleStepTests/ARM7TDMI vectors only when `ACIDBOY_ARM_TESTS` names their folder. No Nintendo BIOS, logo or games
   in the repo; cite GBATEK sections in comments.
 
@@ -185,7 +186,7 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
   (GATT host and join behind a `PacketStream`; UUIDs in `BleUuids`), `LinkPlatform` (Android multicast lock).
 - `Game/PreviewGbaCore.cs`: built only with `-p:AcidBoyPreviewGba=true` (`ACIDBOY_PREVIEW_GBA`), a stand-in GBA core
   (240x160 test pattern for files starting with `ACIDGBA!`, held buttons at `peek C000 4`) that `App` puts first in its
-  factory, to check the GBA layout, skin, shoulders and color correction before the real core. Never in releases or CI.
+  factory, to check the GBA layout, skin, shoulders and color correction before the real core plays games. Never in releases or CI.
   Link cable and Online stay hidden for non-Game Boy games (`PlayPage.CanLink`).
 - `Game/Skins/`: `SkinManager` (built-in packs `classic`, `berry` and `advance` (format 2, for GBA games, the default of
   `MobileSettings.SkinGameBoyAdvance`) from `Resources/Raw/Skins/<id>/`, made by `tools/make_builtin_skins.py`,

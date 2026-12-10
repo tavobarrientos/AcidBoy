@@ -112,7 +112,7 @@ ACIDBOY_SERVER_URL=http://localhost:5280 dotnet test tests/AcidBoy.Server.Tests 
 
 | Suite | How it works |
 |---|---|
-| `AcidBoy.Tests` | Synthetic ROMs from `TestRoms.Create(...)` with hand-assembled programs at 0x100; for the GBA core, `GbaTestRoms.Create(...)` with ARM or Thumb code at 0x080000C0 encoded by `ArmAsm`, and CPU tests on a flat `TestArmBus`. Fakes for input (`FakeBackend`/`FakePad`). Network links over loopback TCP or an in-memory `DuplexStream`; keep network tests on loopback so they don't trigger firewall prompts |
+| `AcidBoy.Tests` | Synthetic ROMs from `TestRoms.Create(...)` with hand-assembled programs at 0x100; for the GBA core, `GbaTestRoms.Create(...)` with ARM code at 0x080000C0 or Thumb code at 0x080000C8 (encoded by `ArmAsm`), and CPU tests on a flat `TestArmBus`. Fakes for input (`FakeBackend`/`FakePad`). Network links over loopback TCP or an in-memory `DuplexStream`; keep network tests on loopback so they don't trigger firewall prompts |
 | `AcidBoy.Server.Tests` | One PostgreSQL container (Testcontainers) and an in-memory server (`WebApplicationFactory`) shared by the tests (`ServerFixture`). SignalR over long polling. `[DockerFact]` skips them without Docker. `TestAdminHandler` stands in for the GitHub sign-in to the dashboard |
 | Live test | `LiveServerTests` runs two real `OnlineClient`s over real WebSockets against a running server |
 
@@ -217,7 +217,7 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   printf 'press down:16 none:4\npeek D35E 5\n' | nc 127.0.0.1 5741
   ```
 - **Game Boy Advance preview:** build with `-p:AcidBoyPreviewGba=true` (it defines `ACIDBOY_PREVIEW_GBA`) to check
-  the app's Game Boy Advance side before the real core exists: the touch L and R, the AcidBoy Advance skin, the
+  the app's Game Boy Advance side before the real core plays games: the touch L and R, the AcidBoy Advance skin, the
   shoulder rule on controllers and the GBA color correction. It adds `Game/PreviewGbaCore.cs`, a stand-in core that
   plays any file starting with the 8 bytes `ACIDGBA!` as a 240x160 test pattern: color bars, a box per button that
   lights while it is held, and a moving strip. It is placed before `Emulators.Default`'s cores in the app's

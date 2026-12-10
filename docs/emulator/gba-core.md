@@ -39,8 +39,7 @@ flowchart LR
 | `GbaCartridge` | `IGameMedia`: the title (0xA0, 12 bytes), the game code (0xAC), `.gba`, `GamePlatform.GameBoyAdvance`. ROMs over 32 MiB are refused. No battery yet |
 | `GameBoyAdvance` | `IEmulator` and `IMemoryInspector`: 240x160 RGBA, 280,896 cycles a frame at 16,777,216 Hz (about 59.73 fps), `ColorCorrection.Gba`, one player. Its components are public for the tests and the headless runner: `Cpu`, `Bus`, `Bios`, `Scheduler`, `Io`, `Interrupts`, `Timers`, `Dma`, `Keypad`, `Lcd` |
 
-`RunFrame` steps the CPU until the LCD enters VBlank, or until a frame's worth of cycles has passed (when the LCD
-doesn't get there, for example while the CPU is halted with nothing scheduled). Audio is a silent `IAudioSource` that
+`RunFrame` steps the CPU until the LCD enters VBlank, or until a frame's worth of cycles has passed. Audio is a silent `IAudioSource` that
 makes `SampleRate / FramesPerSecond` frames of silence per frame, so the apps' audio pacing works as it does for Game
 Boy games. `SetButton` feeds player 1's buttons, L and R included, into KEYINPUT.
 
@@ -270,7 +269,7 @@ dotnet run --project src/AcidBoy.Desktop -c Release -- arm.gba --experimental-gb
 # [benchmark] 597 frames in 0.283s: 2108.8 fps, 35.31x real time, 0 gen0 GCs
 ```
 
-That run took about 35 times real time on a development PC (other runs reached about 60 times). Most of it is the
+That run took about 35 times real time on a development PC; the integration run (task T5) measured about 60 times. Most of it is the
 ROM's final loop, so read it as an upper bound, not a game's workload. The zero collections show the step loop
 allocates nothing.
 
@@ -295,10 +294,11 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GBA."
 - **CPU tests** (`Cpu*Tests`) run small programs on a flat `TestArmBus` through `CpuHarness`. `ArmAsm` encodes ARM
   and Thumb instructions (`ArmAsm.T` for Thumb), so the tests don't carry magic numbers.
 - **System tests** (`BusTests`, `TimerTests`, `DmaTests`, `LcdTests`, `KeypadTests`, `IoRegistersTests`,
-  `SchedulerTests`) drive the components through the scheduler and the IO table without the CPU.
-- **Console and BIOS tests** (`GameBoyAdvanceTests`, `BiosTests`, `IntegrationBiosTests`, `CartridgeTests`) build
-  ROMs with `GbaTestRoms.Create`, a valid header (and no logo bytes) around ARM words or Thumb halfwords at
-  0x080000C0.
+  `SchedulerTests`) drive the components through the scheduler and the IO table without the CPU. `BiosTests` runs
+  the HLE SWIs on a bus without the CPU, and `CartridgeTests` checks the header.
+- **Console tests** (`GameBoyAdvanceTests`, `IntegrationBiosTests`) run whole consoles on ROMs from
+  `GbaTestRoms.Create` (tested in `GbaTestRomsTests`): a valid header with no logo bytes, an entry branch at
+  0x08000000, and ARM words at 0x080000C0 or Thumb halfwords at 0x080000C8 behind a two-instruction `bx` stub.
 
 The "GBA core tests" job of `tests.yml` runs them on pull requests that change the core, its tests, the facade, the
 shared test files or the build files.
