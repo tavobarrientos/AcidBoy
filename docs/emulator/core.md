@@ -9,14 +9,16 @@ and its tests live in `tests/AcidBoy.Tests/GB` (namespace `AcidBoy.Tests.GB`).
 
 The apps don't use the Game Boy core directly. They talk to `AcidBoy.Core`, a small project with no
 dependencies that defines what any emulator core looks like, so that another console can be added as a
-second core. `Emulators.Default` has only the Game Boy core. The [Game Boy Advance core](gba-core.md) (`AcidBoy.GBA`) is in
-development: `Emulators.WithExperimental` adds it, for the desktop's `--experimental-gba` only.
+second core. `Emulators.Default` has the Game Boy core and, after it, the [Game Boy Advance core](gba-core.md)
+(`AcidBoy.GBA`); both apps load ROMs through it.
 
 ```mermaid
 flowchart BT
     GB["AcidBoy.GB<br/>GameBoyCore · GameBoy · Cartridge"] --> Core["AcidBoy.Core<br/>the facade"]
+    GBA["AcidBoy.GBA<br/>GbaCore · GameBoyAdvance · GbaCartridge"] --> Core
     Client["AcidBoy.Client<br/>Emulators.Default"] --> Core
     Client --> GB
+    Client --> GBA
 ```
 
 | Type | Role |
@@ -25,7 +27,7 @@ flowchart BT
 | `EmulatorFactory` | Built from a list of cores; `Load(rom)` gives the first core that recognizes the ROM and its media, and throws `NotSupportedException` when none does |
 | `IGameMedia` | The cartridge (`Cartridge`): title, `GamePlatform`, battery save export and import, rumble, ROM extension. It outlives resets |
 | `IEmulator` | The running console (`GameBoy`): frame buffer and size, `ScreenArea`, `FramesPerSecond`, `RunFrame()`, `SetButton(player, Button, down)`, `Audio`, `ColorCorrection` |
-| `EmulatorOptions` | Sample rate, hardware model (`"auto"` or a model name, parsed by the Game Boy core), SGB border |
+| `EmulatorOptions` | Sample rate, hardware model (`"auto"` or a model name, parsed by the Game Boy core), SGB border, and the GBA BIOS file (`GbaBiosPath`, null for the built-in one) |
 | `Button` | The buttons, with the Game Boy's ordinals 0-7 plus `L` and `R` (which the Game Boy ignores) |
 | `Buttons` | Counts for loops and masks: `Count` (10, every button), `GameBoyCount` (8), `For(family)` (the buttons a `ConsoleFamily` has: 8 for the Game Boy, 10 for the Game Boy Advance) and `HasShoulders(family)` (true when `For` is more than 8) |
 
