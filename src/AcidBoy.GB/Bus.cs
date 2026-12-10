@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.GB.Audio;
 using AcidBoy.GB.Cartridges;
 using AcidBoy.GB.Hardware;
@@ -62,6 +63,48 @@ public sealed class Bus
     }
 
     public bool DoubleSpeed { get; private set; }
+
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("BUS ", 1);
+        w.Write(_wram);
+        w.Write(_hram);
+        w.Write(_wramBank);
+        w.Write(_dmaActive);
+        w.Write(_dmaSource);
+        w.Write(_dmaIndex);
+        w.Write(_dmaDelay);
+        w.Write(_dmaRegister);
+        w.Write(_hdmaSource);
+        w.Write(_hdmaDestination);
+        w.Write(_hdmaRemaining);
+        w.Write(_hdmaActive);
+        w.Write(_speedSwitchArmed);
+        w.Write(DoubleSpeed);
+        w.Write(ElapsedDots);
+        w.EndChunk();
+    }
+
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("BUS ", 1);
+        r.ReadInto<byte>(_wram);
+        r.ReadInto<byte>(_hram);
+        _wramBank = Math.Clamp(r.ReadInt32(), 1, Math.Max(1, _wramBankMask));
+        _dmaActive = r.ReadBool();
+        _dmaSource = r.ReadInt32() & 0xFF00;
+        _dmaIndex = Math.Clamp(r.ReadInt32(), 0, _ppu.Oam.Length);
+        _dmaDelay = r.ReadInt32();
+        _dmaRegister = r.ReadByte();
+        _hdmaSource = r.ReadInt32() & 0xFFFF;
+        _hdmaDestination = r.ReadInt32() & 0x1FFF;
+        _hdmaRemaining = r.ReadInt32() & 0x7F;
+        _hdmaActive = r.ReadBool();
+        _speedSwitchArmed = r.ReadBool();
+        DoubleSpeed = r.ReadBool();
+        ElapsedDots = r.ReadInt64();
+        r.EndChunk();
+    }
 
     /// <summary>Elapsed time measured in 4 MHz dots (unaffected by CGB double speed).</summary>
     public long ElapsedDots { get; private set; }

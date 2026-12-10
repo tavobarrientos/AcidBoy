@@ -41,6 +41,21 @@ public sealed class Keypad
         if (_pressed != old) CheckIrq();
     }
 
+    /// <summary>KEYCNT only: the buttons held are the host's, not part of a state.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("KEYS", 1);
+        writer.Write(_control);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("KEYS", 1);
+        _control = (ushort)(reader.ReadUInt16() & ControlMask);
+        reader.EndChunk();
+    }
+
     private void CheckIrq()
     {
         if ((_control & IrqEnable) == 0) return;

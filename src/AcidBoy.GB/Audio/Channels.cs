@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB.Audio;
 
 /// <summary>Shared length-counter handling for all four channels.</summary>
@@ -13,6 +15,37 @@ internal abstract class ChannelBase
     protected bool LengthEnabled;
 
     public abstract int Output { get; }
+
+    /// <summary>Writes the channel in its own chunk; each class level adds its own fields through <see cref="SaveFields"/>.</summary>
+    public void Save(StateWriter w, string tag)
+    {
+        w.BeginChunk(tag, 1);
+        SaveFields(w);
+        w.EndChunk();
+    }
+
+    public void Load(StateReader r, string tag)
+    {
+        r.OpenChunk(tag, 1);
+        LoadFields(r);
+        r.EndChunk();
+    }
+
+    protected virtual void SaveFields(StateWriter w)
+    {
+        w.Write(Enabled);
+        w.Write(DacEnabled);
+        w.Write(LengthCounter);
+        w.Write(LengthEnabled);
+    }
+
+    protected virtual void LoadFields(StateReader r)
+    {
+        Enabled = r.ReadBool();
+        DacEnabled = r.ReadBool();
+        LengthCounter = Math.Clamp(r.ReadInt32(), 0, MaxLength);
+        LengthEnabled = r.ReadBool();
+    }
 
     public void ClockLength()
     {
@@ -68,6 +101,26 @@ internal abstract class EnvelopeChannel : ChannelBase
     private int _period;
     private int _timer;
     protected int Volume;
+
+    protected override void SaveFields(StateWriter w)
+    {
+        base.SaveFields(w);
+        w.Write(_initialVolume);
+        w.Write(_increase);
+        w.Write(_period);
+        w.Write(_timer);
+        w.Write(Volume);
+    }
+
+    protected override void LoadFields(StateReader r)
+    {
+        base.LoadFields(r);
+        _initialVolume = r.ReadInt32() & 0x0F;
+        _increase = r.ReadBool();
+        _period = r.ReadInt32() & 0x07;
+        _timer = r.ReadInt32();
+        Volume = Math.Clamp(r.ReadInt32(), 0, 15);
+    }
 
     protected void WriteEnvelope(byte value)
     {
@@ -128,6 +181,38 @@ internal sealed class SquareChannel : EnvelopeChannel
     private bool _negateUsed;
 
     public SquareChannel(bool hasSweep) => _hasSweep = hasSweep;
+
+    protected override void SaveFields(StateWriter w)
+    {
+        base.SaveFields(w);
+        w.Write(_duty);
+        w.Write(_dutyPosition);
+        w.Write(_frequency);
+        w.Write(_timer);
+        w.Write(_sweepPeriod);
+        w.Write(_sweepNegate);
+        w.Write(_sweepShift);
+        w.Write(_sweepTimer);
+        w.Write(_shadowFrequency);
+        w.Write(_sweepEnabled);
+        w.Write(_negateUsed);
+    }
+
+    protected override void LoadFields(StateReader r)
+    {
+        base.LoadFields(r);
+        _duty = r.ReadInt32() & 3;
+        _dutyPosition = r.ReadInt32() & 7;
+        _frequency = r.ReadInt32() & 0x7FF;
+        _timer = r.ReadInt32();
+        _sweepPeriod = r.ReadInt32() & 7;
+        _sweepNegate = r.ReadBool();
+        _sweepShift = r.ReadInt32() & 7;
+        _sweepTimer = r.ReadInt32();
+        _shadowFrequency = r.ReadInt32();
+        _sweepEnabled = r.ReadBool();
+        _negateUsed = r.ReadBool();
+    }
 
     public override int Output =>
         Enabled && DacEnabled ? DutyTable[_duty][_dutyPosition] * Volume : 0;
@@ -244,6 +329,28 @@ internal sealed class WaveChannel : ChannelBase
 
     public WaveChannel() : base(256) { }
 
+    protected override void SaveFields(StateWriter w)
+    {
+        base.SaveFields(w);
+        w.Write(WaveRam);
+        w.Write(_volumeCode);
+        w.Write(_frequency);
+        w.Write(_timer);
+        w.Write(_position);
+        w.Write(_sample);
+    }
+
+    protected override void LoadFields(StateReader r)
+    {
+        base.LoadFields(r);
+        r.ReadInto<byte>(WaveRam);
+        _volumeCode = r.ReadInt32() & 3;
+        _frequency = r.ReadInt32() & 0x7FF;
+        _timer = r.ReadInt32();
+        _position = r.ReadInt32() & 31;
+        _sample = r.ReadInt32() & 0x0F;
+    }
+
     public override int Output
     {
         get
@@ -320,6 +427,26 @@ internal sealed class NoiseChannel : EnvelopeChannel
     public override int Output => Enabled && DacEnabled && (_lfsr & 1) == 0 ? Volume : 0;
 
     private int Period => Divisors[_divisorCode] << _clockShift;
+
+    protected override void SaveFields(StateWriter w)
+    {
+        base.SaveFields(w);
+        w.Write(_clockShift);
+        w.Write(_shortMode);
+        w.Write(_divisorCode);
+        w.Write(_timer);
+        w.Write(_lfsr);
+    }
+
+    protected override void LoadFields(StateReader r)
+    {
+        base.LoadFields(r);
+        _clockShift = r.ReadInt32() & 0x0F;
+        _shortMode = r.ReadBool();
+        _divisorCode = r.ReadInt32() & 7;
+        _timer = r.ReadInt32();
+        _lfsr = r.ReadInt32() & 0x7FFF;
+    }
 
     public void Tick(int cycles)
     {

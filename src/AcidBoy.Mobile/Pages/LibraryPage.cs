@@ -237,8 +237,12 @@ public sealed class LibraryPage : ContentPage
             var session = App.Library.Open(game, MobileSettings.EmulatorOptions(Game.AudioSinks.SampleRate));
             if (session.Emulator.Family == AcidBoy.Core.ConsoleFamily.GameBoyAdvance && MobileSettings.TakeGbaBiosMessage() is { } bios)
                 await DisplayAlertAsync("GBA BIOS", bios, "OK");
+            bool resume = MobileSettings.AutoResume && session.Emulator is AcidBoy.Core.ISaveStates
+                && PlayPage.StatesFor(game, session).Exists(AcidBoy.Client.SaveStates.SaveStateStore.AutoSlot)
+                && await DisplayAlertAsync("Resume where you left off?", "Carry on from the moment you left the game, "
+                    + "or start it up as usual, from its own save.", "Resume", "Start fresh");
             App.Library.MarkPlayed(game);
-            await Navigation.PushAsync(new PlayPage(game, session));
+            await Navigation.PushAsync(new PlayPage(game, session, resume));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException)
         {

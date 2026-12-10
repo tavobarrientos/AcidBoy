@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.GBA.Video;
 
 namespace AcidBoy.GBA;
@@ -110,6 +111,33 @@ public sealed class Lcd
             if ((_dispStat & VBlankIrq) != 0) _interrupts.Request(GbaInterrupt.VBlank);
             _dma.OnVBlank();
         }
+    }
+
+    /// <summary>The LCD registers, the line and the picture drawn so far; the video registers save their own chunk.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("LCD ", 1);
+        writer.Write(_dispCnt);
+        writer.Write(_dispStat);
+        writer.Write(GreenSwap);
+        writer.Write(VCount);
+        writer.Write(FrameBuffer);
+        writer.EndChunk();
+        Ppu.Registers.SaveState(writer);
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("LCD ", 1);
+        _dispCnt = reader.ReadUInt16();
+        _dispStat = reader.ReadUInt16();
+        GreenSwap = reader.ReadUInt16();
+        int line = reader.ReadInt32();
+        VCount = (uint)line < Lines ? line : throw new StateException("The state is damaged or incomplete.");
+        reader.ReadInto<uint>(FrameBuffer);
+        reader.EndChunk();
+        FrameCompleted = false;
+        Ppu.Registers.LoadState(reader);
     }
 
     /// <summary>Compares VCOUNT with the LYC setting (DISPSTAT bits 8-15); true on a match.</summary>

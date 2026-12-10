@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB;
 
 [Flags]
@@ -28,6 +30,22 @@ public sealed class Interrupts
 
     /// <summary>Interrupts that are both requested and enabled.</summary>
     public int Pending => _flags & Enable & 0x1F;
+
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("INT ", 1);
+        w.Write(_flags);
+        w.Write(Enable);
+        w.EndChunk();
+    }
+
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("INT ", 1);
+        _flags = (byte)(r.ReadByte() & 0x1F);
+        Enable = r.ReadByte();
+        r.EndChunk();
+    }
 
     public void Request(InterruptFlags flag) => _flags |= (byte)flag;
 

@@ -107,6 +107,34 @@ public sealed class GbaAudio : IAudioSource
         _count = 0;
     }
 
+    /// <summary>SOUNDBIAS and the resampler and high-pass filter's state; the samples not yet read aren't saved.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("MIX ", 1);
+        writer.Write(_bias);
+        writer.Write(_phase);
+        writer.Write(_previousLeft);
+        writer.Write(_previousRight);
+        writer.Write(_capacitorLeft);
+        writer.Write(_capacitorRight);
+        writer.EndChunk();
+    }
+
+    /// <summary>Loads the state and drops the samples waiting for the host, which belong to the time left behind.</summary>
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("MIX ", 1);
+        _bias = (ushort)(reader.ReadUInt16() & BiasReadable);
+        _phase = reader.ReadDouble();
+        _previousLeft = reader.ReadSingle();
+        _previousRight = reader.ReadSingle();
+        _capacitorLeft = reader.ReadSingle();
+        _capacitorRight = reader.ReadSingle();
+        reader.EndChunk();
+        if (!(_phase >= 0 && _phase < 1 + _step)) _phase = 0; // a damaged value must not stall the resampler
+        DiscardSamples();
+    }
+
     private void OnSample(long late)
     {
         _scheduler.Schedule(EventId.AudioSample, _scheduler.Now - late + CyclesPerSample);

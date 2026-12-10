@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB;
 
 /// <summary>
@@ -19,6 +21,28 @@ public sealed class Timer
     public Timer(Interrupts interrupts) => _interrupts = interrupts;
 
     internal ushort Counter { get => _counter; set => _counter = value; }
+
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("TIMR", 1);
+        w.Write(_counter);
+        w.Write(_tima);
+        w.Write(_tma);
+        w.Write(_tac);
+        w.Write(_reloadDelay);
+        w.EndChunk();
+    }
+
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("TIMR", 1);
+        _counter = r.ReadUInt16();
+        _tima = r.ReadByte();
+        _tma = r.ReadByte();
+        _tac = (byte)(r.ReadByte() & 0x07);
+        _reloadDelay = r.ReadInt32();
+        r.EndChunk();
+    }
 
     /// <summary>Advances the timer by the given number of CPU clocks (T-cycles).</summary>
     public void Tick(int cycles)

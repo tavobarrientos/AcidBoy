@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB.Sgb;
 
 /// <summary>
@@ -25,6 +27,32 @@ public sealed class SgbPacketReceiver
 
     /// <summary>Raised once all packets of a command arrived. <c>data</c> includes the header byte.</summary>
     public event CommandHandler? CommandReceived;
+
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("SGBP", 1);
+        w.Write(_packet);
+        w.Write(_command);
+        w.Write(_receiving);
+        w.Write(_readyForBit);
+        w.Write(_bitIndex);
+        w.Write(_packetsExpected);
+        w.Write(_packetsReceived);
+        w.EndChunk();
+    }
+
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("SGBP", 1);
+        r.ReadInto<byte>(_packet);
+        r.ReadInto<byte>(_command);
+        _receiving = r.ReadBool();
+        _readyForBit = r.ReadBool();
+        _bitIndex = Math.Clamp(r.ReadInt32(), 0, PacketSize * 8);
+        _packetsExpected = Math.Clamp(r.ReadInt32(), 0, MaxPackets);
+        _packetsReceived = Math.Clamp(r.ReadInt32(), 0, Math.Max(0, _packetsExpected - 1));
+        r.EndChunk();
+    }
 
     /// <summary>Feeds the P14/P15 select bits (value &amp; 0x30) of a P1 write.</summary>
     public void OnSelectWrite(int select)

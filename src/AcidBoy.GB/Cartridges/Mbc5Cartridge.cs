@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB.Cartridges;
 
 /// <summary>
@@ -79,6 +81,22 @@ public sealed class Mbc5Cartridge : Cartridge
                 RamDirty = true;
                 break;
         }
+    }
+
+    private protected override void SaveMapper(StateWriter w)
+    {
+        w.Write(_ramEnabled);
+        w.Write(_romBank);
+        w.Write(_ramBank);
+        w.Write(_rumble);
+    }
+
+    private protected override void LoadMapper(StateReader r)
+    {
+        _ramEnabled = r.ReadBool();
+        _romBank = r.ReadInt32() & 0x1FF;
+        _ramBank = r.ReadInt32() & 0x0F;
+        _rumble = r.ReadBool() && _hasRumble;
     }
 
     public override void Reset()

@@ -16,7 +16,7 @@ public sealed class GbaCartridge : IGameMedia
     private const int TitleOffset = 0xA0, TitleLength = 12;
     private const int GameCodeOffset = 0xAC, GameCodeLength = 4;
     private const int FixedValueOffset = 0xB2, FixedValue = 0x96;
-    private const int ComplementOffset = 0xBD;
+    internal const int ComplementOffset = 0xBD;
 
     private GbaCartridge(byte[] rom, TimeProvider time)
     {

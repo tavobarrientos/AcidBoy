@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB.Sgb;
 
 /// <summary>
@@ -82,6 +84,53 @@ public sealed class SuperGameBoy
 
     /// <summary>Raised for every command received, including ignored ones (diagnostics).</summary>
     public event Action<SgbCommand>? CommandReceived;
+
+    // ------------------------------------------------------------------ save states
+
+    /// <summary>Saves the palettes, attributes, border, mask, a VRAM transfer waiting for its frame, the packet receiver and the screen.</summary>
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("SGB ", 1);
+        w.Write(Palettes);
+        w.Write(SystemPalettes);
+        w.Write(AttributeMap);
+        w.Write(AttributeFiles);
+        w.Write(BorderTiles);
+        w.Write(BorderMap);
+        w.Write(BorderPalettes);
+        w.Write((byte)Mask);
+        w.Write(BorderLoaded);
+        w.Write(_pendingTransfer is not null);
+        w.Write((byte)(_pendingTransfer ?? 0));
+        w.Write(_pendingTransferParameter);
+        Receiver.Save(w);
+        _video.Save(w);
+        w.EndChunk();
+    }
+
+    /// <summary>Loads what <see cref="Save"/> wrote and renders the output; the PPU must be loaded first.</summary>
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("SGB ", 1);
+        r.ReadInto<ushort>(Palettes);
+        r.ReadInto<ushort>(SystemPalettes);
+        r.ReadInto<byte>(AttributeMap);
+        r.ReadInto<byte>(AttributeFiles);
+        r.ReadInto<byte>(BorderTiles);
+        r.ReadInto<byte>(BorderMap);
+        r.ReadInto<ushort>(BorderPalettes);
+        Mask = (SgbMask)(r.ReadByte() & 0x03);
+        BorderLoaded = r.ReadBool();
+        bool pending = r.ReadBool();
+        var transfer = (SgbCommand)r.ReadByte();
+        _pendingTransfer = pending ? transfer : null;
+        _pendingTransferParameter = r.ReadInt32();
+        Receiver.Load(r);
+        _video.Load(r);
+        r.EndChunk();
+        for (int i = 0; i < AttributeMap.Length; i++) AttributeMap[i] &= 0x03;
+        _video.Render();
+    }
 
     // ------------------------------------------------------------------ frames
 

@@ -29,6 +29,10 @@ internal sealed class Options
           --link-join <addr>  Join a network link-cable game at host[:port]
           --link-local <rom>  Link a second game side by side in this window
           --server <url>      AcidBoy Online server to use for this run
+          --load-state <file> Load this save state right after the game starts
+          --resume            Continue from the game's automatic state, if it has one
+                              (windowed: without asking)
+          --save-state <file> Headless: save the state at the end of the run
           --ram-diff <a> <b>  List the bytes that differ between two RAM dumps (F9 in Debug builds)
           --headless          Run without a window, echoing serial output (for test ROMs)
           --seconds <n>       Headless: maximum emulated seconds (default: 60)
@@ -46,6 +50,7 @@ internal sealed class Options
           Tab (hold) = fast forward   P = pause   R = reset   B = SGB border   F11 = fullscreen
           Controllers (Xbox, PlayStation, Switch, 8BitDo, ...) are remappable too; Settings >
           Controllers assigns them to players 1-4 and sets up unrecognized ones.
+          F5 = save state   F8 = load state   F6 / F7 = previous / next state slot
           F2 = switch game in a two-game link. ROMs can also be dragged onto the window.
         """;
 
@@ -82,6 +87,12 @@ internal sealed class Options
     /// </summary>
     public List<string> Notes { get; } = [];
     public bool ShowHelp { get; private set; }
+    /// <summary>A state file to load right after the game starts (--load-state).</summary>
+    public string? LoadStatePath { get; private set; }
+    /// <summary>Headless: the state file to write at the end of the run (--save-state).</summary>
+    public string? SaveStatePath { get; private set; }
+    /// <summary>Continue from the game's automatic state, if any, without asking (--resume).</summary>
+    public bool Resume { get; private set; }
     /// <summary>Two RAM dumps to compare (--ram-diff), for finding a game's state when adding a result tracker.</summary>
     public (string First, string Second)? RamDiff { get; private set; }
 
@@ -167,6 +178,9 @@ internal sealed class Options
                 case "--seconds": options.Seconds = double.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
                 case "--screenshot": options.ScreenshotPath = Next(args, ref i); break;
                 case "--wav": options.WavPath = Next(args, ref i); break;
+                case "--load-state": options.LoadStatePath = Next(args, ref i); break;
+                case "--save-state": options.SaveStatePath = Next(args, ref i); break;
+                case "--resume": options.Resume = true; break;
                 case "--ram-diff":
                 {
                     string first = Next(args, ref i);
@@ -181,6 +195,10 @@ internal sealed class Options
         }
         if (options.WavPath is not null && !options.Headless)
             throw new ArgumentException("--wav needs --headless (or --benchmark).");
+        if (options.SaveStatePath is not null && !options.Headless)
+            throw new ArgumentException("--save-state needs --headless (in the window, use F5 or the menu).");
+        if (options.LoadStatePath is not null && options.Resume)
+            throw new ArgumentException("Use --load-state or --resume, not both.");
         return options;
     }
 

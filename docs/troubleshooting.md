@@ -16,6 +16,16 @@
 | "GBA BIOS: ... is not a GBA BIOS" or "... was not found; using the built-in BIOS" | The BIOS file chosen in the settings (or with `--gba-bios`) must be exactly 16 KB. When it is gone or the wrong size, Game Boy Advance games run with the built-in BIOS. Choose the file again, or go back to the built-in BIOS |
 | "Cartridge type … is not supported yet" | The game uses a mapper AcidBoy doesn't emulate yet; ROM ONLY, MBC1, MBC3 and MBC5 work (see [Emulator core](emulator/core.md)) |
 
+## Save states
+
+| Symptom | Likely cause and fix |
+|---|---|
+| Save state and Load state are grayed out | The link cable is plugged in or an online match is on. Unplug it first; linked consoles can't jump back in time on one side |
+| A slot shows as empty, but its file is there | The file is damaged, or it is a state of another game (another ROM dump of it counts as another game) |
+| "This state is for another game." | States load only into the ROM they were made with, the same file byte for byte |
+| "This state was made by a newer version of AcidBoy." | Update AcidBoy, or use a state made by this version |
+| The game lost progress after loading a state | A state brings back the battery save it was made with. The first load in a session copied the old `.sav` to `.sav.bak`: close the game and copy it back |
+
 ## Link cable
 
 | Symptom | Likely cause and fix |

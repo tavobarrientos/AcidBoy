@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using AcidBoy.Client.Link;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GB.Cartridges;
@@ -425,5 +426,72 @@ public sealed class EmulatorHostTests : IDisposable
         Assert.Null(reason); // a goodbye, not an error
         Assert.Null(host.Network);
         Assert.False(host.Linked);
+    }
+
+    // ------------------------------------------------------------------ save states
+
+    private SaveStateStore FakeStore(EmulatorSession session) => SaveStateStore.For(Path.Combine(_folder, "states"), session);
+
+    [Fact]
+    public async Task A_Loaded_State_Brings_Back_The_Game_And_Shows_Its_Picture_While_Paused()
+    {
+        var session = FakeSession();
+        var fake = (FakeEmulatorCore.Emulator)session.Emulator;
+        var at = new DateTimeOffset(2026, 12, 10, 12, 31, 0, TimeSpan.Zero);
+        using var host = new EmulatorHost(session) { SoundEnabled = false, Time = new FixedTime(at) };
+        var store = FakeStore(session);
+        Assert.True(host.CanUseStates);
+
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 3);
+        host.Pause();
+        int saved = fake.Frames;
+        await host.SaveStateAsync(store, 2);
+        Assert.Equal(at, store.List()[2].Header!.SavedAt);
+
+        host.Resume();
+        WaitFor(() => fake.Frames >= saved + 5);
+        host.Pause();
+        long version = host.FrameVersion;
+
+        await host.LoadStateAsync(store, 2);
+        Assert.Equal(saved, fake.Frames);
+        Assert.True(host.FrameVersion > version); // published at once, though paused
+        uint[] frame = [];
+        host.CopyFrame(ref frame, out _, out _);
+        Assert.Equal((uint)saved, frame[0]);
+    }
+
+    [Fact]
+    public async Task Loading_An_Empty_Slot_Leaves_The_Game_Alone()
+    {
+        var session = FakeSession();
+        var fake = (FakeEmulatorCore.Emulator)session.Emulator;
+        using var host = new EmulatorHost(session) { SoundEnabled = false };
+        host.Resume();
+        WaitFor(() => fake.Frames >= 3);
+        host.Pause();
+        int frames = fake.Frames;
+        await Assert.ThrowsAsync<StateException>(() => host.LoadStateAsync(FakeStore(session), 7));
+        Assert.Equal(frames, fake.Frames);
+    }
+
+    [Fact]
+    public async Task States_Are_Off_While_Linked()
+    {
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false };
+        host.AttachPartner(LinkSession([0x18, 0xFE], "partner"));
+        var store = SaveStateStore.For(Path.Combine(_folder, "states"), host.Session);
+
+        Assert.False(host.CanUseStates);
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() => host.SaveStateAsync(store, 1));
+        Assert.Equal("Save states are off while linked.", e.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.LoadStateAsync(store, 1));
+        Assert.False(Directory.Exists(store.Folder));
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 }

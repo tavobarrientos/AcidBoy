@@ -24,7 +24,7 @@ public sealed class GameBoyOptions
 /// A complete Game Boy system for any <see cref="HardwareModel"/> (DMG, MGB, CGB, AGB, SGB, SGB2 or a
 /// custom model). The emulator starts in the state the boot ROM leaves behind (no boot ROM image is required).
 /// </summary>
-public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector
+public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector, ISaveStates
 {
     public const int ScreenWidth = Ppu.Width;
     public const int ScreenHeight = Ppu.Height;
@@ -145,6 +145,66 @@ public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMem
         long end = Bus.ElapsedDots + dots;
         while (Bus.ElapsedDots < end && !Serial.WaitingForLink)
             Cpu.Step();
+    }
+
+    /// <summary>
+    /// Writes a header chunk ("GB  ": model, title, global checksum, cartridge type, RAM size), then one chunk per
+    /// component. Settings (the DMG palette, the SGB border switch, the sample rate) and the buttons held are not saved.
+    /// Call it between frames.
+    /// </summary>
+    public void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("GB  ", 1);
+        writer.Write(Model.ShortName);
+        writer.Write(Cartridge.Header.Title);
+        writer.Write(Cartridge.Header.GlobalChecksum);
+        writer.Write(Cartridge.Header.CartridgeType);
+        writer.Write(Cartridge.Header.RamSize);
+        writer.EndChunk();
+
+        Cpu.Save(writer);
+        Interrupts.Save(writer);
+        Timer.Save(writer);
+        Joypad.Save(writer);
+        Serial.Save(writer);
+        Bus.Save(writer);
+        Ppu.Save(writer);
+        Apu.Save(writer);
+        Cartridge.Save(writer);
+        Sgb?.Save(writer);
+    }
+
+    /// <summary>
+    /// Loads a state <see cref="SaveState"/> wrote, in place. The header is checked before anything changes; samples
+    /// not read yet are dropped, and the battery save is marked dirty. Call it between frames, with no link cable.
+    /// </summary>
+    /// <exception cref="StateException">The state is for another game or model, newer, or damaged.</exception>
+    public void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("GB  ", 1);
+        string model = reader.ReadString();
+        string title = reader.ReadString();
+        ushort checksum = reader.ReadUInt16();
+        byte type = reader.ReadByte();
+        int ramSize = reader.ReadInt32();
+        reader.EndChunk();
+
+        CartridgeHeader header = Cartridge.Header;
+        if (title != header.Title || checksum != header.GlobalChecksum || type != header.CartridgeType || ramSize != header.RamSize)
+            throw new StateException("This state is for another game.");
+        if (model != Model.ShortName)
+            throw new StateException("This state is for another hardware model.");
+
+        Cpu.Load(reader);
+        Interrupts.Load(reader);
+        Timer.Load(reader);
+        Joypad.Load(reader);
+        Serial.Load(reader);
+        Bus.Load(reader);
+        Ppu.Load(reader);
+        Apu.Load(reader);
+        Cartridge.Load(reader);
+        Sgb?.Load(reader); // last: it renders from the PPU's frame
     }
 
     private void InitializePostBoot()

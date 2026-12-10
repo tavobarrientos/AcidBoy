@@ -31,6 +31,10 @@ internal sealed class ControlsScreen : MenuScreen
         (InputAction.Fullscreen, "Fullscreen"),
         (InputAction.SwitchLinkSide, "Switch linked game"),
         (InputAction.Chat, "Online chat"),
+        (InputAction.SaveState, "Save state"),
+        (InputAction.LoadState, "Load state"),
+        (InputAction.PreviousStateSlot, "Previous state slot"),
+        (InputAction.NextStateSlot, "Next state slot"),
     ];
 
     private readonly Settings _settings;

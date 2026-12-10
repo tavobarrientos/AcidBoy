@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA;
 
 /// <summary>
@@ -38,6 +40,29 @@ public sealed class Timers
             io.Register(offset + 2, () => _control[timer], (v, m) => WriteControl(timer, IoRegisters.Merge(_control[timer], v, m)));
             scheduler.Register(EventId.Timer0 + i, late => OnOverflowEvent(timer, late));
         }
+    }
+
+    /// <summary>The registers and the lazy counters' bases; the overflow events are in the scheduler's state.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("TIMR", 1);
+        writer.Write(_reload);
+        writer.Write(_control);
+        writer.Write(_counter);
+        writer.Write(_start);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("TIMR", 1);
+        reader.ReadInto<ushort>(_reload);
+        reader.ReadInto<ushort>(_control);
+        reader.ReadInto<int>(_counter);
+        reader.ReadInto<long>(_start);
+        reader.EndChunk();
+        for (int i = 0; i < 4; i++) _control[i] &= ControlMask;
+        _control[0] &= unchecked((ushort)~CountUp);
     }
 
     /// <summary>The reload value last written to TMxCNT_L.</summary>

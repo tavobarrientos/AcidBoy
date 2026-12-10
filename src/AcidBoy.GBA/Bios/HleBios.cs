@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using AcidBoy.Core;
 
 namespace AcidBoy.GBA.Bios;
 
@@ -30,6 +31,24 @@ public sealed partial class HleBios : ISwiHandler
         _bus = bus;
         _interrupts = interrupts;
         _io = io;
+    }
+
+    /// <summary>True while the CPU waits in IntrWait or VBlankIntrWait (for tests).</summary>
+    internal bool Waiting => _waitAddress != NoWait;
+
+    /// <summary>The address of the IntrWait SWI the CPU is halted in, if any (the IRQ flags live in IWRAM).</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("HLE ", 1);
+        writer.Write(_waitAddress);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("HLE ", 1);
+        _waitAddress = reader.ReadUInt32();
+        reader.EndChunk();
     }
 
     /// <summary>The IRQ check flags at <see cref="IrqFlagsAddress"/>.</summary>

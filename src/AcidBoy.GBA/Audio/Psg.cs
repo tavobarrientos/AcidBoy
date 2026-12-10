@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA.Audio;
 
 /// <summary>
@@ -106,6 +108,35 @@ public sealed class Psg
         int volume = _registers[SoundCntL - FirstRegister];
         right *= (volume & 7) + 1;
         left *= ((volume >> 4) & 7) + 1;
+    }
+
+    /// <summary>The register bytes, power, the frame sequencer's step, the catch-up point and every channel.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("PSG ", 1);
+        writer.Write(_registers);
+        writer.Write(_powered);
+        writer.Write(_frameStep);
+        writer.Write(_updated);
+        _ch1.SaveState(writer);
+        _ch2.SaveState(writer);
+        _ch3.SaveState(writer);
+        _ch4.SaveState(writer);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("PSG ", 1);
+        reader.ReadInto<byte>(_registers);
+        _powered = reader.ReadBool();
+        _frameStep = reader.ReadInt32() & 7;
+        _updated = reader.ReadInt64();
+        _ch1.LoadState(reader);
+        _ch2.LoadState(reader);
+        _ch3.LoadState(reader);
+        _ch4.LoadState(reader);
+        reader.EndChunk();
     }
 
     /// <summary>Runs the channels up to <paramref name="cycle"/>; never goes back.</summary>

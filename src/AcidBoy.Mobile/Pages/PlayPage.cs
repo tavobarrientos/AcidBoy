@@ -1,4 +1,5 @@
 using AcidBoy.Client;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Core;
 using Button = AcidBoy.Core.Button;
 using AcidBoy.Mobile.Game;
@@ -33,6 +34,11 @@ public sealed class PlayPage : ContentPage
     private readonly IDispatcherTimer _timer;
     private readonly Grid _pauseMenu;
     private readonly Label _linkStatus = Theme.Text("", 13, soft: true);
+    private readonly SaveStateStore _states;
+    private readonly Label _statesNote = Theme.Text("", 13, soft: true); // why the state buttons are off
+    private Microsoft.Maui.Controls.Button? _saveStateButton, _loadStateButton;
+    private bool _resumePending; // load the auto state before the first frame
+    private bool _stateBusy; // the auto state is loading: the game waits for it
     private Microsoft.Maui.Controls.Button? _directionsButton;
     private Microsoft.Maui.Controls.Button? _skinButton;
     private LoadedSkin? _skin; // null: the app's own look
@@ -65,9 +71,12 @@ public sealed class PlayPage : ContentPage
     private float _effectStrength = 0.6f;
     private bool _colorCorrection;
 
-    public PlayPage(GameEntry game, EmulatorSession session)
+    /// <param name="resume">Load the game's auto state (<see cref="SaveStateStore.AutoSlot"/>) before it starts.</param>
+    public PlayPage(GameEntry game, EmulatorSession session, bool resume = false)
     {
         _game = game;
+        _states = StatesFor(game, session);
+        _resumePending = resume;
         Title = game.DisplayName;
         NavigationPage.SetHasNavigationBar(this, false);
         IosPage.SetPrefersHomeIndicatorAutoHidden(this, true);
@@ -87,7 +96,7 @@ public sealed class PlayPage : ContentPage
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 #if ACIDBOY_AUTOMATION
-        AutomationHub.Register(this, _host);
+        AutomationHub.Register(this, _host, _states);
 #endif
 
         _canvas = new SKGLView { EnableTouchEvents = true };
@@ -120,7 +129,12 @@ public sealed class PlayPage : ContentPage
         Gamepads.ConnectionChanged += Redraw;
         App.Backgrounded += OnBackgrounded;
         _timer.Start();
-        if (!_pauseMenu.IsVisible) ResumeGame();
+        if (_resumePending)
+        {
+            _resumePending = false;
+            _ = ResumeFromAutoStateAsync();
+        }
+        else if (!_pauseMenu.IsVisible) ResumeGame();
         UpdateLinkStatus(); // back from the link page
         Redraw();
     }
@@ -148,6 +162,7 @@ public sealed class PlayPage : ContentPage
         // Pause (which writes the save) and show the menu, so the game doesn't jump back in when the app returns.
         ShowPauseMenu();
         SaveScreenshot();
+        _ = SaveAutoStateAsync(); // started at once: the app may be killed in the background
     }
 
     protected override bool OnBackButtonPressed()
@@ -221,6 +236,7 @@ public sealed class PlayPage : ContentPage
         _closed = true;
         PauseGame();
         SaveScreenshot();
+        await SaveAutoStateAsync();
         _timer.Stop();
 #if ACIDBOY_AUTOMATION
         AutomationHub.Unregister(this);
@@ -638,6 +654,7 @@ public sealed class PlayPage : ContentPage
         _host.ReleaseAll(InputSource.Touch); // every player
         Array.Clear(_touchButtons);
         UpdateLinkStatus();
+        UpdateStateButtons();
         _pauseMenu.IsVisible = true;
         StopRumble();
         Redraw();
@@ -661,6 +678,7 @@ public sealed class PlayPage : ContentPage
 
     private void ResumeGame()
     {
+        if (_stateBusy) return; // resumed once the auto state is in
         if (_audio is not null) _audio.Paused = false;
         _host.Resume();
         _played.Start();
@@ -708,6 +726,76 @@ public sealed class PlayPage : ContentPage
         SemanticProperties.SetHint(_directionsButton, "Switches the touch directions between the D-pad and the joystick");
     }
 
+    // ------------------------------------------------------------------ save states
+
+    /// <summary>The store of a game's save states, in the library (<see cref="GameLibrary.StatesFolder"/>).</summary>
+    internal static SaveStateStore StatesFor(GameEntry game, EmulatorSession session) =>
+        new(App.Library.StatesFolder(game), session.RomSha1, App.Library.SavePath(game));
+
+    /// <summary>States can be saved and loaded now: not while linked, and never in an online match.</summary>
+    private bool StatesAllowed => _host.CanUseStates && _link.Match is null;
+
+    private View StatesOnly(View view)
+    {
+        view.IsVisible = _host.Session.Emulator is ISaveStates;
+        return view;
+    }
+
+    private void UpdateStateButtons()
+    {
+        bool allowed = StatesAllowed;
+        if (_saveStateButton is not null) _saveStateButton.IsEnabled = allowed;
+        if (_loadStateButton is not null) _loadStateButton.IsEnabled = allowed;
+        _statesNote.Text = allowed ? ""
+            : _link.Match is not null ? "Save states are off during an online match."
+            : _host.Linked ? "Save states are off while the link cable is plugged in."
+            : "Save states aren't available right now.";
+        _statesNote.IsVisible = !allowed && _host.Session.Emulator is ISaveStates;
+    }
+
+    private async Task OpenStatesAsync(bool save)
+    {
+        if (Navigation.NavigationStack.LastOrDefault() is StatesPage || !StatesAllowed) return; // a double tap
+        // Done: the menu closes, and the game carries on as this page comes back.
+        await Navigation.PushAsync(new StatesPage(_host, _states, save, () => _pauseMenu.IsVisible = false));
+    }
+
+    /// <summary>Opening the game where it was left: the auto state goes in before the first frame.</summary>
+    private async Task ResumeFromAutoStateAsync()
+    {
+        _stateBusy = true;
+        try
+        {
+            await _host.LoadStateAsync(_states, SaveStateStore.AutoSlot);
+        }
+        catch (Exception ex) when (ex is StateException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            await DisplayAlertAsync("Can't resume", $"{ex.Message} The game starts from the beginning.", "OK");
+        }
+        finally
+        {
+            _stateBusy = false;
+        }
+        if (!_closed && !_pauseMenu.IsVisible && Navigation.NavigationStack.LastOrDefault() == this) ResumeGame();
+    }
+
+    /// <summary>
+    /// Leaving the game (to the library, or the app going to the background): its state goes in the auto slot, after
+    /// the battery save was written, when the setting is on.
+    /// </summary>
+    private async Task SaveAutoStateAsync()
+    {
+        if (!MobileSettings.AutoResume || _stateBusy || !StatesAllowed) return;
+        try
+        {
+            await _host.SaveStateAsync(_states, SaveStateStore.AutoSlot);
+        }
+        catch (Exception ex) when (ex is StateException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"AcidBoy: auto state not saved: {ex.Message}");
+        }
+    }
+
     private View LinkOnly(View view)
     {
         view.IsVisible = CanLink;
@@ -739,6 +827,9 @@ public sealed class PlayPage : ContentPage
                         HidePauseMenu();
                     }
                 }),
+                StatesOnly(_saveStateButton = Theme.SecondaryButton("Save state", async () => await OpenStatesAsync(save: true))),
+                StatesOnly(_loadStateButton = Theme.SecondaryButton("Load state", async () => await OpenStatesAsync(save: false))),
+                StatesOnly(_statesNote),
                 (_directionsButton = Theme.SecondaryButton("", ToggleDirections)),
                 (_skinButton = Theme.SecondaryButton("Skin", async () => await ChooseSkinAsync())),
                 LinkOnly(Theme.SecondaryButton("Link cable", async () =>

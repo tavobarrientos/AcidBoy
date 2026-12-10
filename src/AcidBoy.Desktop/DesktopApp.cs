@@ -1,4 +1,5 @@
 using System.Numerics;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Core;
 using AcidBoy.GB;
 using System.Net.Sockets;
@@ -55,6 +56,11 @@ internal sealed class DesktopApp
     private bool _waitForInputRelease;
     private int _framesSinceSave;
 
+    // Save states. While the resume question is unanswered the auto state is not overwritten.
+    private readonly DesktopStates _states;
+    private bool _resumeUnanswered;
+    private bool _resumeAsked;
+
     private readonly VideoEffects _effects = new();
 
     // Link cable: either a network partner or a second game in this window.
@@ -81,6 +87,7 @@ internal sealed class DesktopApp
     {
         _options = options;
         _settings = Settings.Load();
+        _states = new DesktopStates(_settings);
 
         if (options.ModelSpecified)
         {
@@ -150,6 +157,16 @@ internal sealed class DesktopApp
 
         if (_options.RomPath is null || !LoadRom(_options.RomPath))
             OpenMainMenu();
+        else if (_options.LoadStatePath is { } statePath)
+        {
+            _resumeUnanswered = false;
+            LoadStateFile(statePath);
+        }
+        else if (_options.Resume)
+        {
+            _resumeUnanswered = false;
+            if (_states.Store?.Exists(SaveStateStore.AutoSlot) == true) LoadStateSlot(SaveStateStore.AutoSlot);
+        }
         if (_options.LinkLocalRom is { } partnerRom) StartLocalLink(partnerRom);
         if (_options.LinkHost is { } port) StartHost(port);
         if (_options.LinkJoin is { } address) StartJoin(address);
@@ -164,10 +181,12 @@ internal sealed class DesktopApp
             else if (_chat.IsOpen) _chat.Update(_ui);
             else HandleHotkeys();
 
+            OfferResume();
             Emulate();
             Draw();
         }
 
+        WriteAutoState();
         _session?.SaveIfDirty(force: true);
         _partner?.SaveIfDirty(force: true);
         _net?.Dispose();
@@ -391,10 +410,14 @@ internal sealed class DesktopApp
     {
         try
         {
+            WriteAutoState();
             _session?.SaveIfDirty(force: true);
             var session = new EmulatorSession(path, CreateEmulatorOptions());
             _session = session;
             if (!LinkAllowed) CloseLinks(); // a Game Boy Advance game unplugs the cable (Game Boy only) and ends an online match
+            _states.Open(session);
+            _resumeUnanswered = _states.ResumeOffer(StatesLinked) is not null;
+            _resumeAsked = false;
             OnEmulatorCreated(session.Emulator);
             _paused = false;
             AudioOutput.Clear();
@@ -543,6 +566,10 @@ internal sealed class DesktopApp
             ShowMessage(_paused ? "Paused" : "Resumed");
         }
         if (ActionPressed(InputAction.Reset)) ResetGame();
+        if (ActionPressed(InputAction.SaveState)) SaveStateSlot(_settings.StateSlot);
+        if (ActionPressed(InputAction.LoadState)) LoadStateSlot(_settings.StateSlot);
+        if (ActionPressed(InputAction.PreviousStateSlot)) ShowMessage(_states.ChangeSlot(-1));
+        if (ActionPressed(InputAction.NextStateSlot)) ShowMessage(_states.ChangeSlot(+1));
         if (ActionPressed(InputAction.ToggleBorder) && _session.Emulator is IHasBorder { HasBorder: true })
         {
             SetBorder(!EffectiveBorder);
@@ -600,6 +627,21 @@ internal sealed class DesktopApp
                 ResetGame();
                 _menu.CloseAll();
             },
+        });
+        string? statesBlocked = _session is null ? null : _states.Blocked(StatesLinked);
+        main.Items.Add(new MenuItem
+        {
+            Label = "Save state...",
+            Hint = statesBlocked ?? $"Save the game as it is now in one of nine slots ({KeyName(InputAction.SaveState)}: the current slot)",
+            Enabled = () => _session is not null && _states.Blocked(StatesLinked) is null,
+            Activate = () => _menu.Push(CreateStateMenu(save: true)),
+        });
+        main.Items.Add(new MenuItem
+        {
+            Label = "Load state...",
+            Hint = statesBlocked ?? $"Go back to a saved state ({KeyName(InputAction.LoadState)}: the current slot)",
+            Enabled = () => _session is not null && _states.Blocked(StatesLinked) is null,
+            Activate = () => _menu.Push(CreateStateMenu(save: false)),
         });
         main.Items.Add(new MenuItem
         {
@@ -747,6 +789,13 @@ internal sealed class DesktopApp
         });
         settings.Items.Add(new MenuItem
         {
+            Label = "Auto resume",
+            Value = () => _settings.AutoResume ? "On" : "Off",
+            Hint = "Keep the game's state when it closes, and offer to continue from there when it opens again",
+            Adjust = _ => _settings.AutoResume = !_settings.AutoResume,
+        });
+        settings.Items.Add(new MenuItem
+        {
             Label = "Video effects...",
             Hint = "Scanlines, LCD grid, CRT, smoothing, frame blending, color correction",
             Activate = () => _menu.Push(CreateVideoMenu()),
@@ -833,6 +882,123 @@ internal sealed class DesktopApp
         ShowMessage($"GBA BIOS: {Path.GetFileName(path)} (from the next GBA game or reset)");
         _menu.Pop(); // the file browser
         _menu.Pop(); // the BIOS menu
+    }
+
+    // ------------------------------------------------------------------ save states
+
+    /// <summary>Any link is plugged in (or an online match is on): save states are off then.</summary>
+    private bool StatesLinked => _net is not null || _partner is not null || _onlineMatch is not null;
+
+    private void SaveStateSlot(int slot) => ShowMessage(_states.Save(slot, StatesLinked).Message);
+
+    private void LoadStateSlot(int slot) =>
+        FinishStateLoad(_states.Load(slot, StatesLinked, ResetAfterFailedLoad));
+
+    private void LoadStateFile(string path) =>
+        FinishStateLoad(_states.LoadFile(path, StatesLinked, ResetAfterFailedLoad));
+
+    /// <summary>The core refused a state partway and it couldn't be put back: start the game over (no battery write).</summary>
+    private void ResetAfterFailedLoad()
+    {
+        _session!.Reset(CreateEmulatorOptions());
+        OnEmulatorCreated(_session.Emulator);
+    }
+
+    /// <summary>After a load: the loaded picture at once, no sound left from before, and the game running.</summary>
+    private void FinishStateLoad((bool Applied, string Message) result)
+    {
+        if (result.Applied && _session is { } session)
+        {
+            IEmulator emulator = session.Emulator;
+            ApplyDisplayOptions(emulator);
+            bool resized = emulator.FrameWidth != _view.Width || emulator.FrameHeight != _view.Height;
+            _view.Show(emulator, CurrentTextureFilter);
+            if (resized) FitWindow();
+            emulator.Audio.DiscardSamples();
+            AudioOutput.Clear();
+            _paused = false;
+            UpdateAudioState();
+        }
+        ShowMessage(result.Message);
+    }
+
+    /// <summary>Writes the auto state of the game being closed (Auto resume), unless its resume question is unanswered.</summary>
+    private void WriteAutoState()
+    {
+        if (_session is null || _resumeUnanswered) return;
+        _states.WriteAuto(StatesLinked);
+    }
+
+    /// <summary>Asks once, after a game opens with an auto state, whether to continue from it.</summary>
+    private void OfferResume()
+    {
+        if (!_resumeUnanswered || _resumeAsked) return;
+        _resumeAsked = true;
+        if (_states.ResumeOffer(StatesLinked) is not { } header)
+        {
+            _resumeUnanswered = false;
+            return;
+        }
+        var asked = _session;
+        var screen = new StateSlotsScreen($"Resume {asked?.DisplayName}?", _ => header, _states.Describe)
+        {
+            // Esc starts fresh. A game dropped on the window meanwhile has its own question: leave it.
+            Closing = () =>
+            {
+                if (_session == asked) _resumeUnanswered = false;
+            },
+        };
+        screen.Items.Add(new MenuItem
+        {
+            Label = "Resume where you left off",
+            Value = () => _states.Describe(header.SavedAt),
+            Hint = "Continue from the state saved when the game last closed",
+            Activate = () =>
+            {
+                _resumeUnanswered = false;
+                _menu.CloseAll();
+                LoadStateSlot(SaveStateStore.AutoSlot);
+            },
+        });
+        screen.Items.Add(new MenuItem
+        {
+            Label = "Start fresh",
+            Hint = "The automatic state is kept until the game closes again",
+            Activate = _menu.CloseAll,
+        });
+        OpenMenu(screen);
+    }
+
+    /// <summary>The slot list: save into 1-9, or load the auto state or 1-9.</summary>
+    private MenuScreen CreateStateMenu(bool save)
+    {
+        IReadOnlyList<SaveStateSlot> slots = _states.Store?.List() ?? [];
+        var shown = save ? slots.Where(s => s.Slot != SaveStateStore.AutoSlot).ToList() : slots.ToList();
+        var screen = new StateSlotsScreen(save ? "Save state" : "Load state", index => shown[index].Header, _states.Describe);
+        foreach (var entry in shown)
+        {
+            int slot = entry.Slot;
+            screen.Items.Add(new MenuItem
+            {
+                Label = slot == SaveStateStore.AutoSlot ? "Auto" : $"Slot {slot}",
+                Value = () => entry.Header is { } header ? _states.Describe(header.SavedAt) : "Empty",
+                Hint = slot == SaveStateStore.AutoSlot ? "Saved when the game last closed"
+                    : save ? (entry.Header is null ? "Save here" : "Save here, replacing this state") : null,
+                Enabled = () => save || entry.Header is not null,
+                Activate = () =>
+                {
+                    if (slot != SaveStateStore.AutoSlot) _settings.StateSlot = slot;
+                    _menu.CloseAll();
+                    if (save) SaveStateSlot(slot);
+                    else LoadStateSlot(slot);
+                },
+            });
+        }
+        int current = shown.FindIndex(s => s.Slot == _settings.StateSlot);
+        screen.Selected = Math.Max(current, 0);
+        if (!save && shown.Count > 0 && !screen.Items[screen.Selected].IsEnabled)
+            screen.Selected = Math.Max(shown.FindIndex(s => s.Header is not null), 0);
+        return screen;
     }
 
     // ------------------------------------------------------------------ link cable

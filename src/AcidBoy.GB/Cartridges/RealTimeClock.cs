@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using AcidBoy.Core;
 
 namespace AcidBoy.GB.Cartridges;
 
@@ -28,6 +29,36 @@ public sealed class RealTimeClock
     public int Days => _days;
     public bool Halted => _halted;
     public bool DayCarry => _dayCarry;
+
+    /// <summary>Saves every register, the latched copy and the time into the current second.</summary>
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("RTC ", 1);
+        w.Write(_seconds);
+        w.Write(_minutes);
+        w.Write(_hours);
+        w.Write(_days);
+        w.Write(_halted);
+        w.Write(_dayCarry);
+        w.Write(_subSecondDots);
+        w.Write(_latched);
+        w.EndChunk();
+    }
+
+    /// <summary>Restores what <see cref="Save"/> wrote, with no catch-up on wall-clock time.</summary>
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("RTC ", 1);
+        _seconds = r.ReadInt32() & 0x3F;
+        _minutes = r.ReadInt32() & 0x3F;
+        _hours = r.ReadInt32() & 0x1F;
+        _days = r.ReadInt32() & 0x1FF;
+        _halted = r.ReadBool();
+        _dayCarry = r.ReadBool();
+        _subSecondDots = Math.Clamp(r.ReadInt32(), 0, DotsPerSecond - 1);
+        r.ReadInto<byte>(_latched);
+        r.EndChunk();
+    }
 
     public void Tick(int dots)
     {

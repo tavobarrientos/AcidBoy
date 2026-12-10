@@ -30,6 +30,7 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`/`.gba` (Game Boy and Game Boy Advance games; ROMs can also be dropped onto the window), drive list on Windows, Backspace for the parent folder, type a letter to jump |
 | Recent ROMs | The last 10 games |
 | Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)). Game Boy games only: the item is off while a Game Boy Advance game runs (unless a link is still open, to reach Disconnect), and loading a GBA game closes any link |
+| Save state... / Load state... | The game's slots with a picture and the date each was saved (Load state also lists Auto). Off while linked ([Save states](save-states.md)) |
 | Online... | AcidBoy Online ([Online client](online-client.md)). A Game Boy Advance game isn't shown to the lobby and can't be challenged |
 | Settings | Below |
 
@@ -57,6 +58,7 @@ and Greek/Cyrillic letters display. Without one, it falls back to raylib's ASCII
 | SGB border | The Super Game Boy frame (Game Boy games) |
 | GBA BIOS | Built-in, or a Game Boy Advance BIOS file you choose (below) |
 | Window scale, fullscreen, volume, fast-forward speed | |
+| Auto resume | Write the auto state when a game closes, and offer it when the game opens again (on by default; Esc at the question starts fresh). States are kept in `<settings folder>/states/<sha1>/`; `StatesFolder` in `settings.json` moves them |
 | Video effects... | Filter (Scanlines, LCD grid, CRT, Smooth), effect strength, frame blending, color correction (below) |
 | Controls... | Remap every action for keyboard and gamepad; swap gamepad A/B |
 | Controllers... | Players 1-4, stick sensitivity, rumble, setup for unrecognized controllers |
@@ -127,6 +129,8 @@ Other keys:
 | **B** | Toggle the SGB border |
 | **F11** | Fullscreen |
 | **F2** | Switch the game you control in a two-game link |
+| **F5** / **F8** | Save / load a state in the current slot ([Save states](save-states.md)) |
+| **F6** / **F7** | Previous / next state slot |
 | **T** | Online chat |
 | **Y** / **N** | Answer a challenge or invite pop-up |
 | **F9** | RAM dump (Debug builds only) |
@@ -170,9 +174,9 @@ Line effects fade out below 3x scale, where they would only cause aliasing.
 
 ```
 acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--gba-bios file] [--scale n]
-        [--filter none|scanlines|lcd|crt|smooth] [--mute]
+        [--filter none|scanlines|lcd|crt|smooth] [--mute] [--load-state file | --resume]
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
-acidboy rom --headless [--seconds n] [--screenshot out.png] [--wav out.wav]
+acidboy rom --headless [--seconds n] [--screenshot out.png] [--wav out.wav] [--load-state file] [--save-state file]
 acidboy rom --benchmark [--seconds n] [--wav out.wav]
 acidboy --ram-diff a.ram b.ram
 ```
@@ -189,6 +193,9 @@ acidboy --ram-diff a.ram b.ram
 | `--seconds`, `--screenshot` | Headless: maximum emulated seconds; save the last frame as an image |
 | `--benchmark` | Headless, for the whole `--seconds` without stopping early; prints the frames, wall time, speed against real time and gen-0 garbage collections |
 | `--wav <path>` | Headless or benchmark: record the run's sound as a 16-bit stereo WAV (48 kHz) and print its frames, peak, RMS and clipped samples |
+| `--load-state <file>` | Start the game from this state file (windowed or headless) |
+| `--save-state <file>` | Headless: write the state at the end of the run |
+| `--resume` | Start the game from its auto state |
 | `--experimental-gba` | Accepted for old scripts and ignored: it prints a note, since Game Boy Advance ROMs open without it. See [Game Boy Advance core](gba-core.md) |
 | `--ram-diff <a> <b>` | Compare two RAM dumps ([Win detection](win-detection.md#adding-a-game)) |
 

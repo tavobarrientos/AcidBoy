@@ -67,6 +67,9 @@ public sealed class GameLibrary
     /// <summary>The last picture of the game when you left it, shown when there is no box art.</summary>
     public string ScreenshotPath(GameEntry game) => Path.Combine(_root, "screenshots", game.Sha1 + ".png");
 
+    /// <summary>The folder of a game's save states (<c>states/&lt;sha1&gt;/</c>), for a <c>SaveStateStore</c>.</summary>
+    public string StatesFolder(GameEntry game) => Path.Combine(_root, "states", game.Sha1);
+
     /// <summary>Where the app keeps downloaded databases.</summary>
     public string CacheDirectory => Path.Combine(_root, "cache");
 
@@ -152,7 +155,10 @@ public sealed class GameLibrary
 
     public bool HasSave(GameEntry game) => File.Exists(SavePath(game));
 
-    /// <summary>Removes the game and its ROM copy; the save stays unless <paramref name="deleteSave"/>.</summary>
+    /// <summary>
+    /// Removes the game, its ROM copy and its save states; the battery save (and its backup) stays unless
+    /// <paramref name="deleteSave"/>.
+    /// </summary>
     public void Remove(GameEntry game, bool deleteSave)
     {
         _games.RemoveAll(g => g.Sha1 == game.Sha1);
@@ -160,10 +166,12 @@ public sealed class GameLibrary
         File.Delete(RomPath(game));
         DeleteIfPresent(CoverPath(game));
         DeleteIfPresent(ScreenshotPath(game));
+        if (Directory.Exists(StatesFolder(game))) Directory.Delete(StatesFolder(game), recursive: true);
         if (deleteSave)
         {
             File.Delete(SavePath(game));
             File.Delete(PartnerSavePath(game));
+            File.Delete(SavePath(game) + ".bak"); // the backup the first state load in a session makes
         }
     }
 

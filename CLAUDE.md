@@ -60,7 +60,14 @@ tried in that order; both apps load ROMs through it.
   `Gamepads.ShouldersAreButtons`, set by `PlayPage`; the platform code reports raw shoulders/trigger. Touch L/R appear only
   on games with L/R (generated layout, or a skin's `l`/`r` elements).
 - **Optional capabilities** are small interfaces a core implements or not, tested with `is`:
-  `IHasMonochromePalette`, `IHasBorder` (SGB border), `IMemoryInspector` (`Peek`, for automation).
+  `IHasMonochromePalette`, `IHasBorder` (SGB border), `IMemoryInspector` (`Peek`, for automation), `ISaveStates`.
+- **Save states (`ISaveStates`):** `SaveState(StateWriter)` / `LoadState(StateReader)`, between frames. The state is
+  a tree of chunks (4-character tag, `uint16` version, `uint32` length, then fields and child chunks), little-endian,
+  no reflection. `StateReader.OpenChunk(tag, maxVersion)` finds a chunk among its siblings, refuses a newer version,
+  and `EndChunk` skips unread bytes, so appended fields don't break older readers. Every problem is a `StateException`
+  with a message for the player. A state includes the battery save and is loaded in place, never by replaying IO
+  writes. The file around it (`ACBS` header, PNG thumbnail, Brotli) is in `AcidBoy.Client.SaveStates`; page:
+  `docs/emulator/save-states.md`.
 - **Game Boy-only for now:** the link cable (`NetworkLink`, `LinkStepping`, `LocalLink`) and the online result trackers
   take the concrete `AcidBoy.GB.GameBoy`. Apps reach them with `emulator is GameBoy gb` and offer link and online play
   only for the Game Boy family.
@@ -94,6 +101,8 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
   - The master gets the answer through `SetReply(byte)`. If no reply has arrived by completion, `WaitingForLink` stalls the console.
   - `LocalLink` wires two in-process `Serial`s together.
   - Transfers move whole bytes; individual bits are not clocked.
+- **Save states:** `GameBoy` implements `ISaveStates`. A component's state lives in its Save/Load; adding a field means
+  adding it there and bumping that chunk's version. States restore in place, never by replaying IO writes.
 
 ### GBA core (`src/AcidBoy.GBA`)
 
@@ -167,6 +176,9 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   only; reads give the port only while control bit 0 is set) and `Rtc` (Seiko S-3511: LSB-first bytes, reset, control,
   date/time, time; control starts 0x40; time is `GbaCartridge.Time.GetLocalNow()` plus an offset the game sets, not
   saved). `GbaCartridge.HasRtc`: `SIIRTC_V`, or game codes AXV/AXP/BPE and BPR/BPG (for ROM hacks).
+- **Save states:** `GameBoyAdvance` implements `ISaveStates`. A component's state lives in its Save/Load; adding a
+  field means adding it there and bumping that chunk's version. States restore in place (scheduled events included),
+  never by replaying IO writes.
 - **Not there yet:** DMA3 video capture, the SoundBias ramp, exact prefetch, the serial port (GBA link cable), saving
   the clock.
 - **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
@@ -183,15 +195,23 @@ app shows once; `InstallAsync` copies a picked stream), `EmulatorSession` (a ROM
 `.sav` next to the ROM, a byte array takes an explicit save path), `GameLibrary` (the mobile app's ROM copies, saves and
 `library.json`, keyed by SHA-1, with play time and No-Intro names; a copy is `roms/<sha1><ext>` with the media's
 `RomExtension` kept in `GameEntry.RomExtension`, null meaning `.gb` for older libraries; takes an optional
-`EmulatorFactory`), `GameDatabase` (looks games up by SHA-1 in libretro's
+`EmulatorFactory`; `StatesFolder(game)` is `states/<sha1>/`, deleted by `Remove`), `GameDatabase` (looks games up by SHA-1 in libretro's
 No-Intro DATs, one per console, downloaded only when that console's games are looked up and cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
 masks, fast-forward, a live SGB border switch and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender`,
-`DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `Skins/` reads the mobile
+`DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `SaveStates/` holds
+`SaveStateFile` (the `ACBS` container v1: family, ROM SHA-1, date, app version, PNG thumbnail, then the core's state in
+Brotli; `Capture`/`Apply`) and `SaveStateStore` (one game's folder: `auto.state` (`AutoSlot` 0) and `1.state` to
+`9.state`, atomic writes, headers-only `List`, other ROMs' states refused, `BackupBatterySaveOnce` copies the `.sav` to
+`.sav.bak` before the first load; `Apply` puts the console back if the core refuses a state partway).
+`EmulatorHost.CanUseStates` (an `ISaveStates` core, not linked, no benchmark), `SaveStateAsync(store, slot)` and
+`LoadStateAsync(store, slot)` work between frames under the emulation lock, also while paused, with the file I/O off
+the lock. `Skins/` reads the mobile
 app's skin packs (`SkinParser` for `skin.json`, `SkinPack` unzipping with limits, `SkinStore` for imported skins,
 `SkinPlacement`, and `SkinChoice` for game, then console, then global; format in `docs/emulator/mobile-skins.md`). `SkinDefinition.CurrentFormat`
 is 2: format 2 added the `l`/`r` inputs, a pack without `format` is format 1, and `l`/`r` in a format-1 pack is refused. `Automation/` holds `AutomationServer`
 (a loopback command port: frame-exact scripted presses through `EmulatorHost.RunScript`, RAM peeks through `Inspect`, PNG
-pictures; buttons `l`/`r` included), which the mobile app starts only when built with `-p:AcidBoyAutomation=true` (see `docs/development.md`). `Link/` holds the link cable
+pictures; buttons `l`/`r` included; `savestate`/`loadstate SLOT` in the store the app gives through `States`;
+protocol 3), which the mobile app starts only when built with `-p:AcidBoyAutomation=true` (see `docs/development.md`). `Link/` holds the link cable
 both apps use: `NetworkLink`, `LinkStepping` (the local 8-slice interleave and the network frame), `LinkDiscovery` (UDP 5739 LAN
 search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `EmulatorHost` runs a linked second game
 (`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
@@ -216,7 +236,13 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
 
 - `Pages/`: `LibraryPage` (file picker into `GameLibrary`), `PlayPage` (an `SKGLView` drawing the frame and the
   controls, split in two for a linked second game, a dispatcher timer, the pause menu, lifecycle: pauses and saves when
-  the window stops), `LinkPage` (the link cable choices), `SettingsPage` (`MobileSettings` over `Preferences`).
+  the window stops), `LinkPage` (the link cable choices), `SettingsPage` (`MobileSettings` over `Preferences`),
+  `StatesPage` (the pause menu's Save state / Load state: Auto (load only) and slots 1-9 with thumbnails; buttons
+  hidden for cores without `ISaveStates`, disabled with the reason while linked or in an online match).
+- **Auto resume** (`MobileSettings.AutoResume`, on by default): `PlayPage` writes the auto slot after the `.sav` when
+  the game is left (awaited on Quit, started at once on going to the background); `LibraryPage` asks "Resume where you
+  left off?" when the game's store has an auto state, and `PlayPage` then loads it before the first frame.
+  `AutomationHub` gives the automation server the open game's store.
 - `Game/Online/`: `OnlineService` (`App.Online`, created on first use: one `OnlineClient` polled on the main thread,
   servers in `MobileSettings.OnlineServers`, refresh tokens in `SecureStorage`, no teardown in the background),
   `WebAuthBrowser` (`WebAuthenticator` back to `OnlineProtocol.AppRedirectUri`, `acidboy://auth/callback`, registered

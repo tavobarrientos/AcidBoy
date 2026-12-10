@@ -78,9 +78,18 @@ Files the emulator can't run are refused with the reason, such as an unsupported
   Game Boy games), or double-tap it to keep it on without holding (a ring shows it is locked; double-tap again or pause to stop). The game
   runs at the **Fast-forward speed** setting, 5x by default; the sound keeps its normal pitch.
 - **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
-  home/menu button. The pause menu has **Resume**, **Reset**, **Directions** (D-pad or joystick), **Skin** (this game's), **Link cable**, **Online**, **Settings** and **Quit to library**,
+  home/menu button. The pause menu has **Resume**, **Reset**, **Save state**, **Load state**, **Directions** (D-pad or joystick), **Skin** (this game's), **Link cable**, **Online**, **Settings** and **Quit to library**,
   and shows the link's status. The link cable and AcidBoy Online work with Game Boy games only, so a Game Boy
   Advance game's pause menu has neither, and it isn't shown to the online lobby.
+- **Save states:** **Save state** in the pause menu lists slots 1 to 9 with a picture of the game and the date each
+  was saved; tap one to save there (saving over a state asks first). **Load state** lists the same slots plus
+  **Auto**, the state written when you last left the game, and asks before loading. The game carries on once it is
+  done. States are off (the buttons are grayed out, with the reason) while the link cable is plugged in or during an
+  online match. See [Save states](save-states.md).
+- **Resume where you left off:** leaving a game, with **Quit to library** or by switching away from the app, saves
+  its state in the Auto slot. Opening the game again asks **Resume** or **Start fresh**; Resume loads that state
+  before the game starts. Switching away while another page (Settings, Skins) is open over the game, or while
+  linked, writes no new Auto state. Turn it off in **Settings > Emulation**.
 - **The picture** is scaled by whole numbers when that fills at least twice the game's size, so every
   pixel is the same size. The Super Game Boy border makes the picture 256x224, and Game Boy Advance games are 240x160.
 - The game pauses when you leave the app, lock the phone or take a call, and waits on the pause menu when you return.
@@ -245,6 +254,7 @@ and no game library.
 | Emulation | Game Boy colors | Green, Gray, Pocket or Light, for original Game Boy games | Green |
 | Emulation | SGB border | The Super Game Boy frame around the screen. Switches at once | On |
 | Emulation | Fast-forward speed | 2x to 10x | 5x |
+| Emulation | Resume where you left off | Leaving a game saves its state in the Auto slot, and opening it again offers to resume from there (see [Playing](#playing)) | On |
 | Emulation | GBA BIOS (optional) | **Choose** a Game Boy Advance BIOS file you own (any name, exactly 16 KB): it is copied into the app's storage, and GBA games then boot through it and show its intro. **Clear** goes back to the built-in BIOS, which needs no file. A file of the wrong size is refused and the BIOS in use stays; if the copy can't be used later, the game runs with the built-in BIOS and the app says so once. Applies when a GBA game starts or is reset. AcidBoy includes no BIOS | Built-in |
 | Picture | Filter | None, Scanlines, LCD grid, CRT or Smooth (bilinear), the same effects as the desktop | None |
 | Picture | Effect strength | How strong scanlines, the LCD grid and the CRT look are | 60% |
@@ -281,10 +291,13 @@ games, saves, imported skins, each game's own skin and your online servers stay.
 Everything stays in the app's private storage: `roms/<sha1>.gb` (or `.gbc` or `.gba`: the copy keeps
 the extension of its console, and games added before the library recorded it are all `.gb`), `saves/<sha1>.sav` (and `saves/<sha1>.2.sav`
 for a game's second copy on one phone), the pictures in
-`covers/<sha1>.png` and `screenshots/<sha1>.png`, the downloaded lists in `cache/`, imported skins in `skins/<id>/`, a chosen
+`covers/<sha1>.png` and `screenshots/<sha1>.png`, save states in `states/<sha1>/` (`auto.state`, `1.state` to
+`9.state`; removing a game deletes them), the downloaded lists in `cache/`, imported skins in `skins/<id>/`, a chosen
 GBA BIOS in `bios/gba_bios.bin` (the setting keeps only that one is chosen, and its file name), and the list of games with
 their play time and their own skin in `library.json`, where `<sha1>` is the ROM's SHA-1. Saves are the same `.sav` format as the desktop app
-(compatible with VBA-M and BGB, including the MBC3 clock). There is no import or export of saves in the app yet.
+(compatible with VBA-M and BGB, including the MBC3 clock). There is no import or export of saves in the app yet. The first state loaded while a game is open copies
+its `.sav` to `saves/<sha1>.sav.bak` first, since a state brings back the battery save it was made with; removing a
+game together with its save deletes the backup too.
 The online servers are kept with the settings, and their sign-ins in the Android Keystore or the iOS Keychain.
 
 A save is written at most every two seconds while the game changes it, when you pause, when the app goes to
@@ -370,6 +383,10 @@ flowchart TB
   the desktop: the host keeps about 50 ms of sound queued and runs frames only when the queue drops below that.
   With sound off it runs at the console's 59.73 frames per second. Buttons from touch and from controllers are
   kept apart and combined, so releasing one doesn't cancel the other.
+- **Save states:** `PlayPage` keeps a `SaveStateStore` for the game in `GameLibrary.StatesFolder`, and `StatesPage`
+  lists its slots. `EmulatorHost.SaveStateAsync` and `LoadStateAsync` take or apply the state between frames, under
+  the emulation lock, also while paused, and read and write the file off that lock. The auto state is written as the
+  game is left, after the `.sav`, and loaded before the first frame when the player chooses Resume.
 - **Audio:** Android streams 48 kHz float samples to an `AudioTrack`; iOS pulls them from an `AVAudioEngine`
   source node in the Ambient category.
 - **Effects:** `ScreenEffects` is the desktop's video-effects shader ported to SkSL (a SkiaSharp runtime effect),

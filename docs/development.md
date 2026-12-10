@@ -215,7 +215,8 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   | `speed N` | Sets fast-forward, 1 to 16. |
   | `load PATH` | Adds the game file at `PATH` (the rest of the line) to the library and plays it, quitting any game open; its save lives in the library like any game's. Answers `ok loaded SHA1 NAME`. The app reads its own folder `/sdcard/Android/data/io.barrientos.acidboy/files/` without permissions, and `adb push` can write there. |
   | `bench SECONDS` | Runs the game as fast as it goes for 1 to 600 seconds (no pacing, the sound thrown away, the picture still drawn), then goes back to normal play, or stays paused, and answers `ok bench frames=N seconds=S fps=F speed=X`, where `X` is the speed against real time (1 is full speed). |
-  | `state`, `pause`, `resume`, `ping` | Status and control. `ping` answers the protocol version, 2. |
+  | `savestate SLOT`, `loadstate SLOT` | Saves or loads a save state in the open game's slots, `SLOT` being `auto` (or 0) or 1 to 9 ([Save states](emulator/save-states.md)). Answers `ok` once the file is written or the state loaded, and `error ...` while linked or for an empty slot. |
+  | `state`, `pause`, `resume`, `ping` | Status and control. `ping` answers the protocol version, 3. |
 
   ```sh
   dotnet build src/AcidBoy.Mobile -f net10.0-android -c Release -p:AcidBoyAutomation=true -t:Install

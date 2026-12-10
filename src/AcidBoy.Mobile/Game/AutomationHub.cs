@@ -1,6 +1,7 @@
 #if ACIDBOY_AUTOMATION
 using AcidBoy.Client;
 using AcidBoy.Client.Automation;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Mobile.Pages;
 
 namespace AcidBoy.Mobile.Game;
@@ -17,6 +18,7 @@ internal static class AutomationHub
     private static AutomationServer? s_server;
     private static PlayPage? s_page; // main thread
     private static volatile EmulatorHost? s_host;
+    private static volatile SaveStateStore? s_store; // the open game's states, for savestate and loadstate
 
     public static void Start()
     {
@@ -25,14 +27,15 @@ internal static class AutomationHub
         // Creates Android/data/<app id>/files as the app's own; one made first by adb's shell user can't be read here.
         Android.App.Application.Context.GetExternalFilesDir(null);
 #endif
-        try { s_server = new AutomationServer(() => s_host, LoadAsync); }
+        try { s_server = new AutomationServer(() => s_host, LoadAsync) { States = () => s_store }; }
         catch (System.Net.Sockets.SocketException e) { System.Diagnostics.Debug.WriteLine($"AcidBoy: automation port unavailable: {e.Message}"); }
     }
 
     /// <summary>A play page opened (main thread).</summary>
-    public static void Register(PlayPage page, EmulatorHost host)
+    public static void Register(PlayPage page, EmulatorHost host, SaveStateStore states)
     {
         s_page = page;
+        s_store = states;
         s_host = host;
     }
 
@@ -42,6 +45,7 @@ internal static class AutomationHub
         if (!ReferenceEquals(s_page, page)) return;
         s_page = null;
         s_host = null;
+        s_store = null;
     }
 
     private static Task<string> LoadAsync(string path) => MainThread.InvokeOnMainThreadAsync(async () =>

@@ -49,6 +49,25 @@ public sealed class Joypad
         _pressed[player, index] = pressed;
     }
 
+    /// <summary>Saves the select bits and the SGB multi-player state; the buttons held are live input, not state.</summary>
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("JOYP", 1);
+        w.Write(_select);
+        w.Write(PlayerCount);
+        w.Write(CurrentPlayer);
+        w.EndChunk();
+    }
+
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("JOYP", 1);
+        _select = (byte)(r.ReadByte() & 0x30);
+        PlayerCount = Math.Clamp(r.ReadInt32(), 1, MaxPlayers);
+        CurrentPlayer = Math.Clamp(r.ReadInt32(), 0, PlayerCount - 1);
+        r.EndChunk();
+    }
+
     internal void SetPlayerCount(int count)
     {
         PlayerCount = Math.Clamp(count, 1, MaxPlayers);

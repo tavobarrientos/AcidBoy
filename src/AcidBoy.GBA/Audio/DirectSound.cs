@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GBA.Audio;
 
 /// <summary>
@@ -74,6 +76,25 @@ public sealed class DirectSound
         if ((control & 0x1000) != 0) right += b;
     }
 
+    /// <summary>SOUNDCNT_H and both FIFOs.</summary>
+    internal void SaveState(StateWriter writer)
+    {
+        writer.BeginChunk("DSND", 1);
+        writer.Write(_control);
+        _a.SaveState(writer);
+        _b.SaveState(writer);
+        writer.EndChunk();
+    }
+
+    internal void LoadState(StateReader reader)
+    {
+        reader.OpenChunk("DSND", 1);
+        _control = (ushort)(reader.ReadUInt16() & Readable);
+        _a.LoadState(reader);
+        _b.LoadState(reader);
+        reader.EndChunk();
+    }
+
     private void WriteControl(ushort value, ushort written)
     {
         _control = (ushort)(value & Readable);
@@ -120,6 +141,22 @@ public sealed class DirectSound
                 Count--;
             }
             return Count <= RefillLevel;
+        }
+
+        public void SaveState(StateWriter writer)
+        {
+            writer.Write(_bytes);
+            writer.Write(_head);
+            writer.Write(Count);
+            writer.Write(Current);
+        }
+
+        public void LoadState(StateReader reader)
+        {
+            reader.ReadInto<sbyte>(_bytes);
+            _head = reader.ReadInt32() & (FifoSize - 1);
+            Count = Math.Clamp(reader.ReadInt32(), 0, FifoSize);
+            Current = reader.ReadSByte();
         }
 
         public void Clear()
