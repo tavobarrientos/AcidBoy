@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GBA;
@@ -72,12 +73,15 @@ internal static unsafe class Program
         }
 
         IEmulator emulator;
+        byte[] romSha1;
         try
         {
-            var (core, media) = Emulators.Default.Load(options.RomPath);
+            byte[] rom = File.ReadAllBytes(options.RomPath);
+            romSha1 = System.Security.Cryptography.SHA1.HashData(rom);
+            var (core, media) = Emulators.Default.Load(rom);
             emulator = core.Create(media, options.ToEmulatorOptions(SampleRate));
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine(ex.Message);
             return 1;
@@ -86,6 +90,8 @@ internal static unsafe class Program
         // Test ROM reporting (Blargg's serial text, Mooneye's register signature) is Game Boy only.
         var gb = emulator as GameBoy;
         if (gb is not null && options.GrayPalette) gb.Ppu.DmgPalette = Ppu.GrayPalette;
+
+        if (!LoadHeadlessState(options, emulator, romSha1)) return 1;
 
         var serial = new StringBuilder();
         if (gb is not null)
@@ -173,7 +179,54 @@ internal static unsafe class Program
                 $"[headless] wav: {wav.Frames} frames at {emulator.Audio.SampleRate} Hz, peak {wav.Peak:F3}, " +
                 $"RMS {wav.Rms:F4}, {wav.Clipped} clipped samples, saved to {options.WavPath}"));
         }
+
+        if (options.SaveStatePath is { } statePath)
+        {
+            try
+            {
+                var (header, state) = SaveStateFile.Capture(emulator, romSha1, DateTimeOffset.UtcNow);
+                SaveStateStore.WriteFile(statePath, header, state);
+                Console.WriteLine($"[headless] state saved to {statePath}");
+            }
+            catch (Exception ex) when (ex is NotSupportedException or StateException or IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Could not save the state: {ex.Message}");
+                return 1;
+            }
+        }
         return 0;
+    }
+
+    /// <summary>
+    /// <c>--load-state</c> loads a state file, <c>--resume</c> the game's automatic state (from the states folder in
+    /// the settings) if it has one. Returns false, having said why, when the state can't be loaded.
+    /// </summary>
+    private static bool LoadHeadlessState(Options options, IEmulator emulator, byte[] romSha1)
+    {
+        string? path = options.LoadStatePath;
+        if (path is null && options.Resume)
+        {
+            var store = new SaveStateStore(SaveStateStore.FolderFor(Settings.Load().StatesRoot(), romSha1), romSha1, null);
+            if (!store.Exists(SaveStateStore.AutoSlot))
+            {
+                Console.WriteLine("[headless] no automatic state for this game; starting fresh");
+                return true;
+            }
+            path = store.PathFor(SaveStateStore.AutoSlot);
+        }
+        if (path is null) return true;
+        try
+        {
+            var (header, state) = SaveStateStore.ReadFile(path);
+            SaveStateStore.Apply(emulator, romSha1, header, state, reset: () => { }); // the run stops on a failure
+            Console.WriteLine($"[headless] state loaded from {path}");
+            return true;
+        }
+        catch (StateException ex)
+        {
+            Console.Error.WriteLine($"Could not load the state: {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>Takes the frame's samples: into the <c>--wav</c> file when there is one, otherwise dropped.</summary>
