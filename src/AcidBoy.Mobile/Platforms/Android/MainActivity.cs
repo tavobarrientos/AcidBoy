@@ -14,7 +14,8 @@ namespace AcidBoy.Mobile;
 public class MainActivity : MauiAppCompatActivity
 {
     private DeviceListener? _listener;
-    private bool _shoulderHeld, _triggerHeld; // fast-forward, as on the desktop: right shoulder or right trigger
+    // The right trigger as a key (R2) and as an axis, per controller: either one held is the trigger held.
+    private readonly HashSet<int> _r2Down = [], _triggerAxisDown = [];
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -62,10 +63,23 @@ public class MainActivity : MauiAppCompatActivity
                 if (down && e.RepeatCount == 0) Gamepads.Menu();
                 return true;
             }
-            if (e.KeyCode is Keycode.ButtonR1 or Keycode.ButtonR2)
+            // The shoulders: L and R in games that have them; otherwise R1 fast-forwards, as on the desktop, and L1 is
+            // left to the system. R2 always fast-forwards (see Gamepads.ShouldersAreButtons).
+            if (e.KeyCode == Keycode.ButtonL1 && (Gamepads.ShouldersAreButtons || !down))
             {
-                _shoulderHeld = down;
-                Gamepads.SetFastForward(_shoulderHeld || _triggerHeld);
+                Gamepads.SetLeftShoulder(e.DeviceId, down);
+                if (Gamepads.ShouldersAreButtons) return true;
+            }
+            if (e.KeyCode == Keycode.ButtonR1)
+            {
+                Gamepads.SetRightShoulder(e.DeviceId, down);
+                return true;
+            }
+            if (e.KeyCode == Keycode.ButtonR2)
+            {
+                if (down) _r2Down.Add(e.DeviceId);
+                else _r2Down.Remove(e.DeviceId);
+                Gamepads.SetRightTrigger(e.DeviceId, _r2Down.Contains(e.DeviceId) || _triggerAxisDown.Contains(e.DeviceId));
                 return true;
             }
             if (Map(e.KeyCode) is { } button)
@@ -90,8 +104,9 @@ public class MainActivity : MauiAppCompatActivity
             Gamepads.Set(device, Button.Right, hatX > 0.5f || x > t);
             Gamepads.Set(device, Button.Up, hatY < -0.5f || y < -t);
             Gamepads.Set(device, Button.Down, hatY > 0.5f || y > t);
-            _triggerHeld = Math.Max(e.GetAxisValue(Axis.Rtrigger), e.GetAxisValue(Axis.Gas)) > t;
-            Gamepads.SetFastForward(_shoulderHeld || _triggerHeld);
+            if (Math.Max(e.GetAxisValue(Axis.Rtrigger), e.GetAxisValue(Axis.Gas)) > t) _triggerAxisDown.Add(device);
+            else _triggerAxisDown.Remove(device);
+            Gamepads.SetRightTrigger(device, _r2Down.Contains(device) || _triggerAxisDown.Contains(device));
             return true;
         }
         return base.DispatchGenericMotionEvent(e);
