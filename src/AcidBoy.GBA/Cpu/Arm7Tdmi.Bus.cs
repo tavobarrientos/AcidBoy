@@ -8,6 +8,7 @@ public sealed partial class Arm7Tdmi
 {
     private readonly GbaBus? _gba;
     private readonly InterruptController? _interrupts;
+    private readonly Scheduler? _scheduler;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private byte BusRead8(uint address, Access access) =>
