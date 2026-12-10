@@ -12,8 +12,8 @@
 
 | Symptom | Likely cause and fix |
 |---|---|
-| "Not a Game Boy ROM" | The file has no Nintendo logo at 0x104, so it isn't a Game Boy or Game Boy Color cartridge dump (or it's damaged) |
-| "Not a Game Boy ROM" for a `.gba` file | Game Boy Advance games aren't playable yet: the desktop file browser lists `.gba` files and the mobile file picker shows them, but only the Game Boy core is in the apps until the GBA core plays games. Developers can run GBA test ROMs on the desktop with `--experimental-gba` |
+| "Not a Game Boy or Game Boy Advance ROM" | Neither core recognizes the file: it has no Game Boy cartridge header (the Nintendo logo at 0x104) and no Game Boy Advance one, so it isn't a cartridge dump of either console (or it's damaged) |
+| "GBA BIOS: ... is not a GBA BIOS" or "... was not found; using the built-in BIOS" | The BIOS file chosen in the settings (or with `--gba-bios`) must be exactly 16 KB. When it is gone or the wrong size, Game Boy Advance games run with the built-in BIOS. Choose the file again, or go back to the built-in BIOS |
 | "Cartridge type … is not supported yet" | The game uses a mapper AcidBoy doesn't emulate yet; ROM ONLY, MBC1, MBC3 and MBC5 work (see [Emulator core](emulator/core.md)) |
 
 ## Link cable
