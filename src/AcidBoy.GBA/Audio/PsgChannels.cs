@@ -367,13 +367,29 @@ internal sealed class PsgNoise : PsgEnvelopeChannel
         _timer -= cycles;
         if (_timer > 0) return;
         long period = (long)Period * CyclesPerUnit;
+        long steps = 1 + -_timer / period;
+        _timer += steps * period;
         int lfsr = _lfsr;
-        while (_timer <= 0)
+        if (_shortMode)
         {
-            _timer += period;
-            int xor = (lfsr & 1) ^ ((lfsr >> 1) & 1);
-            lfsr = (lfsr >> 1) | (xor << 14);
-            if (_shortMode) lfsr = (lfsr & ~0x40) | (xor << 6);
+            for (; steps > 0; steps--)
+            {
+                int xor = (lfsr & 1) ^ ((lfsr >> 1) & 1);
+                lfsr = (lfsr >> 1) | (xor << 14);
+                lfsr = (lfsr & ~0x40) | (xor << 6);
+            }
+        }
+        else
+        {
+            // Up to 14 steps at once: step j feeds back bits j and j + 1 of the register as it was (the bits shifted
+            // in reach bit 1 only after 14 steps), landing at bit 15 - k + j after k steps.
+            while (steps > 0)
+            {
+                int k = (int)Math.Min(steps, 14);
+                int feedback = (lfsr ^ (lfsr >> 1)) & ((1 << k) - 1);
+                lfsr = (lfsr >> k) | (feedback << (15 - k));
+                steps -= k;
+            }
         }
         _lfsr = lfsr;
     }
