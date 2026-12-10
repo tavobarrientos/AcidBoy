@@ -628,10 +628,13 @@ public sealed class EmulatorHost : IDisposable
         return true;
     }
 
-    /// <summary>Sets player 0's buttons on a console from a mask (one bit per <see cref="Button"/>).</summary>
+    /// <summary>
+    /// Sets player 0's buttons on a console from a mask (one bit per <see cref="Button"/>). Every button is passed
+    /// on; a core ignores the ones its console lacks (the Game Boy's L and R).
+    /// </summary>
     private static void ApplyButtons(IEmulator emulator, int buttons)
     {
-        for (int b = 0; b < AcidBoy.Core.Buttons.GameBoyCount; b++)
+        for (int b = 0; b < AcidBoy.Core.Buttons.Count; b++)
             emulator.SetButton(0, (Button)b, (buttons & (1 << b)) != 0);
     }
 

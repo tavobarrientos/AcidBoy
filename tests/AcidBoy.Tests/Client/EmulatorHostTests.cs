@@ -176,7 +176,7 @@ public sealed class EmulatorHostTests : IDisposable
         var fake = (FakeEmulatorCore.Emulator)session.Emulator;
         using var host = new EmulatorHost(session) { SoundEnabled = false };
         host.SetButton(InputSource.Touch, Button.Start, true);
-        host.SetButton(InputSource.Touch, Button.L, true); // beyond the Game Boy's buttons: not passed on
+        host.SetButton(InputSource.Touch, Button.L, true); // beyond the Game Boy's buttons, but this console has it
         host.Resume();
         WaitFor(() => host.FrameVersion >= 3);
         host.Pause();
@@ -186,7 +186,19 @@ public sealed class EmulatorHostTests : IDisposable
         Assert.Equal((240, 160), (width, height));
         Assert.True(version > 0);
         Assert.Equal((uint)fake.Frames, frame[0]);
-        Assert.Equal(1 << (int)Button.Start, fake.HeldButtons);
+        Assert.Equal((1 << (int)Button.Start) | (1 << (int)Button.L), fake.HeldButtons);
+    }
+
+    [Fact]
+    public void The_Game_Boy_Ignores_The_Shoulder_Buttons_It_Is_Given()
+    {
+        using var host = new EmulatorHost(Session()) { SoundEnabled = false };
+        host.SetButton(InputSource.Touch, Button.L, true);
+        host.SetButton(InputSource.Touch, Button.R, true);
+        host.Resume();
+        WaitFor(() => host.FrameVersion >= 3);
+        host.Pause();
+        Assert.False(Gb(host.Session).Joypad.AnyPressed);
     }
 
     [Fact]
