@@ -193,7 +193,11 @@ public sealed partial class HleBios : ISwiHandler
         }
         if ((flags & 0x40) != 0)
         {
-            ClearIo(0x060, 0x0AE);
+            // The FIFOs are emptied rather than written with zeros, which would queue silent samples.
+            ClearIo(0x060, 0x09E);
+            _io.Write16(0x082, 0x8800); // SOUNDCNT_H: reset FIFO A and B
+            _io.Write16(0x082, 0);
+            ClearIo(0x0A8, 0x0AE);
             _io.Write16(0x088, 0x0200); // SOUNDBIAS
         }
         if ((flags & 0x80) != 0)

@@ -1,4 +1,5 @@
 using AcidBoy.Core;
+using AcidBoy.GBA.Audio;
 using AcidBoy.GBA.Bios;
 using AcidBoy.GBA.Saves;
 
@@ -27,6 +28,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
         Cpu = new Arm7Tdmi(Bus);
         Timers = new Timers(Scheduler, Io, Interrupts);
         Dma = new Dma(Scheduler, Io, Interrupts, Bus);
+        DirectSound = new DirectSound(Io, Timers, Dma);
         cartridge.ResetSaveState();
         Bus.SaveChip = cartridge.SaveChip;
         if (cartridge.SaveChip is Eeprom eeprom) eeprom.DmaCount = () => Dma.LatchedCount(3);
@@ -55,6 +57,10 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
 
     public Timers Timers { get; }
     public Dma Dma { get; }
+
+    /// <summary>The sound FIFOs A and B, which feed nothing yet but keep the sound DMAs running.</summary>
+    public DirectSound DirectSound { get; }
+
     public Keypad Keypad { get; }
     public Lcd Lcd { get; }
 

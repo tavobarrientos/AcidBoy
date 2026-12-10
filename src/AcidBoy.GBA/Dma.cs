@@ -20,7 +20,10 @@ public sealed class Dma
 
     private const ushort DestControl = 0x0060, SourceControl = 0x0180, Repeat = 0x0200, Word = 0x0400;
     private const ushort Timing = 0x3000, IrqEnable = 0x4000, Enable = 0x8000;
-    private const int TimingImmediate = 0, TimingVBlank = 1, TimingHBlank = 2;
+    private const int TimingImmediate = 0, TimingVBlank = 1, TimingHBlank = 2, TimingSpecial = 3;
+
+    /// <summary>The words a sound FIFO request moves (GBATEK "DMA Transfers", Sound DMA).</summary>
+    public const int FifoUnits = 4;
     private const int Increment = 0, Decrement = 1, Fixed = 2, IncrementReload = 3;
 
     // GBATEK: DMA0 is limited to internal memory; only DMA3 reaches the game pak with its destination.
@@ -45,6 +48,7 @@ public sealed class Dma
     private readonly int[] _remaining = new int[4];
     private readonly int[] _latchedCount = new int[4];
     private readonly bool[] _fresh = new bool[4];
+    private readonly bool[] _fifo = new bool[4]; // DMA1/2 with special timing: sound FIFO mode
     private readonly long[] _startAt = new long[4];
 
     private int _active;
@@ -84,8 +88,25 @@ public sealed class Dma
     /// <summary>The LCD entered HBlank on a visible line: starts the enabled HBlank-timed channels.</summary>
     public void OnHBlank() => TriggerTiming(TimingHBlank);
 
-    // Special timing: DMA1/2 feed the sound FIFOs (phase 5) and DMA3 does video capture.
+    // Special timing: DMA1/2 feed the sound FIFOs (RequestFifo) and DMA3 does video capture; on DMA0 it is prohibited.
     // TODO: DMA3 video capture (lines 2-161), when a game needs it.
+
+    /// <summary>
+    /// A sound FIFO ran low (GBATEK "GBA Sound Channel A and B - DMA Sound"): starts DMA1 or DMA2 if it is enabled
+    /// with special timing and its destination is that FIFO (0x040000A0 or 0x040000A4). In this mode a channel moves
+    /// <see cref="FifoUnits"/> words to the fixed destination, whatever its count and word bit say.
+    /// </summary>
+    public void RequestFifo(uint fifoAddress)
+    {
+        bool any = false;
+        for (int ch = 1; ch <= 2; ch++)
+        {
+            if (!_fifo[ch] || (_control[ch] & Enable) == 0 || _dest[ch] != fifoAddress) continue;
+            Activate(ch);
+            any = true;
+        }
+        if (any) Run();
+    }
 
     private static uint MergeLow(uint current, ushort value, ushort mask) =>
         (current & 0xFFFF_0000) | IoRegisters.Merge((ushort)current, value, mask);
@@ -100,13 +121,15 @@ public sealed class Dma
         value &= ControlMask[ch];
         ushort old = _control[ch];
         _control[ch] = value;
+        _fifo[ch] = ch is 1 or 2 && TimingOf(value) == TimingSpecial;
 
         if ((old & Enable) == 0 && (value & Enable) != 0)
         {
-            int size = (value & Word) != 0 ? 4 : 2;
+            int size = _fifo[ch] || (value & Word) != 0 ? 4 : 2;
             _source[ch] = _sad[ch] & SourceMask[ch] & (uint)~(size - 1);
             _dest[ch] = _dad[ch] & DestMask[ch] & (uint)~(size - 1);
-            _remaining[ch] = _latchedCount[ch] = CountOf(ch);
+            _latchedCount[ch] = CountOf(ch);
+            _remaining[ch] = _fifo[ch] ? FifoUnits : _latchedCount[ch];
             if (TimingOf(value) == TimingImmediate)
             {
                 _startAt[ch] = _scheduler.Now + StartDelay;
@@ -207,8 +230,9 @@ public sealed class Dma
     {
         ushort control = _control[ch];
         uint source = _source[ch], dest = _dest[ch];
+        bool fifo = _fifo[ch];
         int size;
-        if ((control & Word) != 0)
+        if (fifo || (control & Word) != 0)
         {
             size = 4;
             if (source >= 0x0200_0000) _latch = _bus.Read32(source, access);
@@ -232,7 +256,7 @@ public sealed class Dma
             ? size
             : Step((control & SourceControl) >> 7, size);
         _source[ch] = (uint)(source + sourceStep) & SourceMask[ch];
-        _dest[ch] = (uint)(dest + Step((control & DestControl) >> 5, size)) & DestMask[ch];
+        if (!fifo) _dest[ch] = (uint)(dest + Step((control & DestControl) >> 5, size)) & DestMask[ch];
     }
 
     private static int Step(int mode, int size) => mode switch
@@ -248,8 +272,9 @@ public sealed class Dma
         ushort control = _control[ch];
         if ((control & Repeat) != 0 && TimingOf(control) != TimingImmediate)
         {
-            _remaining[ch] = _latchedCount[ch] = CountOf(ch);
-            if ((control & DestControl) >> 5 == IncrementReload)
+            _latchedCount[ch] = CountOf(ch);
+            _remaining[ch] = _fifo[ch] ? FifoUnits : _latchedCount[ch];
+            if (!_fifo[ch] && (control & DestControl) >> 5 == IncrementReload)
                 _dest[ch] = _dad[ch] & DestMask[ch] & (uint)~((control & Word) != 0 ? 3 : 1);
         }
         else
