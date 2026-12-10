@@ -31,7 +31,7 @@ The files live in a folder per game, named by the ROM's SHA-1 in lower-case hex:
 
 | App | Folder |
 |---|---|
-| Desktop | `<settings dir>/states/<sha1>/` by default (a setting can change it) |
+| Desktop | `<settings dir>/states/<sha1>/` by default (`StatesFolder` in `settings.json` moves it) |
 | Phone | `states/<sha1>/` in the app's library; removing the game deletes it |
 
 A file is written to a `.tmp` file first and then moved over the old one, so a slot is never left half written. A

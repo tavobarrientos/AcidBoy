@@ -207,7 +207,7 @@ Press **Esc** or **F1** to pause and open the menu. On a gamepad, press Guide, o
 | **Recent ROMs** | Your last 10 games |
 | **Save state...** / **Load state...** | Choose a slot (1-9, plus Auto for loading), each shown with its picture and date. See [Save states](#save-states) |
 | **Link cable...** / **Online...** | Play with someone else (see below; Game Boy games only) |
-| **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light) and SGB border (these three apply to Game Boy games), GBA BIOS (optional, see below), window scale, fullscreen, volume, fast-forward speed, Auto resume and the save states folder |
+| **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light) and SGB border (these three apply to Game Boy games), GBA BIOS (optional, see below), window scale, fullscreen, volume, fast-forward speed and Auto resume |
 | **Reset game** / **Quit** | Restart the game, or close AcidBoy |
 
 The menu works with the keyboard, the mouse and any controller:
@@ -222,8 +222,8 @@ auto slot. **F5** saves into the current slot and **F8** loads it; **F6** and **
 
 - **Auto resume** (on by default): leaving a game writes its auto slot, and opening it again offers to resume.
   `--resume` loads it without asking.
-- **Where they live:** `<settings folder>/states/<sha1>/` by default, a folder per game named by its ROM's SHA-1. You
-  can choose another folder in the settings.
+- **Where they live:** `<settings folder>/states/<sha1>/` by default, a folder per game named by its ROM's SHA-1. `StatesFolder`
+  in `settings.json` moves them.
 - **Battery saves:** a state includes the game's battery save, so loading an old state brings back its old save too.
   The first state loaded in a session first copies the `.sav` to `.sav.bak`.
 - **Off while linked:** states can't be saved or loaded while the link cable is plugged in or during online matches.

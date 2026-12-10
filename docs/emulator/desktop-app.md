@@ -58,8 +58,7 @@ and Greek/Cyrillic letters display. Without one, it falls back to raylib's ASCII
 | SGB border | The Super Game Boy frame (Game Boy games) |
 | GBA BIOS | Built-in, or a Game Boy Advance BIOS file you choose (below) |
 | Window scale, fullscreen, volume, fast-forward speed | |
-| Auto resume | Write the auto state when a game closes, and offer it when the game opens again (on by default) |
-| Save states folder | Where states are kept, a folder per game: `<settings folder>/states/<sha1>/` by default |
+| Auto resume | Write the auto state when a game closes, and offer it when the game opens again (on by default; Esc at the question starts fresh). States are kept in `<settings folder>/states/<sha1>/`; `StatesFolder` in `settings.json` moves them |
 | Video effects... | Filter (Scanlines, LCD grid, CRT, Smooth), effect strength, frame blending, color correction (below) |
 | Controls... | Remap every action for keyboard and gamepad; swap gamepad A/B |
 | Controllers... | Players 1-4, stick sensitivity, rumble, setup for unrecognized controllers |

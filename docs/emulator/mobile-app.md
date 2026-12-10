@@ -88,7 +88,8 @@ Files the emulator can't run are refused with the reason, such as an unsupported
   online match. See [Save states](save-states.md).
 - **Resume where you left off:** leaving a game, with **Quit to library** or by switching away from the app, saves
   its state in the Auto slot. Opening the game again asks **Resume** or **Start fresh**; Resume loads that state
-  before the game starts. Turn it off in **Settings > Emulation**.
+  before the game starts. Switching away while another page (Settings, Skins) is open over the game, or while
+  linked, writes no new Auto state. Turn it off in **Settings > Emulation**.
 - **The picture** is scaled by whole numbers when that fills at least twice the game's size, so every
   pixel is the same size. The Super Game Boy border makes the picture 256x224, and Game Boy Advance games are 240x160.
 - The game pauses when you leave the app, lock the phone or take a call, and waits on the pause menu when you return.
