@@ -290,8 +290,8 @@ offset (GBATEK "GBA Cart Backup IDs"), and makes the chip, an `ISaveChip` (`Save
 
 ### Save files
 
-`HasBattery` is true whenever the ROM names a chip, so the apps keep a `.sav` next to the ROM (the desktop) or in
-their library (the mobile app), through `EmulatorSession` as for Game Boy games:
+`HasBattery` is true whenever the ROM names a chip, so `EmulatorSession` keeps a `.sav` next to the ROM, as for Game
+Boy games (the mobile app, which doesn't load GBA games yet, would keep it in its library):
 
 - **Layout:** the raw chip, as mGBA, VBA-M and NanoBoyAdvance write it: 32 KB for SRAM, 64 KB or 128 KB for flash
   (bank 0 first), 512 bytes or 8 KB for EEPROM. A fresh chip exports its full erased size (0xFF). A shorter file
@@ -299,10 +299,9 @@ their library (the mobile app), through `EmulatorSession` as for Game Boy games:
 - **EEPROM size:** the chip doesn't say its size. An imported file tells it (512 bytes or less make a 512-byte chip,
   more an 8 KB one), and the game's first request (its DMA3 count) overrides that. Until the size is known and
   something is written, the export is empty, so no file is made and a 512-byte save isn't later turned into 8 KB.
-- **When:** `SaveDirty` is the chip's `Dirty`, set only by writes that change data (an SRAM or flash byte that
-  gets a new value, erasing a sector that wasn't erased, an EEPROM block with new data). The desktop writes a dirty save every 120 frames, and
-  every save when a ROM is closed, changed or reset and when the app quits; the mobile app when it pauses, stops or
-  leaves a game. **Headless runs (`--headless`, `--benchmark`) load the ROM without a session, so they never read or
+- **When:** `SaveDirty` is the chip's `Dirty`, set only by writes that change data (an SRAM or flash byte that gets
+  a new value, erasing a sector that wasn't erased, an EEPROM block with new data). The desktop writes a dirty save
+  every 120 frames and on reset, and writes the save whatever its state when another ROM is opened or the app quits. **Headless runs (`--headless`, `--benchmark`) load the ROM without a session, so they never read or
   write `.sav` files.**
 - **Verified:** Pokémon Emerald saved in its truck (START > SAVE), which wrote a 128 KB `.sav` through
   `EmulatorSession`. A new process loading it showed CONTINUE with the saved player, and CONTINUE went back into the
@@ -396,8 +395,8 @@ Emerald put a Seiko S-3511 real-time clock on it.
 - **Detection (`GbaCartridge.HasRtc`):** Seiko's library ID `SIIRTC_V` at a word-aligned offset, or the game codes of
   Ruby (AXV), Sapphire (AXP), Emerald (BPE), FireRed (BPR) and LeafGreen (BPG). FireRed and LeafGreen have no clock,
   but ROM hacks built on them often add one and keep the game code (mGBA gives Pokémon ROM hacks a clock too); the
-  original games never enable the port, so they are unaffected. `GameBoyAdvance` puts `new Gpio(new Rtc(Time))` on
-  the bus when `HasRtc` is set.
+  original games never enable the port, so they are unaffected. When `HasRtc` is set, `GameBoyAdvance` puts a `Gpio`
+  with an `Rtc` (on the cartridge's `Time`) on the bus.
 
 ## What is missing
 
