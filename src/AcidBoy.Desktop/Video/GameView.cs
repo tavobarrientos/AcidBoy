@@ -64,7 +64,7 @@ internal sealed class GameView : IDisposable
     /// Draws the picture centered in <paramref name="area"/>: integer scaling when it fits,
     /// fractional otherwise, always keeping the aspect ratio. Returns where it was drawn.
     /// </summary>
-    public Rectangle Draw(Rectangle area, VideoEffects effects, VideoFilter filter, float strength, bool colorCorrection)
+    public Rectangle Draw(Rectangle area, VideoEffects effects, VideoFilter filter, float strength, ColorCorrection colorCorrection)
     {
         float scale = Math.Min(area.Width / Width, area.Height / Height);
         if (scale >= 1f) scale = MathF.Floor(scale);

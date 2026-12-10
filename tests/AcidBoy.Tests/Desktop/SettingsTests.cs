@@ -102,6 +102,26 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
+    public void Files_From_Before_L_And_R_Get_Their_Default_Bindings()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(FilePath, """
+            {
+              "KeyBindings": { "FastForward": [ "Tab" ] },
+              "PadBindings": { "FastForward": [ "RightShoulder", "RightTrigger" ] }
+            }
+            """);
+
+        var settings = Settings.Load(FilePath);
+        Assert.Equal([KeyboardKey.A], settings.KeysFor(InputAction.L));
+        Assert.Equal([KeyboardKey.S], settings.KeysFor(InputAction.R));
+        Assert.Equal([PadInput.LeftShoulder], settings.PadInputsFor(InputAction.L));
+        Assert.Equal([PadInput.RightShoulder], settings.PadInputsFor(InputAction.R));
+        Assert.Equal([PadInput.RightShoulder, PadInput.RightTrigger], settings.PadInputsFor(InputAction.FastForward));
+        Assert.Equal([KeyboardKey.Tab], settings.KeysFor(InputAction.FastForward));
+    }
+
+    [Fact]
     public void Recent_Roms_Are_Deduplicated_Most_Recent_First_And_Capped()
     {
         var settings = new Settings();

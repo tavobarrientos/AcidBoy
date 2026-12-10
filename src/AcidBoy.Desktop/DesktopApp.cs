@@ -151,6 +151,7 @@ internal sealed class DesktopApp
         {
             HandleDroppedFiles();
             _input.Update();
+            _input.ShouldersAreButtons = _session is { } running && Buttons.HasShoulders(running.Emulator.Family);
             _ui.Poll(_input);
             if (_menu.IsOpen) _menu.Update(_ui);
             else if (_chat.IsOpen) _chat.Update(_ui);
@@ -324,17 +325,9 @@ internal sealed class DesktopApp
     /// <summary>Copies one input player's controls to a console's joypad. Returns true if anything is held.</summary>
     private bool SetButtons(IEmulator emulator, int inputPlayer, int gamePlayer = 0)
     {
-        Span<bool> state = stackalloc bool[Buttons.GameBoyCount];
-        bool Down(InputAction a) => _input.ActionDown(a, inputPlayer);
-
-        state[(int)Button.Right] = Down(InputAction.Right);
-        state[(int)Button.Left] = Down(InputAction.Left);
-        state[(int)Button.Up] = Down(InputAction.Up);
-        state[(int)Button.Down] = Down(InputAction.Down);
-        state[(int)Button.A] = Down(InputAction.A);
-        state[(int)Button.B] = Down(InputAction.B);
-        state[(int)Button.Start] = Down(InputAction.Start);
-        state[(int)Button.Select] = Down(InputAction.Select);
+        // Every button: the Game Boy core ignores L and R.
+        Span<bool> state = stackalloc bool[Buttons.Count];
+        for (int b = 0; b < state.Length; b++) state[b] = _input.ActionDown(InputActions.ForButton((Button)b), inputPlayer);
 
         bool anyHeld = false;
         foreach (bool held in state) anyHeld |= held;
@@ -566,7 +559,7 @@ internal sealed class DesktopApp
     {
         var main = new MenuScreen("AcidBoy");
         main.Items.Add(new MenuItem { Label = "Resume", Enabled = () => _session is not null, Activate = _menu.CloseAll });
-        main.Items.Add(new MenuItem { Label = "Open ROM...", Hint = "Browse for a .gb / .gbc file (Ctrl+O)", Activate = () => _menu.Push(CreateFileBrowser()) });
+        main.Items.Add(new MenuItem { Label = "Open ROM...", Hint = "Browse for a .gb / .gbc / .gba file (Ctrl+O)", Activate = () => _menu.Push(CreateFileBrowser()) });
         main.Items.Add(new MenuItem
         {
             Label = "Recent ROMs",
@@ -655,7 +648,7 @@ internal sealed class DesktopApp
         {
             Label = "Hardware model",
             Value = () => _modelOverridden ? $"{HardwareModels.Parse(_modelOverride)?.ShortName ?? "Auto"} (cmd line)" : HardwareModels.Describe(_settings.Model),
-            Hint = "Applies when a ROM is loaded or reset. Auto: CGB for color games, SGB for SGB games, else DMG",
+            Hint = "Applies to Game Boy games when a ROM is loaded or reset. Auto: CGB for color games, SGB for SGB games, else DMG",
             Adjust = d =>
             {
                 string[] choices = HardwareModels.Choices;
@@ -668,7 +661,7 @@ internal sealed class DesktopApp
         {
             Label = "DMG palette",
             Value = () => EffectivePaletteName,
-            Hint = "Colors used for original Game Boy games",
+            Hint = "Colors used for original (monochrome) Game Boy games",
             Adjust = d =>
             {
                 int index = Array.FindIndex(DmgPalettes.All, p => p.Name.Equals(EffectivePaletteName, StringComparison.OrdinalIgnoreCase));
@@ -681,7 +674,7 @@ internal sealed class DesktopApp
         {
             Label = "SGB border",
             Value = () => EffectiveBorder ? "On" : "Off",
-            Hint = "Show the Super Game Boy frame around the screen",
+            Hint = "Show the Super Game Boy frame around the screen (Game Boy games)",
             Adjust = _ => SetBorder(!EffectiveBorder),
         });
         settings.Items.Add(new MenuItem
@@ -1288,9 +1281,9 @@ internal sealed class DesktopApp
         });
         video.Items.Add(new MenuItem
         {
-            Label = "GBC color correction",
+            Label = "Color correction",
             Value = () => _settings.ColorCorrection ? "On" : "Off",
-            Hint = "Softer colors like the Game Boy Color screen (color games only)",
+            Hint = "Softer colors like the Game Boy Color and Game Boy Advance screens (color games only)",
             Enabled = () => _effects.Available,
             Adjust = _ => _settings.ColorCorrection = !_settings.ColorCorrection,
         });
@@ -1341,7 +1334,7 @@ internal sealed class DesktopApp
         {
             DrawCentered("AcidBoy", height / 2 - 50, 40, UiStyle.Title);
             DrawCentered("Press Ctrl+O to open a ROM, or Esc for the menu", height / 2 + 4, 18, UiStyle.Text);
-            DrawCentered("You can also drop a .gb / .gbc file onto this window", height / 2 + 30, 16, UiStyle.Dim);
+            DrawCentered("You can also drop a .gb / .gbc / .gba file onto this window", height / 2 + 30, 16, UiStyle.Dim);
         }
         else if (_partner is { } partner)
         {
@@ -1381,7 +1374,7 @@ internal sealed class DesktopApp
     }
 
     private Rectangle DrawGame(EmulatorSession session, GameView view, Rectangle area) =>
-        view.Draw(area, _effects, EffectiveFilter, _settings.EffectStrength / 100f, _settings.ColorCorrection && session.Emulator.ColorCorrection != ColorCorrection.None);
+        view.Draw(area, _effects, EffectiveFilter, _settings.EffectStrength / 100f, VideoEffects.CorrectionFor(_settings.ColorCorrection, session.Emulator.ColorCorrection));
 
     private static void DrawCentered(string text, int y, int size, Color color)
     {

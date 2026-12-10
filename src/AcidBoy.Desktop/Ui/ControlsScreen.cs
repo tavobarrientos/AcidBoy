@@ -6,7 +6,8 @@ namespace AcidBoy.Desktop.Ui;
 /// <summary>
 /// Keyboard and gamepad remapping. Select an action, then press a key or a controller button:
 /// a key replaces the action's keys, a controller button replaces its gamepad controls. A key or
-/// button can only drive one action, so taking it from another action removes it there.
+/// button can only drive one game button and one hotkey, so taking it from another action of the same
+/// kind removes it there (R and fast-forward may share the right shoulder: R wins in Game Boy Advance games).
 /// Esc and F1 (and Guide/Home on controllers) are reserved for the menu.
 /// </summary>
 internal sealed class ControlsScreen : MenuScreen
@@ -21,6 +22,8 @@ internal sealed class ControlsScreen : MenuScreen
         (InputAction.B, "B"),
         (InputAction.Start, "Start"),
         (InputAction.Select, "Select"),
+        (InputAction.L, "L (GBA)"),
+        (InputAction.R, "R (GBA)"),
         (InputAction.FastForward, "Fast forward (hold)"),
         (InputAction.Pause, "Pause"),
         (InputAction.Reset, "Reset"),
@@ -139,30 +142,33 @@ internal sealed class ControlsScreen : MenuScreen
 
     private void BindKey(InputAction action, KeyboardKey key)
     {
-        foreach (var (other, keys) in _settings.KeyBindings.ToList())
-        {
-            if (other != action && keys.Contains(key))
-            {
-                _settings.KeyBindings[other] = keys.Where(k => k != key).ToArray();
-                _showMessage($"{key} moved from {other} to {action}");
-            }
-        }
-        _settings.KeyBindings[action] = [key];
+        foreach (var other in Bind(_settings.KeyBindings, action, key))
+            _showMessage($"{key} moved from {other} to {action}");
         _settings.Save();
     }
 
     private void BindPad(InputAction action, PadInput input)
     {
-        foreach (var (other, inputs) in _settings.PadBindings.ToList())
-        {
-            if (other != action && inputs.Contains(input))
-            {
-                _settings.PadBindings[other] = inputs.Where(i => i != input).ToArray();
-                _showMessage($"{_input.Describe(input)} moved from {other} to {action}");
-            }
-        }
-        _settings.PadBindings[action] = [input];
+        foreach (var other in Bind(_settings.PadBindings, action, input))
+            _showMessage($"{_input.Describe(input)} moved from {other} to {action}");
         _settings.Save();
+    }
+
+    /// <summary>
+    /// Makes <paramref name="control"/> the only binding of <paramref name="action"/> and takes it from the other
+    /// actions of the same kind (game buttons, or hotkeys); returns those actions.
+    /// </summary>
+    internal static List<InputAction> Bind<T>(Dictionary<InputAction, T[]> bindings, InputAction action, T control)
+    {
+        var movedFrom = new List<InputAction>();
+        foreach (var (other, controls) in bindings.ToList())
+        {
+            if (other == action || other.IsGameButton() != action.IsGameButton() || !controls.Contains(control)) continue;
+            bindings[other] = controls.Where(c => !EqualityComparer<T>.Default.Equals(c, control)).ToArray();
+            movedFrom.Add(other);
+        }
+        bindings[action] = [control];
+        return movedFrom;
     }
 
     private string DescribeKeys(InputAction action)
