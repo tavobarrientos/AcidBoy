@@ -93,7 +93,17 @@ internal static unsafe class Program
         var jsmolka = gba is not null ? new JsmolkaCheck() : null;
         int resultRegister = gba is not null ? JsmolkaCheck.FindResultRegister(gba.Cartridge.Rom) : 0;
 
-        using var wav = options.WavPath is { } wavPath ? new WavWriter(wavPath, emulator.Audio.SampleRate) : null;
+        WavWriter? wavFile = null;
+        try
+        {
+            if (options.WavPath is { } wavPath) wavFile = new WavWriter(wavPath, emulator.Audio.SampleRate);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+        using var wav = wavFile;
         var audioScratch = new float[8192];
 
         int totalFrames = (int)(options.Seconds * emulator.FramesPerSecond);
@@ -127,6 +137,7 @@ internal static unsafe class Program
             if (text.Contains("Passed") || text.Contains("Failed"))
             {
                 gb.RunDots(Ppu.DotsPerFrame * 10L); // let the ROM finish printing / drawing
+                DrainAudio(emulator.Audio, wav, audioScratch);
                 break;
             }
             if (gb.Cpu is { B: 3, C: 5, D: 8, E: 13, H: 21, L: 34 })
