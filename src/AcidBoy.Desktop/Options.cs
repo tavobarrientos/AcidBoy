@@ -31,6 +31,7 @@ internal sealed class Options
           --headless          Run without a window, echoing serial output (for test ROMs)
           --seconds <n>       Headless: maximum emulated seconds (default: 60)
           --screenshot <png>  Headless: save the final frame to an image
+          --wav <path>        Headless: record the run's sound as a 16-bit stereo WAV
           --benchmark         Run headless and report the emulation speed
           --experimental-gba  Also open Game Boy Advance ROMs (in development: test ROMs only)
           -h, --help          Show this help
@@ -69,6 +70,8 @@ internal sealed class Options
     public bool Headless { get; private set; }
     public double Seconds { get; private set; } = 60;
     public string? ScreenshotPath { get; private set; }
+    /// <summary>Headless: the WAV file to record every sample the emulator makes into.</summary>
+    public string? WavPath { get; private set; }
     /// <summary>Headless, reporting emulated frames, wall time and speed at the end.</summary>
     public bool Benchmark { get; private set; }
     /// <summary>Loads ROMs through <see cref="Emulators.WithExperimental"/> (the GBA core in development).</summary>
@@ -153,6 +156,7 @@ internal sealed class Options
                 }
                 case "--seconds": options.Seconds = double.Parse(Next(args, ref i), CultureInfo.InvariantCulture); break;
                 case "--screenshot": options.ScreenshotPath = Next(args, ref i); break;
+                case "--wav": options.WavPath = Next(args, ref i); break;
                 case "--ram-diff":
                 {
                     string first = Next(args, ref i);
@@ -165,6 +169,8 @@ internal sealed class Options
                     break;
             }
         }
+        if (options.WavPath is not null && !options.Headless)
+            throw new ArgumentException("--wav needs --headless (or --benchmark).");
         return options;
     }
 
