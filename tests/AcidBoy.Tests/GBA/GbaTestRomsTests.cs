@@ -88,18 +88,18 @@ public class GbaTestRomsTests
     }
 
     [Fact]
-    public void The_Experimental_Factory_Loads_A_Gba_Rom_With_The_Gba_Core()
+    public void The_Default_Factory_Loads_A_Gba_Rom_With_The_Gba_Core()
     {
-        var (core, media) = Emulators.WithExperimental.Load(GbaTestRoms.Create(title: "TESTROM"));
+        var (core, media) = Emulators.Default.Load(GbaTestRoms.Create(title: "TESTROM"));
 
         Assert.IsType<GbaCore>(core);
         Assert.Equal("TESTROM", media.Title);
     }
 
     [Fact]
-    public void The_Default_Factory_Still_Refuses_A_Gba_Rom()
+    public void The_Default_Factory_Names_Both_Consoles_When_It_Refuses_A_File()
     {
-        var error = Assert.Throws<NotSupportedException>(() => Emulators.Default.Load(GbaTestRoms.Create()));
-        Assert.Contains("Not a Game Boy ROM", error.Message);
+        var error = Assert.Throws<NotSupportedException>(() => Emulators.Default.Load(new byte[0x100]));
+        Assert.Contains("Not a Game Boy or Game Boy Advance ROM", error.Message);
     }
 }
