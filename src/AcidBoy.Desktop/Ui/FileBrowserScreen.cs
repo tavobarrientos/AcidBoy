@@ -1,21 +1,25 @@
 namespace AcidBoy.Desktop.Ui;
 
 /// <summary>
-/// Cross-platform ROM picker: lists folders and ROMs (.gb, .gbc, .sgb, .gba). On Windows, going
+/// Cross-platform file picker: lists folders and ROMs (.gb, .gbc, .sgb, .gba), or every file (the GBA BIOS). On Windows, going
 /// up from a drive root shows the list of drives. Type a letter to jump to matching entries;
 /// Backspace goes to the parent folder.
 /// </summary>
 internal sealed class FileBrowserScreen : MenuScreen
 {
-    private static readonly string[] RomExtensions = [".gb", ".gbc", ".sgb", ".cgb", ".gba"];
+    private static readonly IReadOnlyList<string> RomExtensions = [".gb", ".gbc", ".sgb", ".cgb", ".gba"];
 
     private readonly Action<string> _onFileChosen;
+    private readonly IReadOnlyList<string>? _extensions; // null = every file
     private string? _directory; // null = drive list (Windows)
     private string? _error;
 
-    public FileBrowserScreen(string? startDirectory, Action<string> onFileChosen) : base("Open ROM")
+    /// <param name="everyFile">Lists every file instead of only ROMs.</param>
+    public FileBrowserScreen(string? startDirectory, Action<string> onFileChosen, string title = "Open ROM", bool everyFile = false)
+        : base(title)
     {
         _onFileChosen = onFileChosen;
+        _extensions = everyFile ? null : RomExtensions;
         _directory = startDirectory is not null && Directory.Exists(startDirectory)
             ? Path.GetFullPath(startDirectory)
             : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -102,7 +106,7 @@ internal sealed class FileBrowserScreen : MenuScreen
                 }
 
                 foreach (var file in info.EnumerateFiles()
-                             .Where(f => !IsHidden(f) && RomExtensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase))
+                             .Where(f => !IsHidden(f) && (_extensions is null || _extensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase)))
                              .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     string path = file.FullName;
@@ -127,7 +131,7 @@ internal sealed class FileBrowserScreen : MenuScreen
         Items.Clear();
         Items.AddRange(items);
         if (Items.Count == 0)
-            Items.Add(new MenuItem { Label = "(no ROMs or folders here)", Enabled = () => false });
+            Items.Add(new MenuItem { Label = _extensions is null ? "(no files or folders here)" : "(no ROMs or folders here)", Enabled = () => false });
 
         ResetScroll();
         Selected = selectName is null ? 0 : Math.Max(0, Items.FindIndex(i => i.Label.TrimEnd('/') == selectName || i.Label.StartsWith(selectName, StringComparison.Ordinal)));

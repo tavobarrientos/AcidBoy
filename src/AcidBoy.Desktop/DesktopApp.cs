@@ -39,6 +39,11 @@ internal sealed class DesktopApp
     private bool? _borderOverride;
     private int? _scaleOverride;
     private bool _muteOverride;
+    private string? _biosOverride;
+
+    // The GBA BIOS message (a configured file that can't be used) is shown once per path, when a GBA game loads.
+    private string? _biosMessage;
+    private string? _biosWarnedFor;
 
     private EmulatorSession? _session;
     private readonly GameView _view = new();
@@ -87,6 +92,7 @@ internal sealed class DesktopApp
         _scaleOverride = options.Scale;
         _filterOverride = options.Filter;
         _muteOverride = options.Mute;
+        _biosOverride = options.GbaBiosPath;
 
         _menu.Closed += () =>
         {
@@ -97,6 +103,7 @@ internal sealed class DesktopApp
     }
 
     private string EffectiveModel => _modelOverridden ? _modelOverride : _settings.Model;
+    private string? EffectiveBiosPath => _biosOverride ?? _settings.GbaBiosPath;
     private string EffectivePaletteName => _paletteOverride ?? _settings.DmgPalette;
     private bool EffectiveBorder => _borderOverride ?? _settings.SgbBorder;
     private int EffectiveScale => _scaleOverride ?? _settings.WindowScale;
@@ -351,12 +358,27 @@ internal sealed class DesktopApp
 
     // ------------------------------------------------------------------ ROMs
 
-    private EmulatorOptions CreateEmulatorOptions() => new()
+    private EmulatorOptions CreateEmulatorOptions()
     {
-        Model = EffectiveModel,
-        AudioSampleRate = AudioOutput.SampleRate,
-        SgbBorder = EffectiveBorder,
-    };
+        var bios = GbaBiosFile.Resolve(EffectiveBiosPath);
+        _biosMessage = bios.Message;
+        return new EmulatorOptions
+        {
+            Model = EffectiveModel,
+            AudioSampleRate = AudioOutput.SampleRate,
+            SgbBorder = EffectiveBorder,
+            GbaBiosPath = bios.Path,
+        };
+    }
+
+    /// <summary>After a GBA game loads: tells the player once when the configured BIOS file can't be used.</summary>
+    private void ReportBiosProblem(IEmulator emulator)
+    {
+        if (emulator.Family != ConsoleFamily.GameBoyAdvance || _biosMessage is null || _biosWarnedFor == EffectiveBiosPath) return;
+        _biosWarnedFor = EffectiveBiosPath;
+        Console.Error.WriteLine(_biosMessage);
+        ShowMessage(_biosMessage);
+    }
 
     private void HandleDroppedFiles()
     {
@@ -370,7 +392,7 @@ internal sealed class DesktopApp
         try
         {
             _session?.SaveIfDirty(force: true);
-            var session = new EmulatorSession(path, CreateEmulatorOptions(), factory: _options.Factory);
+            var session = new EmulatorSession(path, CreateEmulatorOptions());
             _session = session;
             OnEmulatorCreated(session.Emulator);
             _paused = false;
@@ -397,6 +419,7 @@ internal sealed class DesktopApp
                 ShowMessage($"{session.DisplayName} ({ConsoleName(session.Emulator)})");
                 Console.WriteLine($"Loaded '{path}': title='{session.Media.Title}' mode={ConsoleName(session.Emulator)}");
             }
+            ReportBiosProblem(session.Emulator);
             return true;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
@@ -420,6 +443,7 @@ internal sealed class DesktopApp
             _partnerView.Show(partner.Emulator, CurrentTextureFilter);
         }
         OnEmulatorCreated(_session.Emulator);
+        ReportBiosProblem(_session.Emulator);
         SetWindowTitle(_session);
         AudioOutput.Clear();
         _paused = false;
@@ -461,7 +485,7 @@ internal sealed class DesktopApp
 
     /// <summary>The emulated console's short name, such as CGB or SGB.</summary>
     private static string ConsoleName(IEmulator emulator) =>
-        emulator is GameBoy gb ? gb.Model.ShortName : emulator.Family.ToString();
+        emulator is GameBoy gb ? gb.Model.ShortName : emulator.Family == ConsoleFamily.GameBoyAdvance ? "GBA" : emulator.Family.ToString();
 
     // ------------------------------------------------------------------ hotkeys
 
@@ -679,6 +703,13 @@ internal sealed class DesktopApp
         });
         settings.Items.Add(new MenuItem
         {
+            Label = "GBA BIOS",
+            Value = () => EffectiveBiosPath is { } bios ? Path.GetFileName(bios) + (_biosOverride is not null ? " (cmd line)" : "") : "Built-in",
+            Hint = "Optional Game Boy Advance BIOS file (16 KB) to boot GBA games with, when one is loaded or reset. Built-in needs no file",
+            Activate = () => _menu.Push(CreateBiosMenu()),
+        });
+        settings.Items.Add(new MenuItem
+        {
             Label = "Window scale",
             Value = () => $"{EffectiveScale}x",
             Adjust = d =>
@@ -742,6 +773,7 @@ internal sealed class DesktopApp
                 _paletteOverride = null;
                 _scaleOverride = null;
                 _muteOverride = false;
+                _biosOverride = null;
                 if (fullscreen) Raylib.ToggleBorderlessWindowed();
                 ApplyPalette();
                 SetBorder(_settings.SgbBorder);
@@ -752,6 +784,53 @@ internal sealed class DesktopApp
             },
         });
         return settings;
+    }
+
+    private MenuScreen CreateBiosMenu()
+    {
+        var bios = new MenuScreen("GBA BIOS") { Closing = () => _settings.Save() };
+        bios.Items.Add(new MenuItem
+        {
+            Label = "Choose file...",
+            Hint = "A 16 KB dump of the Game Boy Advance BIOS (often gba_bios.bin); it shows the BIOS intro",
+            Activate = () =>
+            {
+                string? start = EffectiveBiosPath is { } current ? Path.GetDirectoryName(Path.GetFullPath(current)) : _settings.LastRomDirectory;
+                _menu.Push(new FileBrowserScreen(start, ChooseBios, "Choose GBA BIOS", everyFile: true));
+            },
+        });
+        bios.Items.Add(new MenuItem
+        {
+            Label = "Use the built-in BIOS",
+            Hint = "AcidBoy's own BIOS: no file needed, games start at once",
+            Enabled = () => EffectiveBiosPath is not null,
+            Activate = () =>
+            {
+                _settings.GbaBiosPath = null;
+                _biosOverride = null;
+                _settings.Save();
+                ShowMessage("GBA BIOS: built-in (from the next GBA game or reset)");
+                _menu.Pop();
+            },
+        });
+        return bios;
+    }
+
+    /// <summary>Keeps a chosen BIOS file if it has the right size; otherwise says why and keeps the old setting.</summary>
+    private void ChooseBios(string path)
+    {
+        if (GbaBiosFile.Validate(path) is { } error)
+        {
+            ShowMessage(error);
+            return;
+        }
+        _settings.GbaBiosPath = Path.GetFullPath(path);
+        _biosOverride = null;
+        _biosWarnedFor = null;
+        _settings.Save();
+        ShowMessage($"GBA BIOS: {Path.GetFileName(path)} (from the next GBA game or reset)");
+        _menu.Pop(); // the file browser
+        _menu.Pop(); // the BIOS menu
     }
 
     // ------------------------------------------------------------------ link cable
@@ -959,7 +1038,7 @@ internal sealed class DesktopApp
         {
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             bool sameRom = _session.RomPath is { } current && string.Equals(Path.GetFullPath(path), Path.GetFullPath(current), comparison);
-            _partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav", _options.Factory);
+            _partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
         {

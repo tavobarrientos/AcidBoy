@@ -23,6 +23,7 @@ public sealed class SettingsTests : IDisposable
         Assert.Null(settings.GetModel());
         Assert.Equal([KeyboardKey.X], settings.KeysFor(InputAction.A));
         Assert.Empty(settings.RecentRoms);
+        Assert.Null(settings.GbaBiosPath);
     }
 
     [Fact]
@@ -119,6 +120,27 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal([PadInput.RightShoulder], settings.PadInputsFor(InputAction.R));
         Assert.Equal([PadInput.RightShoulder, PadInput.RightTrigger], settings.PadInputsFor(InputAction.FastForward));
         Assert.Equal([KeyboardKey.Tab], settings.KeysFor(InputAction.FastForward));
+    }
+
+    [Fact]
+    public void The_Gba_Bios_Path_Round_Trips_And_Blank_Means_Built_In()
+    {
+        var bios = Path.Combine(_dir, "gba_bios.bin");
+        new Settings { GbaBiosPath = bios }.Save(FilePath);
+        Assert.Equal(bios, Settings.Load(FilePath).GbaBiosPath);
+
+        File.WriteAllText(FilePath, """{ "GbaBiosPath": "  " }""");
+        Assert.Null(Settings.Load(FilePath).GbaBiosPath);
+    }
+
+    [Fact]
+    public void Restore_Defaults_Goes_Back_To_The_Built_In_Bios()
+    {
+        var settings = new Settings { GbaBiosPath = Path.Combine(_dir, "gba_bios.bin") };
+
+        settings.RestoreDefaults();
+
+        Assert.Null(settings.GbaBiosPath);
     }
 
     [Fact]
