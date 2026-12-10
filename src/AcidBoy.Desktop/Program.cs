@@ -25,6 +25,9 @@ internal static unsafe class Program
             return 2;
         }
 
+        foreach (string note in options.Notes)
+            Console.Error.WriteLine(note);
+
         if (options.ShowHelp)
         {
             Console.WriteLine(Options.Usage);
@@ -62,10 +65,16 @@ internal static unsafe class Program
             return 2;
         }
 
+        if (options.GbaBiosPath is { } bios && GbaBiosFile.Validate(bios) is { } biosError)
+        {
+            Console.Error.WriteLine($"GBA BIOS: {biosError}");
+            return 1;
+        }
+
         IEmulator emulator;
         try
         {
-            var (core, media) = options.Factory.Load(options.RomPath);
+            var (core, media) = Emulators.Default.Load(options.RomPath);
             emulator = core.Create(media, options.ToEmulatorOptions(SampleRate));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException)
