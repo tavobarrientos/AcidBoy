@@ -56,7 +56,11 @@ public sealed class GbaCartridge : IGameMedia
 
     /// <summary>
     /// True when the ROM holds Seiko's RTC library ID "SIIRTC_V" at a word-aligned offset (like the backup IDs), or,
-    /// when a game lacks it, its code is Pokemon Ruby (AXV), Sapphire (AXP) or Emerald (BPE).
+    /// when a game lacks it, its code is Pokemon Ruby (AXV), Sapphire (AXP) or Emerald (BPE), or FireRed (BPR) or
+    /// LeafGreen (BPG). Those two have no clock, but ROM hacks built on them often add one with their own code and
+    /// keep the game code. mGBA does the same for Pokemon ROM hacks (src/gba/overrides.c: FLASH1M and HW_RTC when the
+    /// ROM says "pokemon red version" at 0x108 but its CRC isn't an official release's); here the original games get
+    /// the clock too, which changes nothing for them, as they never touch the GPIO port.
     /// </summary>
     public static bool DetectRtc(ReadOnlySpan<byte> rom, string gameCode)
     {
@@ -64,7 +68,8 @@ public sealed class GbaCartridge : IGameMedia
         for (int i = 0; i + id.Length <= rom.Length; i += 4)
             if (rom[i] == (byte)'S' && rom[i..].StartsWith(id)) return true;
         return gameCode.StartsWith("AXV", StringComparison.Ordinal) || gameCode.StartsWith("AXP", StringComparison.Ordinal)
-            || gameCode.StartsWith("BPE", StringComparison.Ordinal);
+            || gameCode.StartsWith("BPE", StringComparison.Ordinal) || gameCode.StartsWith("BPR", StringComparison.Ordinal)
+            || gameCode.StartsWith("BPG", StringComparison.Ordinal);
     }
 
     /// <summary>The backup memory, from the ID string the save library left in the ROM.</summary>

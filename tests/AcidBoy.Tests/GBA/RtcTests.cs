@@ -289,7 +289,9 @@ public class RtcTests
     [InlineData("AXVE")]
     [InlineData("AXPJ")]
     [InlineData("BPEE")]
-    public void Ruby_Sapphire_And_Emerald_Have_The_Clock_By_Game_Code(string code) =>
+    [InlineData("BPRE")] // FireRed and LeafGreen: for ROM hacks that add a clock
+    [InlineData("BPGS")]
+    public void Ruby_Sapphire_Emerald_FireRed_And_LeafGreen_Have_The_Clock_By_Game_Code(string code) =>
         Assert.True(GbaCartridge.Load(CartridgeTests.Rom(code: code)).HasRtc);
 
     [Fact]
