@@ -113,18 +113,71 @@ public sealed class Compositor
         {
             ComposeTop(count, bgs, windows, showObj, obj, backdrop, row);
             if (!showObj || !obj.Flags.AsSpan().ContainsAnyExcept((byte)0)) return;
-            ushort[] objColor = obj.Color;
-            byte[] objFlags = obj.Flags;
-            for (int x = 0; x < row.Length && x < objColor.Length && x < objFlags.Length; x++)
+            ushort[] semiColor = obj.Color;
+            byte[] semiFlags = obj.Flags;
+            for (int x = 0; x < row.Length && x < semiColor.Length && x < semiFlags.Length; x++)
             {
-                if ((objFlags[x] & ObjLine.SemiTransparent) != 0 && (objColor[x] & BgLine.Transparent) == 0)
+                if ((semiFlags[x] & ObjLine.SemiTransparent) != 0 && (semiColor[x] & BgLine.Transparent) == 0)
                     row[x] = Unsafe.Add(ref colors, PixelColor(x, in state, bgs, obj) & 0x7FFF);
             }
             return;
         }
 
+        // Every pixel may change: the same work as PixelColor, inline with the line's state in locals.
+        int[] order = _order, orderPriority = _orderPriority;
+        ushort[] objColor = obj.Color;
+        byte[] objPriority = obj.Priority, objFlags = obj.Flags;
+
         for (int x = 0; x < row.Length; x++)
-            row[x] = Unsafe.Add(ref colors, PixelColor(x, in state, bgs, obj) & 0x7FFF);
+        {
+            int control = windows ? _window[x] : AllLayers;
+
+            ushort top = backdrop, below = backdrop;
+            int topLayer = Backdrop, belowLayer = Backdrop, found = 0;
+
+            bool objHere = showObj && (control & (1 << Obj)) != 0 && (objColor[x] & BgLine.Transparent) == 0;
+            int objPri = objHere ? objPriority[x] : 0;
+
+            for (int i = 0; i < count && found < 2; i++)
+            {
+                int bg = order[i];
+                if ((control & (1 << bg)) == 0) continue;
+                ushort c = bgs[bg].Color[x];
+                if ((c & BgLine.Transparent) != 0) continue;
+                if (objHere && objPri <= orderPriority[i])
+                {
+                    objHere = false;
+                    if (found++ == 0) { top = objColor[x]; topLayer = Obj; }
+                    else { below = objColor[x]; belowLayer = Obj; break; }
+                }
+                if (found++ == 0) { top = c; topLayer = bg; }
+                else { below = c; belowLayer = bg; }
+            }
+            if (objHere && found < 2)
+            {
+                if (found == 0) { below = top; belowLayer = topLayer; top = objColor[x]; topLayer = Obj; }
+                else { below = objColor[x]; belowLayer = Obj; }
+            }
+
+            ushort color = top;
+            bool secondBelow = (secondTargets & (1 << belowLayer)) != 0 && topLayer != Backdrop;
+            // A semi-transparent sprite is a first target whatever BLDCNT and the window say (as mGBA does), and
+            // then gets no brightness effect.
+            if (topLayer == Obj && (objFlags[x] & ObjLine.SemiTransparent) != 0 && secondBelow)
+            {
+                color = Blend(top, below, eva, evb);
+            }
+            else if (effect != EffectNone && (control & EffectBit) != 0 && (firstTargets & (1 << topLayer)) != 0)
+            {
+                color = effect switch
+                {
+                    EffectAlpha => secondBelow ? Blend(top, below, eva, evb) : top,
+                    EffectBrighten => Brighten(top, evy),
+                    _ => Darken(top, evy),
+                };
+            }
+            row[x] = Unsafe.Add(ref colors, color & 0x7FFF);
+        }
     }
 
     /// <summary>What <see cref="PixelColor"/> needs of the line.</summary>
@@ -133,7 +186,7 @@ public sealed class Compositor
 
     /// <summary>
     /// Pixel <paramref name="x"/>'s BGR555 color: its top two visible layers, front to back, then the window's and
-    /// BLDCNT's effect.
+    /// BLDCNT's effect. The full-effect loop in <see cref="Compose"/> does the same inline; keep them in step.
     /// </summary>
     private ushort PixelColor(int x, in LineState s, BgLine[] bgs, ObjLine obj)
     {
