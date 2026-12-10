@@ -119,4 +119,11 @@ public static class BiosMath
             table[i] = (short)(Math.Sin(i * Math.PI / 128) * 0x4000);
         return table;
     }
+
+    /// <summary>
+    /// SWI 1Fh's formula (GBATEK "BIOS Sound Functions"): <paramref name="rate"/> / 2^((180 - key - fine / 256) / 12),
+    /// truncated.
+    /// </summary>
+    public static uint MidiKey2Freq(uint rate, byte key, byte fine) =>
+        (uint)(rate / Math.Pow(2, (180 - key - fine / 256.0) / 12));
 }
