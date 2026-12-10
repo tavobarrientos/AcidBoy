@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.GB.Hardware;
 using AcidBoy.GB.Link;
 
@@ -55,6 +56,34 @@ public sealed class Serial
 
     /// <summary>How many times the game has requested a transfer (written SC with bit 7 set), even briefly.</summary>
     public long TransferRequests { get; private set; }
+
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("SER ", 1);
+        w.Write(_data);
+        w.Write(_control);
+        w.Write(_remaining);
+        w.Write(_transferring);
+        w.Write(TransferRequests);
+        w.EndChunk();
+    }
+
+    /// <summary>
+    /// States are used without a cable: a transfer in progress keeps its remaining time, but a reply
+    /// or a wait for the partner is dropped, so it completes as if nothing were plugged in.
+    /// </summary>
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("SER ", 1);
+        _data = r.ReadByte();
+        _control = r.ReadByte();
+        _remaining = r.ReadInt32();
+        _transferring = r.ReadBool();
+        TransferRequests = r.ReadInt64();
+        _reply = null;
+        WaitingForLink = false;
+        r.EndChunk();
+    }
 
     public void Tick(int cycles)
     {

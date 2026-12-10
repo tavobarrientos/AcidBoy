@@ -1,3 +1,5 @@
+using AcidBoy.Core;
+
 namespace AcidBoy.GB.Cartridges;
 
 /// <summary>
@@ -93,6 +95,29 @@ public sealed class Mbc3Cartridge : Cartridge
                 }
                 break;
         }
+    }
+
+    private protected override void SaveMapper(StateWriter w)
+    {
+        w.Write(_ramEnabled);
+        w.Write(_romBank);
+        w.Write(_select);
+        w.Write(_lastLatchWrite);
+        w.Write(_rtc is not null);
+        _rtc?.Save(w);
+    }
+
+    /// <summary>The clock comes back exactly as saved: unlike a battery save, a state never catches up on wall-clock time.</summary>
+    private protected override void LoadMapper(StateReader r)
+    {
+        _ramEnabled = r.ReadBool();
+        _romBank = Math.Max(1, r.ReadInt32() & _romBankBits);
+        _select = r.ReadInt32() & 0x0F;
+        _lastLatchWrite = r.ReadInt32();
+        bool hasRtc = r.ReadBool();
+        if (hasRtc != _rtc is not null)
+            throw new StateException("This state is for another game.");
+        _rtc?.Load(r);
     }
 
     public override void Reset()

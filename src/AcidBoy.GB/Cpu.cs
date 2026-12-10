@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using System.Numerics;
 using AcidBoy.GB.Hardware;
 
@@ -31,6 +32,37 @@ public sealed class Cpu
     private bool _haltBug;
 
     public Cpu(Bus bus) => _bus = bus;
+
+    internal void Save(StateWriter w)
+    {
+        w.BeginChunk("CPU ", 1);
+        w.Write(A); w.Write(F); w.Write(B); w.Write(C); w.Write(D); w.Write(E); w.Write(H); w.Write(L);
+        w.Write(SP);
+        w.Write(PC);
+        w.Write(Ime);
+        w.Write(Halted);
+        w.Write(Stopped);
+        w.Write(Locked);
+        w.Write(_eiDelay);
+        w.Write(_haltBug);
+        w.EndChunk();
+    }
+
+    internal void Load(StateReader r)
+    {
+        r.OpenChunk("CPU ", 1);
+        A = r.ReadByte(); F = r.ReadByte(); B = r.ReadByte(); C = r.ReadByte();
+        D = r.ReadByte(); E = r.ReadByte(); H = r.ReadByte(); L = r.ReadByte();
+        SP = r.ReadUInt16();
+        PC = r.ReadUInt16();
+        Ime = r.ReadBool();
+        Halted = r.ReadBool();
+        Stopped = r.ReadBool();
+        Locked = r.ReadBool();
+        _eiDelay = r.ReadInt32();
+        _haltBug = r.ReadBool();
+        r.EndChunk();
+    }
 
     public ushort AF
     {
