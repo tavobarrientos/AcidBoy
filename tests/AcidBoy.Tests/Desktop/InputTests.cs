@@ -1,6 +1,7 @@
 using AcidBoy.Core;
 using AcidBoy.Desktop;
 using AcidBoy.Desktop.Input;
+using AcidBoy.Desktop.Ui;
 
 namespace AcidBoy.Tests.Desktop;
 
@@ -155,6 +156,26 @@ public class InputManagerTests
             Assert.True(action.IsGameButton());
         }
         Assert.False(InputAction.FastForward.IsGameButton());
+    }
+
+    [Fact]
+    public void Rebinding_Takes_A_Control_Only_From_Actions_Of_The_Same_Kind()
+    {
+        var bindings = Settings.DefaultPadBindings();
+
+        // R and fast-forward share the right shoulder; binding it to R again leaves fast-forward alone.
+        Assert.Empty(ControlsScreen.Bind(bindings, InputAction.R, PadInput.RightShoulder));
+        Assert.Contains(PadInput.RightShoulder, bindings[InputAction.FastForward]);
+
+        // Another game button loses it.
+        Assert.Equal([InputAction.R], ControlsScreen.Bind(bindings, InputAction.L, PadInput.RightShoulder));
+        Assert.Empty(bindings[InputAction.R]);
+        Assert.Equal([PadInput.RightShoulder], bindings[InputAction.L]);
+
+        // And another hotkey takes it from fast-forward only.
+        Assert.Equal([InputAction.FastForward], ControlsScreen.Bind(bindings, InputAction.Pause, PadInput.RightShoulder));
+        Assert.Equal([PadInput.RightTrigger], bindings[InputAction.FastForward]);
+        Assert.Equal([PadInput.RightShoulder], bindings[InputAction.L]);
     }
 
     [Fact]
