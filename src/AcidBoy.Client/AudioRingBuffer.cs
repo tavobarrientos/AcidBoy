@@ -26,12 +26,11 @@ public sealed class AudioRingBuffer
         {
             int free = _data.Length - _count;
             int toWrite = Math.Min(free, samples.Length) & ~1;
-            int write = (_read + _count) % _data.Length;
-            for (int i = 0; i < toWrite; i++)
-            {
-                _data[write] = samples[i];
-                if (++write == _data.Length) write = 0;
-            }
+            int write = _read + _count;
+            if (write >= _data.Length) write -= _data.Length;
+            int first = Math.Min(toWrite, _data.Length - write); // up to the end, then the rest from the start
+            samples[..first].CopyTo(_data.AsSpan(write));
+            samples[first..toWrite].CopyTo(_data);
             _count += toWrite;
         }
     }
@@ -42,11 +41,11 @@ public sealed class AudioRingBuffer
         lock (_lock)
         {
             int toRead = Math.Min(_count, destination.Length);
-            for (int i = 0; i < toRead; i++)
-            {
-                destination[i] = _data[_read];
-                if (++_read == _data.Length) _read = 0;
-            }
+            int first = Math.Min(toRead, _data.Length - _read);
+            _data.AsSpan(_read, first).CopyTo(destination);
+            _data.AsSpan(0, toRead - first).CopyTo(destination[first..]);
+            _read += toRead;
+            if (_read >= _data.Length) _read -= _data.Length;
             _count -= toRead;
             destination[toRead..].Clear();
         }

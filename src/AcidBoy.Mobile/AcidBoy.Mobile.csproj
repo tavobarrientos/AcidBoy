@@ -43,9 +43,17 @@
     <PartialAppManifest Include="Platforms\iOS\LocalNetworking.plist" />
   </ItemGroup>
 
-  <!-- A single APK that installs by hand (sideloading), instead of the Play Store's bundle. -->
+  <!-- Release on Android: a single APK that installs by hand (sideloading), instead of the Play Store's bundle.
+       Everything is compiled ahead of time (full AOT, not the default profiled AOT, which leaves the emulator cores to
+       the JIT), through LLVM, for 64-bit phones (arm64) and the x86-64 emulator. LLVM runs the cores more than twice as
+       fast as Mono's own AOT or JIT (Pokemon Emerald 1.15x real time without it, 2.46x with it, on a Galaxy A17); it
+       makes a clean Release build take about 7 minutes instead of 2.5. -->
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-android' and '$(Configuration)' == 'Release'">
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <EnableLLVM>true</EnableLLVM>
   </PropertyGroup>
 
   <ItemGroup>

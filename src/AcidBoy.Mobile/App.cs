@@ -23,6 +23,9 @@ public sealed class App : Application
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
+#if ACIDBOY_AUTOMATION
+        Game.AutomationHub.Start();
+#endif
         var navigation = new NavigationPage(new LibraryPage());
         navigation.SetAppThemeColor(NavigationPage.BarBackgroundColorProperty, Theme.Light.Background, Theme.Dark.Background);
         navigation.SetAppThemeColor(NavigationPage.BarTextColorProperty, Theme.Light.Ink, Theme.Dark.Ink);
