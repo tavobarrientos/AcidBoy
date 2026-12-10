@@ -99,8 +99,9 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
 
 The Game Boy Advance core (namespace `AcidBoy.GBA`) depends only on the facade and is platform independent: `GbaCore`
 implements `IEmulatorCore`, `GameBoyAdvance` implements `IEmulator` and `IMemoryInspector`, `GbaCartridge` implements
-`IGameMedia` (no saves yet). `InternalsVisibleTo` exposes its internals to the tests. It has the CPU and the system;
-video draws only the bitmap modes 3-5, audio is silent and the save area is a stub. Page: `docs/emulator/gba-core.md`.
+`IGameMedia` (save chips in memory; `HasBattery` stays false until phase 6). `InternalsVisibleTo` exposes its internals
+to the tests. It has the CPU, the system and the full picture, and draws games (Emerald reaches its title and intro);
+audio is silent. Page: `docs/emulator/gba-core.md`.
 
 - **It is not in `Emulators.Default`.** `Emulators.WithExperimental` (GB + GBA) is used only by the desktop's
   `--experimental-gba` (`Options.Factory`), so the apps still refuse `.gba` files. It joins `Default` once it plays games.
@@ -114,7 +115,8 @@ video draws only the bitmap modes 3-5, audio is silent and the save area is a st
 - **`IArmBus` is the CPU's only view of the system.** 8/16/32-bit reads and writes take an `Access`
   (`NonSequential`/`Sequential` plus `Code` for fetches) and charge their own waitstates; plus `Idle`, `IrqLine`
   (IME and IE & IF), `WakeLine` (IE & IF, ends a halt) and `IdleUntilNextEvent`. `GbaBus` and the tests' flat
-  `TestArmBus` implement it. The CPU rotates misaligned loads itself; the bus reads aligned units.
+  `TestArmBus` implement it. The CPU rotates misaligned loads itself; the bus reads aligned units. Single STR/STRH
+  pass the address unaligned and the bus aligns it, except the 8-bit save region, where it picks the byte stored.
 - **CPU (`Arm7Tdmi`, `Cpu/`):** lookup tables built once of static lambdas (4096 ARM entries by bits 27-20 and 7-4,
   1024 Thumb entries by bits 15-6), so decoding is one lookup. `R[15]` reads as + 8 / + 4; write it only through
   `Branch`. A fetch is sequential except after a data access or internal cycles. Keep the step loop free of
@@ -125,9 +127,19 @@ video draws only the bitmap modes 3-5, audio is silent and the save area is a st
 - **BIOS (`Bios/`):** without `EmulatorOptions.GbaBiosPath`, `GbaBios` builds an HLE image (vectors and the IRQ
   handler at 0x128, no Nintendo bytes), sets the post-boot state and starts at 0x08000000; `HleBios` is the CPU's
   `ISwiHandler` (SoftReset, RegisterRamReset, Halt, Stop, IntrWait, VBlankIntrWait, Div, DivArm, Sqrt, ArcTan,
-  ArcTan2, CpuSet, CpuFastSet, GetBiosChecksum, BgAffineSet, ObjAffineSet; others log once). Protected BIOS reads
+  ArcTan2, CpuSet, CpuFastSet, GetBiosChecksum, BgAffineSet, ObjAffineSet, the decompression SWIs 0x10-0x18 (VRAM
+  variants write halfwords), SoundBias, MidiKey2Freq, MultiBoot failing; the sound driver SWIs and others log once). Protected BIOS reads
   give `GbaBus.BiosLatch`. With a path, the 16 KB file boots from 0 with no SWI handler; the apps don't set it yet.
-- **Not there yet:** tile and sprite video, audio, saves, the other SWIs, DMA special timing, exact prefetch.
+- **Video (`Video/`):** `Lcd` keeps the timing and calls `Ppu.RenderLine` at each visible line's HBlank.
+  `VideoRegisters` parses 0x008-0x054 (affine reference latches); `BackgroundRenderer` and `SpriteRenderer` fill
+  `BgLine`/`ObjLine` (BGR555, bit 15 = transparent; sprites with the OBJ cycle budget); `Compositor` does priority,
+  windows and effects. No allocations per line or pixel; decode per tile row, not per pixel.
+- **Saves (`Saves/`):** `GbaCartridge.SaveType` from the ROM's ID string; `Sram`, `Flash` (64 KB Panasonic, 128 KB
+  Sanyo) and `Eeprom` (width from `Dma.LatchedCount(3)`) behind `ISaveChip`, on `GbaBus.SaveChip` at 0x0D-0x0F.
+  `Peek` never moves a chip's state.
+- **Sound FIFOs (`Audio/DirectSound`):** FIFO_A/B and SOUNDCNT_H; timer overflows play samples (discarded for now)
+  and call `Dma.RequestFifo`, which runs DMA1/2 special timing (4 words, fixed destination).
+- **Not there yet:** audio output, save files on disk, the GPIO RTC, DMA3 video capture, exact prefetch.
 - **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
   `ArmAsm` encoding instructions, component tests through the scheduler and IO table, console tests on ROMs from
   `GbaTestRoms.Create` (header without logo bytes, ARM code at 0x080000C0 or Thumb code at 0x080000C8 behind a `bx` stub). `CpuSingleStepTests` runs the
