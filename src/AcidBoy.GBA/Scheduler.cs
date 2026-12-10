@@ -11,6 +11,10 @@ public enum EventId
     Timer3,
     Dma,
     Irq,
+    /// <summary>The audio mixer takes its next sample (phase 5).</summary>
+    AudioSample,
+    /// <summary>The PSG's 512 Hz frame sequencer steps (phase 5).</summary>
+    PsgFrame,
     Count,
 }
 
