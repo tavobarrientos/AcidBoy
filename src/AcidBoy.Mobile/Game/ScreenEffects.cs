@@ -94,11 +94,20 @@ internal sealed class ScreenEffects : IDisposable
     // a draw after Dispose would hand Skia a released effect and crash natively, so both hold this lock.
     private readonly Lock _gate = new();
     private bool _disposed;
+    // Made once and refilled every frame (drawing thread, under _gate).
+    private readonly SKRuntimeEffectUniforms? _uniforms;
+    private readonly SKRuntimeEffectChildren? _children;
+    private readonly SKPaint _paint = new();
 
     public ScreenEffects()
     {
         _effect = SKRuntimeEffect.CreateShader(Sksl, out string? errors);
         if (_effect is null) System.Diagnostics.Debug.WriteLine($"AcidBoy: video effects unavailable: {errors}");
+        else
+        {
+            _uniforms = new SKRuntimeEffectUniforms(_effect);
+            _children = new SKRuntimeEffectChildren(_effect);
+        }
     }
 
     /// <summary>False when the shader didn't compile; only Smooth works then.</summary>
@@ -119,32 +128,33 @@ internal sealed class ScreenEffects : IDisposable
             ? new SKSamplingOptions(SKFilterMode.Linear)
             : new SKSamplingOptions(SKFilterMode.Nearest);
 
-        if (_effect is null || _disposed || !(colorCorrection != ColorCorrection.None || filter.HasStrength()))
+        if (_effect is null || _uniforms is null || _children is null || _disposed
+            || !(colorCorrection != ColorCorrection.None || filter.HasStrength()))
         {
             canvas.DrawImage(image, screen, sampling, null);
             return;
         }
 
         using var source = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, sampling);
-        using var uniforms = new SKRuntimeEffectUniforms(_effect)
+        var uniforms = _uniforms;
+        uniforms["sourceSize"] = new SKSize(image.Width, image.Height);
+        uniforms["outputSize"] = new SKSize(screen.Width, screen.Height);
+        uniforms["outputLeft"] = screen.Left;
+        uniforms["mode"] = (float)filter;
+        uniforms["strength"] = Math.Clamp(strength, 0f, 1f);
+        uniforms["colorCorrection"] = colorCorrection switch
         {
-            ["sourceSize"] = new SKSize(image.Width, image.Height),
-            ["outputSize"] = new SKSize(screen.Width, screen.Height),
-            ["outputLeft"] = screen.Left,
-            ["mode"] = (float)filter,
-            ["strength"] = Math.Clamp(strength, 0f, 1f),
-            ["colorCorrection"] = colorCorrection switch
-            {
-                ColorCorrection.Gbc => 1f,
-                ColorCorrection.Gba => 2f,
-                _ => 0f,
-            },
+            ColorCorrection.Gbc => 1f,
+            ColorCorrection.Gba => 2f,
+            _ => 0f,
         };
-        using var children = new SKRuntimeEffectChildren(_effect) { ["image"] = source };
+        _children["image"] = source;
         var toScreen = SKMatrix.CreateScaleTranslation(screen.Width / image.Width, screen.Height / image.Height, screen.Left, screen.Top);
-        using var shader = _effect.ToShader(uniforms, children, toScreen);
-        using var paint = new SKPaint { Shader = shader };
-        canvas.DrawRect(screen, paint);
+        using var shader = _effect.ToShader(uniforms, _children, toScreen);
+        _paint.Shader = shader;
+        canvas.DrawRect(screen, _paint);
+        _paint.Shader = null;
+        _children.Reset(); // the source is disposed when this returns
     }
 
     public void Dispose()
@@ -153,6 +163,9 @@ internal sealed class ScreenEffects : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _uniforms?.Dispose();
+            _children?.Dispose();
+            _paint.Dispose();
             _effect?.Dispose();
         }
     }
