@@ -23,7 +23,7 @@ dotnet run --project src/AcidBoy.Desktop -c Release -- path/to/game.gb
 ```
 
 With no ROM the menu opens; press **Ctrl+O** to browse, or drop a `.gb`/`.gbc` file on the window
-(the browser lists `.gba` files too, but they are refused until the Game Boy Advance core lands).
+(the browser lists `.gba` files too, but they are refused until the Game Boy Advance core plays games).
 **Esc** opens the menu at any time. See [Desktop app](emulator/desktop-app.md) for controls and settings.
 
 <table>
