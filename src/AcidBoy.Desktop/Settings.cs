@@ -18,6 +18,7 @@ public enum InputAction
 {
     Right, Left, Up, Down, A, B, Select, Start, L, R,
     FastForward, Pause, Reset, ToggleBorder, Fullscreen, SwitchLinkSide, Chat,
+    SaveState, LoadState, PreviousStateSlot, NextStateSlot,
 }
 
 internal static class InputActions
@@ -86,6 +87,19 @@ internal sealed class Settings
     /// <summary>Before the server list: the sign-in for <see cref="OnlineServerUrl"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OnlineRefreshToken { get; set; }
+    /// <summary>The save-state slot the hotkeys save to and load from (1-9).</summary>
+    public int StateSlot { get; set; } = 1;
+    /// <summary>Write the automatic state when a game closes and offer to resume from it when the game opens.</summary>
+    public bool AutoResume { get; set; } = true;
+    /// <summary>Where save states go, one folder per game; empty: <c>states</c> next to the settings file.</summary>
+    public string StatesFolder { get; set; } = "";
+
+    /// <summary>The folder save states go in (<see cref="StatesFolder"/> or its default).</summary>
+    public string StatesRoot(string? settingsPath = null) =>
+        string.IsNullOrWhiteSpace(StatesFolder)
+            ? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath ?? FilePath))!, "states")
+            : StatesFolder;
+
     public List<string> RecentRoms { get; set; } = [];
     public string? LastRomDirectory { get; set; }
 
@@ -110,6 +124,10 @@ internal sealed class Settings
         [InputAction.Fullscreen] = [KeyboardKey.F11],
         [InputAction.SwitchLinkSide] = [KeyboardKey.F2],
         [InputAction.Chat] = [KeyboardKey.T],
+        [InputAction.SaveState] = [KeyboardKey.F5],
+        [InputAction.LoadState] = [KeyboardKey.F8],
+        [InputAction.PreviousStateSlot] = [KeyboardKey.F6],
+        [InputAction.NextStateSlot] = [KeyboardKey.F7],
     };
 
     /// <summary>
@@ -136,6 +154,10 @@ internal sealed class Settings
         [InputAction.Fullscreen] = [],
         [InputAction.SwitchLinkSide] = [],
         [InputAction.Chat] = [],
+        [InputAction.SaveState] = [],
+        [InputAction.LoadState] = [],
+        [InputAction.PreviousStateSlot] = [],
+        [InputAction.NextStateSlot] = [],
     };
 
     public PadInput[] PadInputsFor(InputAction action) =>
@@ -180,6 +202,9 @@ internal sealed class Settings
         StickThreshold = defaults.StickThreshold;
         Rumble = defaults.Rumble;
         LinkInternetSync = defaults.LinkInternetSync;
+        StateSlot = defaults.StateSlot;
+        AutoResume = defaults.AutoResume;
+        StatesFolder = defaults.StatesFolder;
     }
 
     /// <summary>Loads settings, falling back to defaults if the file is missing or unreadable.</summary>
@@ -244,6 +269,8 @@ internal sealed class Settings
         NormalizeServers();
         ControllerPlayers ??= [];
         RecentRoms ??= [];
+        StateSlot = Math.Clamp(StateSlot, 1, 9);
+        StatesFolder = StatesFolder?.Trim() ?? "";
     }
 
     private void NormalizeServers()

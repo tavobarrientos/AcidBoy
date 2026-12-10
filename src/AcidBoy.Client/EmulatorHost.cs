@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using AcidBoy.Client.Link;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GB.Link;
@@ -432,6 +433,89 @@ public sealed class EmulatorHost : IDisposable
             ? new LocalLink(LinkConsole(_session, "link cable").Serial, LinkConsole(partner, "link cable").Serial)
             : null;
         _net?.Attach(LinkConsole(_session, "network link"));
+    }
+
+    // ------------------------------------------------------------------ save states
+
+    /// <summary>The clock save states are dated with.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>The game can save and load states now: its console supports them, no link is plugged in and no benchmark runs.</summary>
+    public bool CanUseStates => _running && _session.Emulator is ISaveStates && !Linked && _bench is null;
+
+    /// <exception cref="InvalidOperationException">States can't be used now, with a message for the player.</exception>
+    private void EnsureStates()
+    {
+        if (!_running) throw new InvalidOperationException("The game is closed.");
+        if (Linked) throw new InvalidOperationException("Save states are off while linked.");
+        if (_bench is not null) throw new InvalidOperationException("Save states are off during a benchmark.");
+        if (_session.Emulator is not ISaveStates) throw new InvalidOperationException("This game can't use save states.");
+    }
+
+    /// <summary>
+    /// Saves the game's state into a slot of <paramref name="store"/>, on a background task: the state is taken
+    /// between frames, the file written outside the emulation lock.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">States can't be used now (<see cref="CanUseStates"/>).</exception>
+    public Task SaveStateAsync(SaveStateStore store, int slot)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        store.PathFor(slot); // checks the slot number
+        EnsureStates();
+        return Task.Run(() =>
+        {
+            SaveStateHeader header;
+            byte[] state;
+            lock (_emulation)
+            {
+                EnsureStates();
+                (header, state) = SaveStateFile.Capture(_session.Emulator, _session.RomSha1, Time.GetUtcNow());
+            }
+            store.Write(slot, header, state);
+        });
+    }
+
+    /// <summary>
+    /// Loads a slot of <paramref name="store"/> into the game, on a background task. The file is read outside the
+    /// emulation lock; the game's <c>.sav</c> is backed up before the store's first load. The sound queued so far is
+    /// dropped and the loaded picture is published at once, also while paused. If the core refuses the state partway,
+    /// the game is put back as it was (or reset).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">States can't be used now (<see cref="CanUseStates"/>).</exception>
+    /// <exception cref="StateException">The slot is empty, damaged or for another game, or the core refused it.</exception>
+    public Task LoadStateAsync(SaveStateStore store, int slot)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        store.PathFor(slot);
+        EnsureStates();
+        return Task.Run(() =>
+        {
+            var (header, state) = store.Read(slot);
+            lock (_emulation)
+            {
+                EnsureStates();
+                // The .sav on disk may be behind the game's battery RAM; keep the newest one as the backup.
+                _session.SaveIfDirty();
+                store.BackupBatterySaveOnce();
+                try
+                {
+                    // A half-loaded console's battery RAM must not reach the .sav: no SaveIfDirty before this reset.
+                    SaveStateStore.Apply(_session, header, state, () => _session.Reset());
+                }
+                finally
+                {
+                    // Loaded, put back or reset: the picture and the sound start over from here.
+                    IEmulator emulator = _session.Emulator;
+                    ApplyPalette(emulator);
+                    ApplyBorder(emulator);
+                    emulator.Audio.DiscardSamples();
+                    _screens[0].Blender.Reset();
+                    _nextFrameAt = Stopwatch.GetTimestamp();
+                    PublishFrames(emulator, null);
+                }
+            }
+            Audio.Clear();
+        });
     }
 
     // ------------------------------------------------------------------ link cable

@@ -149,12 +149,15 @@ internal class MenuScreen
 
     // ------------------------------------------------------------------ layout & drawing
 
-    private static Rectangle Panel(int itemCount)
+    /// <summary>The panel is at least this many rows tall (room for <see cref="DrawSide"/>).</summary>
+    protected virtual int MinRows => 1;
+
+    private Rectangle Panel(int itemCount)
     {
         int screenWidth = Raylib.GetRenderWidth();
         int screenHeight = Raylib.GetRenderHeight();
         float width = Math.Min(MaxPanelWidth, screenWidth - 32);
-        float wanted = HeaderHeight + Math.Max(itemCount, 1) * RowHeight + FooterHeight + 16;
+        float wanted = HeaderHeight + Math.Max(itemCount, MinRows) * RowHeight + FooterHeight + 16;
         float height = Math.Min(wanted, screenHeight - 32);
         return new Rectangle((screenWidth - width) / 2f, (screenHeight - height) / 2f, width, height);
     }
@@ -162,9 +165,16 @@ internal class MenuScreen
     private Rectangle ListArea()
     {
         var panel = Panel(Items.Count);
-        return new Rectangle(panel.X + 12, panel.Y + HeaderHeight, panel.Width - 24,
+        float side = SideWidth(panel.Width);
+        return new Rectangle(panel.X + 12, panel.Y + HeaderHeight, panel.Width - 24 - side,
             panel.Height - HeaderHeight - FooterHeight);
     }
+
+    /// <summary>Width kept on the right of the list for <see cref="DrawSide"/> (0: none).</summary>
+    protected virtual float SideWidth(float panelWidth) => 0;
+
+    /// <summary>Draws beside the list, in the area <see cref="SideWidth"/> keeps (e.g. a picture of the selected item).</summary>
+    protected virtual void DrawSide(Rectangle area) { }
 
     private int VisibleRows() => Math.Max(1, (int)(ListArea().Height / RowHeight));
 
@@ -214,8 +224,11 @@ internal class MenuScreen
             float trackHeight = list.Height;
             float thumbHeight = Math.Max(20, trackHeight * rows / Items.Count);
             float thumbY = list.Y + (trackHeight - thumbHeight) * _scroll / Math.Max(1, Items.Count - rows);
-            Raylib.DrawRectangleRounded(new Rectangle(panel.X + panel.Width - 8, thumbY, 4, thumbHeight), 1f, 4, UiStyle.PanelEdge);
+            Raylib.DrawRectangleRounded(new Rectangle(list.X + list.Width + 4, thumbY, 4, thumbHeight), 1f, 4, UiStyle.PanelEdge);
         }
+
+        float side = SideWidth(panel.Width);
+        if (side > 0) DrawSide(new Rectangle(list.X + list.Width + 12, list.Y, side - 12, list.Height));
 
         string? hint = Items.Count > 0 ? Items[Math.Clamp(Selected, 0, Items.Count - 1)].Hint : null;
         int footerY = (int)(panel.Y + panel.Height - FooterHeight + 10);
