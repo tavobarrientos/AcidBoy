@@ -80,10 +80,13 @@ public sealed class PlayPage : ContentPage
         _host = new EmulatorHost(session, AudioSinks.SampleRate);
         _host.LinkClosed += OnLinkClosed;
         _link = new LinkManager(_host);
-        // AcidBoy Online shows this game to the lobby while the page is open, and challenges reach the player here.
-        Online.Client.SetGame(new GameInfo(session.DisplayName, Convert.ToHexStringLower(session.RomSha1)));
-        Online.Client.ChallengeReceived += OnChallengeReceived;
-        Online.Client.MatchReady += OnMatchReady;
+        if (CanLink)
+        {
+            // AcidBoy Online shows this game to the lobby while the page is open, and challenges reach the player here.
+            Online.Client.SetGame(new GameInfo(session.DisplayName, Convert.ToHexStringLower(session.RomSha1)));
+            Online.Client.ChallengeReceived += OnChallengeReceived;
+            Online.Client.MatchReady += OnMatchReady;
+        }
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
 #if ACIDBOY_AUTOMATION
@@ -221,9 +224,12 @@ public sealed class PlayPage : ContentPage
 #if ACIDBOY_AUTOMATION
         _automation?.Dispose();
 #endif
-        Online.Client.ChallengeReceived -= OnChallengeReceived;
-        Online.Client.MatchReady -= OnMatchReady;
-        Online.Client.SetGame(null);
+        if (CanLink)
+        {
+            Online.Client.ChallengeReceived -= OnChallengeReceived;
+            Online.Client.MatchReady -= OnMatchReady;
+            Online.Client.SetGame(null);
+        }
         _link.Dispose();
         _host.Dispose(); // says goodbye to a link partner and writes the saves
         _audio?.Dispose();
@@ -279,6 +285,12 @@ public sealed class PlayPage : ContentPage
         !(MobileSettings.HideControlsWithGamepad && Gamepads.ConnectedCount >= (_host.Partner is null ? 1 : 2));
 
     private bool Split => _host.Partner is not null;
+
+    /// <summary>
+    /// The link cable and AcidBoy Online work with Game Boy games only for now: other games get neither the pause
+    /// menu's buttons nor the lobby.
+    /// </summary>
+    private bool CanLink => _host.Session.Core.Family == ConsoleFamily.GameBoy;
 
     /// <summary>The game has L and R (a Game Boy Advance game): the touch controls and the controllers' shoulders get them.</summary>
     private bool HasShoulders => Buttons.HasShoulders(_host.Session.Core.Family);
@@ -679,6 +691,12 @@ public sealed class PlayPage : ContentPage
         SemanticProperties.SetHint(_directionsButton, "Switches the touch directions between the D-pad and the joystick");
     }
 
+    private View LinkOnly(View view)
+    {
+        view.IsVisible = CanLink;
+        return view;
+    }
+
     private Grid BuildPauseMenu()
     {
         var card = new VerticalStackLayout
@@ -689,7 +707,7 @@ public sealed class PlayPage : ContentPage
             {
                 Theme.Text(_game.DisplayName, 20, bold: true),
                 Theme.Text("Paused", 14, soft: true),
-                _linkStatus,
+                LinkOnly(_linkStatus),
                 Theme.PrimaryButton("Resume", HidePauseMenu),
                 Theme.SecondaryButton("Reset", async () =>
                 {
@@ -703,16 +721,16 @@ public sealed class PlayPage : ContentPage
                 }),
                 (_directionsButton = Theme.SecondaryButton("", ToggleDirections)),
                 (_skinButton = Theme.SecondaryButton("Skin", async () => await ChooseSkinAsync())),
-                Theme.SecondaryButton("Link cable", async () =>
+                LinkOnly(Theme.SecondaryButton("Link cable", async () =>
                 {
                     if (Navigation.NavigationStack.LastOrDefault() is LinkPage) return; // a double tap
                     await Navigation.PushAsync(new LinkPage(_link, _game));
-                }),
-                Theme.SecondaryButton("Online", async () =>
+                })),
+                LinkOnly(Theme.SecondaryButton("Online", async () =>
                 {
                     if (Navigation.NavigationStack.LastOrDefault() is OnlinePage) return; // a double tap
                     await Navigation.PushAsync(new OnlinePage(_link));
-                }),
+                })),
                 Theme.SecondaryButton("Settings", async () => await Navigation.PushAsync(new SettingsPage())),
                 Theme.SecondaryButton("Quit to library", async () => await QuitAsync()),
             },
