@@ -165,18 +165,21 @@ public sealed class SaveStateStore
     /// The exception is passed on either way.
     /// </summary>
     /// <exception cref="StateException">The state is for another game or console, or the core refused it.</exception>
-    public static void Apply(EmulatorSession session, SaveStateHeader header, byte[] state, Action reset)
+    public static void Apply(EmulatorSession session, SaveStateHeader header, byte[] state, Action reset) =>
+        Apply(session.Emulator, session.RomSha1, header, state, reset);
+
+    /// <inheritdoc cref="Apply(EmulatorSession, SaveStateHeader, byte[], Action)"/>
+    public static void Apply(IEmulator emulator, byte[] romSha1, SaveStateHeader header, byte[] state, Action reset)
     {
-        IEmulator emulator = session.Emulator;
         if (emulator is not ISaveStates states)
             throw new StateException("This console can't load states.");
-        if (header.Family != emulator.Family || !header.IsFor(session.RomSha1))
+        if (header.Family != emulator.Family || !header.IsFor(romSha1))
             throw new StateException("This state is for another game.");
         var before = new StateWriter(1 << 20);
         states.SaveState(before);
         try
         {
-            SaveStateFile.Apply(emulator, header, state, session.RomSha1);
+            SaveStateFile.Apply(emulator, header, state, romSha1);
         }
         catch (Exception e)
         {

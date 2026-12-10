@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Core;
 
 namespace AcidBoy.Client.Automation;
@@ -16,7 +17,7 @@ namespace AcidBoy.Client.Automation;
 /// presses queue up in the order they arrive.
 /// </para>
 /// <list type="bullet">
-/// <item><c>ping</c>: <c>ok acidboy-automation 1</c>.</item>
+/// <item><c>ping</c>: <c>ok acidboy-automation 3</c> (the <see cref="ProtocolVersion"/>).</item>
 /// <item><c>state</c>: <c>ok frames=N paused=0|1 title=...</c>.</item>
 /// <item><c>peek ADDR [COUNT]</c>: COUNT bytes (default 1, at most 4096) from hex ADDR (C000-DFFF, FF80-FFFE), as hex.</item>
 /// <item><c>press STEP...</c>: STEP is <c>BUTTONS:FRAMES</c>, BUTTONS <c>none</c> or names joined by <c>+</c>
@@ -26,6 +27,9 @@ namespace AcidBoy.Client.Automation;
 /// <item><c>shot [SCALE]</c>: the current picture as a base-64 PNG, scaled 1 to 4 times.</item>
 /// <item><c>bench SECONDS</c>: runs the game unpaced for 1 to 600 seconds (see <see cref="EmulatorHost.RunBenchmark"/>),
 ///   then <c>ok bench frames=N seconds=S fps=F speed=X</c>, X being 1 at real time.</item>
+/// <item><c>savestate SLOT</c> / <c>loadstate SLOT</c>: saves or loads a save state, SLOT being <c>auto</c> (or 0) or 1
+///   to 9, in the store the app gives (<see cref="States"/>; <c>error</c> without one, while linked or for an empty
+///   slot). They reply <c>ok</c> once the file is written or the state loaded.</item>
 /// <item><c>load PATH</c>: opens the game file at PATH (the rest of the line), in apps that give a loader; the
 ///   reply is the loader's.</item>
 /// </list>
@@ -34,7 +38,7 @@ namespace AcidBoy.Client.Automation;
 public sealed class AutomationServer : IDisposable
 {
     public const int DefaultPort = 5741;
-    public const int ProtocolVersion = 2;
+    public const int ProtocolVersion = 3;
     private const int MaxBenchSeconds = 600;
     private const int MaxPeek = 4096;
     private const int MaxFramesPerStep = 60 * 60;
@@ -64,6 +68,9 @@ public sealed class AutomationServer : IDisposable
     }
 
     public int Port { get; }
+
+    /// <summary>The save states of the game being played, for <c>savestate</c> and <c>loadstate</c>; null: none.</summary>
+    public Func<SaveStateStore?>? States { get; init; }
 
     private async Task AcceptAsync()
     {
@@ -114,6 +121,7 @@ public sealed class AutomationServer : IDisposable
                     return "ok " + await _load(path);
             }
             if (_host() is not { } host) return words[0].ToLowerInvariant() is "state" or "peek" or "press" or "speed" or "pause" or "resume" or "shot" or "bench"
+                    or "savestate" or "loadstate"
                 ? "error no game open"
                 : $"error unknown command {words[0]}";
             switch (words[0].ToLowerInvariant())
@@ -138,13 +146,20 @@ public sealed class AutomationServer : IDisposable
                     return "ok " + Shot(host, words.Length > 1 ? int.Parse(words[1], CultureInfo.InvariantCulture) : 1);
                 case "bench":
                     return await Bench(host, words);
+                case "savestate":
+                    await host.SaveStateAsync(Store(), ParseSlot(Arg(words, 1)));
+                    return "ok";
+                case "loadstate":
+                    await host.LoadStateAsync(Store(), ParseSlot(Arg(words, 1)));
+                    return "ok";
                 default:
                     return $"error unknown command {words[0]}";
             }
         }
         catch (OperationCanceledException) { return "error cancelled"; }
         catch (Exception e) when (e is FormatException or ArgumentException or OverflowException or InvalidOperationException
-            or IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException) { return "error " + e.Message; }
+            or IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException
+            or StateException) { return "error " + e.Message; }
     }
 
     private static async Task<string> Bench(EmulatorHost host, string[] words)
@@ -154,6 +169,18 @@ public sealed class AutomationServer : IDisposable
         var result = await host.RunBenchmark(TimeSpan.FromSeconds(seconds));
         return string.Create(CultureInfo.InvariantCulture,
             $"ok bench frames={result.Frames} seconds={result.Seconds:0.00} fps={result.FramesPerSecond:0.0} speed={result.Speed:0.00}");
+    }
+
+    private SaveStateStore Store() =>
+        States?.Invoke() ?? throw new InvalidOperationException("save states are not available here");
+
+    /// <summary><c>auto</c> or a number from 0 (the auto slot) to 9.</summary>
+    public static int ParseSlot(string text)
+    {
+        if (text.Equals("auto", StringComparison.OrdinalIgnoreCase)) return SaveStateStore.AutoSlot;
+        int slot = int.Parse(text, CultureInfo.InvariantCulture);
+        if (!SaveStateStore.IsSlot(slot)) throw new ArgumentException($"slot must be auto or {SaveStateStore.FirstSlot} to {SaveStateStore.LastSlot}");
+        return slot;
     }
 
     private static string Arg(string[] words, int index) =>
