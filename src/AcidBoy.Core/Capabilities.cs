@@ -23,3 +23,22 @@ public interface IMemoryInspector
     /// <summary>Reads a byte of memory without side effects; the core decides which addresses it allows.</summary>
     byte Peek(uint address);
 }
+
+/// <summary>
+/// An emulator whose whole state can be saved and loaded between frames. A state is loaded in place, into a console
+/// built from the same game and options; it never replays register writes. It includes the cartridge's battery save,
+/// which loading restores (and marks dirty).
+/// </summary>
+public interface ISaveStates
+{
+    /// <summary>Writes the console's state, as one chunk per component.</summary>
+    void SaveState(StateWriter writer);
+
+    /// <summary>Replaces the console's state with one <see cref="SaveState"/> wrote.</summary>
+    /// <exception cref="StateException">
+    /// The state is for another game, hardware model or BIOS, comes from a newer AcidBoy, or is damaged. The console
+    /// is unchanged when the state is refused before any part was applied; a damaged state may leave it half loaded,
+    /// so the apps reset the game then.
+    /// </exception>
+    void LoadState(StateReader reader);
+}
