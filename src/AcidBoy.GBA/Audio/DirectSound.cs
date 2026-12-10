@@ -40,6 +40,18 @@ public sealed class DirectSound
     /// <summary>SOUNDCNT_H as it reads.</summary>
     public ushort Control => _control;
 
+    /// <summary>SOUNDCNT_H bits 0-1: the PSG's volume, 0 = 25%, 1 = 50%, 2 = 100% (3 is prohibited).</summary>
+    public int PsgVolume => _control & 3;
+
+    /// <summary>SOUNDCNT_H bit 2 (A) or 3 (B): true for 100% volume, false for 50%.</summary>
+    public bool FullVolume(int channel) => (_control & (channel == 0 ? 0x0004 : 0x0008)) != 0;
+
+    /// <summary>SOUNDCNT_H bit 8 (A) or 12 (B): the channel plays on the right speaker.</summary>
+    public bool RightEnabled(int channel) => (_control & (channel == 0 ? 0x0100 : 0x1000)) != 0;
+
+    /// <summary>SOUNDCNT_H bit 9 (A) or 13 (B): the channel plays on the left speaker.</summary>
+    public bool LeftEnabled(int channel) => (_control & (channel == 0 ? 0x0200 : 0x2000)) != 0;
+
     /// <summary>The bytes queued in FIFO A (channel 0) or B (channel 1).</summary>
     public int Count(int channel) => (channel == 0 ? _a : _b).Count;
 
