@@ -140,7 +140,7 @@ public sealed class EmulatorSessionTests : IDisposable
         string romPath = Path.Combine(_folder, "game.gba");
         File.WriteAllBytes(romPath, GbaSramRom());
 
-        var session = new EmulatorSession(romPath, new EmulatorOptions(), factory: Emulators.WithExperimental);
+        var session = new EmulatorSession(romPath, new EmulatorOptions(), factory: Emulators.Default);
         Assert.Equal(Path.Combine(_folder, "game.sav"), session.SavePath);
         Assert.True(session.Media.HasBattery);
         session.SaveIfDirty();
@@ -155,7 +155,7 @@ public sealed class EmulatorSessionTests : IDisposable
         Assert.Equal(0x8000, file.Length);
         Assert.Equal(0x00, file[0x10]);
 
-        var reloaded = new EmulatorSession(romPath, new EmulatorOptions(), factory: Emulators.WithExperimental);
+        var reloaded = new EmulatorSession(romPath, new EmulatorOptions(), factory: Emulators.Default);
         Assert.Equal(0x00, GbaSram(reloaded, 0x10));
         reloaded.Emulator.RunFrame();
         Assert.Equal(0x01, GbaSram(reloaded, 0x10));
@@ -170,13 +170,13 @@ public sealed class EmulatorSessionTests : IDisposable
         "EEPROM_V124"u8.CopyTo(rom.AsSpan(0x300));
         string savePath = Path.Combine(_folder, "eeprom.sav");
 
-        var session = new EmulatorSession(rom, savePath, new EmulatorOptions(), Emulators.WithExperimental);
+        var session = new EmulatorSession(rom, savePath, new EmulatorOptions(), Emulators.Default);
         Assert.True(session.Media.HasBattery);
         session.SaveIfDirty(force: true);
         Assert.False(File.Exists(savePath));
 
         File.WriteAllBytes(savePath, new byte[Eeprom512]);
-        var reloaded = new EmulatorSession(rom, savePath, new EmulatorOptions(), Emulators.WithExperimental);
+        var reloaded = new EmulatorSession(rom, savePath, new EmulatorOptions(), Emulators.Default);
         reloaded.SaveIfDirty(force: true);
         Assert.Equal(Eeprom512, new FileInfo(savePath).Length); // a 512-byte save stays 512 bytes
     }

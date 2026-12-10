@@ -49,23 +49,30 @@ public sealed class OptionsTests
     }
 
     [Fact]
-    public void Normal_Runs_Load_Only_Game_Boy_Games()
+    public void Normal_Runs_Print_No_Notes()
     {
-        var options = Options.Parse(["game.gb"]);
-
-        Assert.False(options.ExperimentalGba);
-        Assert.Same(Emulators.Default, options.Factory);
+        Assert.Empty(Options.Parse(["game.gba"]).Notes);
     }
 
     [Fact]
-    public void Experimental_Gba_Loads_Through_The_Experimental_Factory()
+    public void Experimental_Gba_Is_Still_Accepted_And_Only_Prints_A_Note()
     {
-        var options = Options.Parse(["arm.gba", "--experimental-gba", "--headless"]);
+        var options = Options.Parse(["arm.gba", "--experimental-gba", "--headless", "--experimental-gba"]);
 
-        Assert.True(options.ExperimentalGba);
-        Assert.Same(Emulators.WithExperimental, options.Factory);
+        Assert.Equal([Options.ExperimentalGbaNote], options.Notes);
         Assert.Equal("arm.gba", options.RomPath);
         Assert.True(options.Headless);
+    }
+
+    [Fact]
+    public void The_Gba_Bios_Option_Is_Passed_To_The_Emulator()
+    {
+        var options = Options.Parse(["game.gba", "--gba-bios", "gba_bios.bin"]);
+
+        Assert.Equal("gba_bios.bin", options.GbaBiosPath);
+        Assert.Equal("gba_bios.bin", options.ToEmulatorOptions(48000).GbaBiosPath);
+        Assert.Null(Options.Parse(["game.gba"]).ToEmulatorOptions(48000).GbaBiosPath);
+        Assert.Throws<ArgumentException>(() => Options.Parse(["game.gba", "--gba-bios"]));
     }
 
     [Fact]
@@ -82,7 +89,8 @@ public sealed class OptionsTests
     [Fact]
     public void The_Help_Lists_The_New_Options()
     {
-        Assert.Contains("--experimental-gba", Options.Usage);
+        Assert.DoesNotContain("--experimental-gba", Options.Usage);
+        Assert.Contains("--gba-bios", Options.Usage);
         Assert.Contains("--benchmark", Options.Usage);
     }
 }
