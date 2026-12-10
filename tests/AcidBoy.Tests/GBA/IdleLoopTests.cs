@@ -97,6 +97,103 @@ public class IdleLoopTests
     }
 
     [Fact]
+    public void An_Irq_Arriving_During_A_Skipped_Loop_Is_Taken_At_The_Same_Cycle()
+    {
+        // Main: timer 1 counts every cycle (a clock to read), timer 0 overflows every 0x1235 cycles with an IRQ, then
+        // "b ." forever. The handler appends timer 1's count to a log in IWRAM: the exact cycle each IRQ was taken.
+        uint[] main =
+        [
+            0xE3A00302, // mov r0, #0x08000000
+            0xE2800F60, // add r0, r0, #0x180
+            0xE3A01403, // mov r1, #0x03000000
+            0xE2811C7F, // add r1, r1, #0x7F00
+            0xE28110FC, // add r1, r1, #0xFC
+            0xE5810000, // str r0, [r1]          ; 0x03007FFC = handler
+            0xE3A02301, // mov r2, #0x04000000
+            0xE2824C01, // add r4, r2, #0x100
+            0xE3A03080, // mov r3, #0x80
+            0xE1C430B6, // strh r3, [r4, #6]     ; TM1CNT_H: enable, F/1
+            0xE3A03CED, // mov r3, #0xED00
+            0xE28330CB, // add r3, r3, #0xCB     ; reload 0xEDCB: 0x1235 cycles
+            0xE1C430B0, // strh r3, [r4]         ; TM0CNT_L
+            0xE3A030C0, // mov r3, #0xC0
+            0xE1C430B2, // strh r3, [r4, #2]     ; TM0CNT_H: enable, IRQ
+            0xE3A03008, // mov r3, #8
+            0xE2824C02, // add r4, r2, #0x200
+            0xE1C430B0, // strh r3, [r4]         ; IE = timer 0
+            0xE3A03001, // mov r3, #1
+            0xE1C430B8, // strh r3, [r4, #8]     ; IME = 1
+            0xEAFFFFFE, // b .
+        ];
+        uint[] handler =
+        [
+            0xE2802C02, // add r2, r0, #0x200
+            0xE1D210B2, // ldrh r1, [r2, #2]
+            0xE1C210B2, // strh r1, [r2, #2]     ; acknowledge IF
+            0xE1D011B4, // ldrh r1, [r0, #0x14]  ; TM1CNT_L
+            0xE3A03403, // mov r3, #0x03000000
+            0xE5932000, // ldr r2, [r3]          ; log length
+            0xE2822001, // add r2, r2, #1
+            0xE20220FF, // and r2, r2, #0xFF     ; wrap the log at 256 entries
+            0xE5832000, // str r2, [r3]
+            0xE0833082, // add r3, r3, r2, lsl #1
+            0xE1C310B2, // strh r1, [r3, #2]     ; log[length] = timer 1
+            0xE12FFF1E, // bx lr
+        ];
+        var rom = GbaTestRoms.Create(main, size: 0x400);
+        for (int i = 0; i < handler.Length; i++)
+            BinaryPrimitives.WriteUInt32LittleEndian(rom.AsSpan(HandlerOffset + i * 4), handler[i]);
+        GameBoyAdvance skipped = Console(rom, true), stepped = Console(rom, false);
+
+        for (int frame = 0; frame < 20; frame++)
+        {
+            skipped.RunFrame();
+            stepped.RunFrame();
+            Assert.Equal(stepped.Scheduler.Now, skipped.Scheduler.Now);
+            Assert.Equal(stepped.Bus.Iwram, skipped.Bus.Iwram);
+            Assert.Equal(stepped.Cpu.R, skipped.Cpu.R);
+        }
+        Assert.True(skipped.Cpu.IdleCyclesSkipped > 0);
+        Assert.NotEqual(0u, BinaryPrimitives.ReadUInt32LittleEndian(skipped.Bus.Iwram)); // the IRQs ran
+    }
+
+    [Fact]
+    public void A_Loop_That_Stores_Is_Not_Skipped()
+    {
+        var rom = GbaTestRoms.Create(
+        [
+            0xE3A05403, // mov r5, #0x03000000
+            0xE5856000, // str r6, [r5]          ; the same value every time, but a store all the same
+            0xEAFFFFFD, // b (the str)
+        ]);
+        var gba = Console(rom, true);
+
+        for (int frame = 0; frame < 5; frame++) gba.RunFrame();
+
+        Assert.Equal(0, gba.Cpu.IdleCyclesSkipped);
+    }
+
+    [Fact]
+    public void A_Loop_Reading_A_Timer_That_Counts_Without_Events_Is_Not_Skipped()
+    {
+        // Timer 0 runs with no IRQ: its counter changes every cycle, with no event until it overflows.
+        var rom = GbaTestRoms.Create(
+        [
+            0xE3A00301, // mov r0, #0x04000000
+            0xE3A03080, // mov r3, #0x80
+            0xE1C031B2, // strh r3, [r0, #0x12]  ; TM0CNT_H: enable
+            0xE1D011B0, // ldrh r1, [r0, #0x10]  ; TM0CNT_L
+            0xE2011000, // and r1, r1, #0        ; the loop ignores the value: still not skipped
+            0xEAFFFFFC, // b (the ldrh)
+        ]);
+        var gba = Console(rom, true);
+
+        for (int frame = 0; frame < 5; frame++) gba.RunFrame();
+
+        Assert.Equal(0, gba.Cpu.IdleCyclesSkipped);
+    }
+
+    [Fact]
     public void A_Loop_That_Reads_Io_Is_Not_Skipped()
     {
         // ldrh r1, [r0, #6] (VCOUNT) in a loop: an IO read can change with time, so every iteration runs.
