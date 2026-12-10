@@ -220,8 +220,9 @@ dotnet build src/AcidBoy.Mobile -f net10.0-ios                  # macOS only, wi
   printf 'press down:16 none:4\npeek D35E 5\n' | nc 127.0.0.1 5741
   ```
 - **Measuring speed on a phone:** use a Release build, the one players get. Release builds for Android compile
-  everything ahead of time (`RunAOTCompilation`, with `AndroidEnableProfiledAot` off), for `android-arm64` and
-  `android-x64` only: the default profiled AOT leaves the emulator cores to Mono's JIT, which is far slower. Debug
+  everything ahead of time through LLVM (`RunAOTCompilation` and `EnableLLVM`, with `AndroidEnableProfiledAot`
+  off), for `android-arm64` and `android-x64` only. LLVM more than doubles the cores' speed over Mono's own code
+  generator; it also makes a clean Release build take several minutes. Debug
   builds use the JIT and are only for deploying quickly. With the automation port, push a ROM, load it, let it run
   into the part you want to measure, and `bench`:
 
