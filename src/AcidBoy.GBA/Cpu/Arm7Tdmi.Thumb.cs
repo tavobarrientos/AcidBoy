@@ -4,65 +4,82 @@ namespace AcidBoy.GBA;
 
 // The Thumb instruction set (GBATEK "THUMB Instruction Set", formats 1-19). The table is indexed by opcode bits
 // 15-6. Handlers run with R15 = the instruction's address + 4 and the next fetch already done.
-public sealed partial class Arm7Tdmi
+public sealed unsafe partial class Arm7Tdmi
 {
-    private static readonly Action<Arm7Tdmi, uint>[] s_thumb = BuildThumbTable();
+    private static readonly delegate*<Arm7Tdmi, uint, void>[] s_thumb = BuildThumbTable();
 
-    private static Action<Arm7Tdmi, uint>[] BuildThumbTable()
+    private static delegate*<Arm7Tdmi, uint, void>[] BuildThumbTable()
     {
-        var table = new Action<Arm7Tdmi, uint>[1024];
+        var table = new delegate*<Arm7Tdmi, uint, void>[1024];
         for (int i = 0; i < table.Length; i++) table[i] = DecodeThumb(i);
         return table;
     }
 
     /// <summary>Picks the handler for opcode bits 15-6 (<paramref name="i"/>: bit 9 is opcode bit 15).</summary>
-    private static Action<Arm7Tdmi, uint> DecodeThumb(int i)
+    private static delegate*<Arm7Tdmi, uint, void> DecodeThumb(int i)
     {
         switch (i >> 7)
         {
             case 0:
-                return ((i >> 5) & 3) == 3
-                    ? static (c, op) => c.ThumbAddSubtract(op)
-                    : static (c, op) => c.ThumbShiftImmediate(op);
+                return ((i >> 5) & 3) == 3 ? &OpThumbAddSubtract : &OpThumbShiftImmediate;
             case 1:
-                return static (c, op) => c.ThumbImmediate(op);
+                return &OpThumbImmediate;
             case 2:
-                if ((i >> 4) == 0x10) return static (c, op) => c.ThumbAlu(op);
-                if ((i >> 4) == 0x11) return static (c, op) => c.ThumbHighRegister(op);
-                if ((i >> 5) == 0x09) return static (c, op) => c.ThumbLoadPcRelative(op);
-                return (i & 0x8) == 0
-                    ? static (c, op) => c.ThumbTransferRegister(op)
-                    : static (c, op) => c.ThumbTransferSigned(op);
+                if ((i >> 4) == 0x10) return &OpThumbAlu;
+                if ((i >> 4) == 0x11) return &OpThumbHighRegister;
+                if ((i >> 5) == 0x09) return &OpThumbLoadPcRelative;
+                return (i & 0x8) == 0 ? &OpThumbTransferRegister : &OpThumbTransferSigned;
             case 3:
-                return static (c, op) => c.ThumbTransferImmediate(op);
+                return &OpThumbTransferImmediate;
             case 4:
-                return (i & 0x40) == 0
-                    ? static (c, op) => c.ThumbTransferHalf(op)
-                    : static (c, op) => c.ThumbTransferStack(op);
+                return (i & 0x40) == 0 ? &OpThumbTransferHalf : &OpThumbTransferStack;
             case 5:
-                if ((i & 0x40) == 0) return static (c, op) => c.ThumbLoadAddress(op);
-                if (((i >> 2) & 0xF) == 0) return static (c, op) => c.ThumbAdjustStack(op);
-                if (((i >> 2) & 0x6) == 0x4) return static (c, op) => c.ThumbPushPop(op);
-                return static (c, _) => c.UndefinedInstruction();
+                if ((i & 0x40) == 0) return &OpThumbLoadAddress;
+                if (((i >> 2) & 0xF) == 0) return &OpThumbAdjustStack;
+                if (((i >> 2) & 0x6) == 0x4) return &OpThumbPushPop;
+                return &OpUndefined;
             case 6:
-                if ((i & 0x40) == 0) return static (c, op) => c.ThumbMultipleTransfer(op);
+                if ((i & 0x40) == 0) return &OpThumbMultipleTransfer;
                 return ((i >> 2) & 0xF) switch
                 {
-                    0xF => static (c, op) => c.SoftwareInterrupt((int)(op & 0xFF), c._r[15] - 2),
-                    0xE => static (c, _) => c.UndefinedInstruction(),
-                    _ => static (c, op) => c.ThumbConditionalBranch(op),
+                    0xF => &OpThumbSoftwareInterrupt,
+                    0xE => &OpUndefined,
+                    _ => &OpThumbConditionalBranch,
                 };
             default:
                 return ((i >> 5) & 3) switch
                 {
-                    0 => static (c, op) => c.Branch(c._r[15] + (uint)(((int)(op << 21)) >> 20), true),
-                    1 => static (c, _) => c.UndefinedInstruction(),
-                    // BL, first half: LR = PC + (offset << 12).
-                    2 => static (c, op) => c._r[14] = c._r[15] + (uint)(((int)(op << 21)) >> 9),
-                    _ => static (c, op) => c.ThumbBranchLinkLow(op),
+                    0 => &OpThumbBranch,
+                    1 => &OpUndefined,
+                    2 => &OpThumbBranchLinkHigh,
+                    _ => &OpThumbBranchLinkLow,
                 };
         }
     }
+
+    private static void OpThumbAddSubtract(Arm7Tdmi c, uint op) => c.ThumbAddSubtract(op);
+    private static void OpThumbShiftImmediate(Arm7Tdmi c, uint op) => c.ThumbShiftImmediate(op);
+    private static void OpThumbImmediate(Arm7Tdmi c, uint op) => c.ThumbImmediate(op);
+    private static void OpThumbAlu(Arm7Tdmi c, uint op) => c.ThumbAlu(op);
+    private static void OpThumbHighRegister(Arm7Tdmi c, uint op) => c.ThumbHighRegister(op);
+    private static void OpThumbLoadPcRelative(Arm7Tdmi c, uint op) => c.ThumbLoadPcRelative(op);
+    private static void OpThumbTransferRegister(Arm7Tdmi c, uint op) => c.ThumbTransferRegister(op);
+    private static void OpThumbTransferSigned(Arm7Tdmi c, uint op) => c.ThumbTransferSigned(op);
+    private static void OpThumbTransferImmediate(Arm7Tdmi c, uint op) => c.ThumbTransferImmediate(op);
+    private static void OpThumbTransferHalf(Arm7Tdmi c, uint op) => c.ThumbTransferHalf(op);
+    private static void OpThumbTransferStack(Arm7Tdmi c, uint op) => c.ThumbTransferStack(op);
+    private static void OpThumbLoadAddress(Arm7Tdmi c, uint op) => c.ThumbLoadAddress(op);
+    private static void OpThumbAdjustStack(Arm7Tdmi c, uint op) => c.ThumbAdjustStack(op);
+    private static void OpThumbPushPop(Arm7Tdmi c, uint op) => c.ThumbPushPop(op);
+    private static void OpThumbMultipleTransfer(Arm7Tdmi c, uint op) => c.ThumbMultipleTransfer(op);
+    private static void OpThumbSoftwareInterrupt(Arm7Tdmi c, uint op) => c.SoftwareInterrupt((int)(op & 0xFF), c._r[15] - 2);
+    private static void OpThumbConditionalBranch(Arm7Tdmi c, uint op) => c.ThumbConditionalBranch(op);
+    private static void OpThumbBranch(Arm7Tdmi c, uint op) => c.Branch(c._r[15] + (uint)(((int)(op << 21)) >> 20), true);
+
+    // BL, first half: LR = PC + (offset << 12).
+    private static void OpThumbBranchLinkHigh(Arm7Tdmi c, uint op) => c._r[14] = c._r[15] + (uint)(((int)(op << 21)) >> 9);
+
+    private static void OpThumbBranchLinkLow(Arm7Tdmi c, uint op) => c.ThumbBranchLinkLow(op);
 
     // Format 1: LSL/LSR/ASR Rd, Rs, #offset.
     private void ThumbShiftImmediate(uint op)
