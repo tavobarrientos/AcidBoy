@@ -394,6 +394,7 @@ internal sealed class DesktopApp
             _session?.SaveIfDirty(force: true);
             var session = new EmulatorSession(path, CreateEmulatorOptions());
             _session = session;
+            if (!LinkAllowed) CloseLinks(); // a Game Boy Advance game unplugs the cable (Game Boy only) and ends an online match
             OnEmulatorCreated(session.Emulator);
             _paused = false;
             AudioOutput.Clear();
@@ -604,7 +605,7 @@ internal sealed class DesktopApp
         {
             Label = "Link cable...",
             Hint = LinkAllowed ? "Connect two games: side by side in this window, or over the network" : LinkGameBoyOnly,
-            Enabled = () => LinkAllowed,
+            Enabled = () => LinkAllowed || _net is not null || _partner is not null, // Disconnect stays reachable
             Activate = () => _menu.Push(CreateLinkMenu()),
         });
         main.Items.Add(new MenuItem
