@@ -19,8 +19,8 @@ games and saves, so back them up first.
 
 ## Adding games
 
-Tap **Add game** and pick a `.gb`, `.gbc` or `.gba` file (up to 32 MiB). Game Boy Advance games are refused with
-"Not a Game Boy ROM" until the GBA core lands; the library, skins and controls are ready for them. AcidBoy checks the cartridge header, then keeps its own copy
+Tap **Add game** and pick a `.gb` or `.gbc` file. Game Boy Advance (`.gba`) games are refused with "Not a Game Boy
+ROM" until the GBA core lands; the library (files up to 32 MiB, the GBA database), skins and controls are ready for them. AcidBoy checks the cartridge header, then keeps its own copy
 of the ROM, so the game stays in your library after the original file is moved or deleted. Adding the same
 ROM twice keeps one entry. The library lists the most recently played games first.
 
@@ -97,9 +97,9 @@ buttons and a 3:2 screen, made for Game Boy Advance games). You can import more 
 - **Choose one** for all games, for each console's games, or for a single game. The most specific choice wins:
   the game's (**•••** in the library, or **Skin** in the pause menu), then its console's, then **Settings > Skins > All games**.
 - **Game Boy Advance games** use **AcidBoy Advance** until you pick another skin for them in **Settings > Skins >
-  Game Boy Advance games**. If you had already chosen a skin for all games before this setting existed, they use
-  that one instead. Choosing a skin for all games later doesn't change theirs: they keep their skin, and with it
-  their L and R buttons. Pick **Same as all games** there to make them follow it.
+  Game Boy Advance games**. If you had already chosen a skin for all games before this setting existed, they follow
+  that one instead. Otherwise, choosing a skin for all games later doesn't take AcidBoy Advance (and its L and R
+  buttons) from them. Pick **Same as all games** there to make them follow it.
 - **Import** from **Settings > Skins > Import skin…**, and delete imported skins there too. A game whose skin was
   deleted goes back to the next choice.
 - **Directions: Joystick** and **Button visibility** still apply. The joystick is drawn in the skin's colors.
