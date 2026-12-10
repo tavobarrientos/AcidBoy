@@ -10,7 +10,14 @@ public sealed class App : Application
     private static OnlineService? s_online;
 
     /// <summary>The games added to the app, kept in its own storage (see <see cref="GameLibrary"/>).</summary>
-    public static GameLibrary Library => s_library ??= new GameLibrary(FileSystem.AppDataDirectory);
+    public static GameLibrary Library => s_library ??= new GameLibrary(FileSystem.AppDataDirectory, factory: Factory);
+
+    /// <summary>The cores games are read and played with: every core, plus the GBA stand-in in a preview build.</summary>
+#if ACIDBOY_PREVIEW_GBA
+    private static readonly AcidBoy.Core.EmulatorFactory Factory = new([new Game.PreviewGbaCore(), .. Emulators.Default.Cores]);
+#else
+    private static readonly AcidBoy.Core.EmulatorFactory Factory = Emulators.Default;
+#endif
 
     /// <summary>
     /// AcidBoy Online, started the first time a game or the server list opens (signing in again with the saved
