@@ -27,7 +27,10 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector
     public IoRegisters Io { get; } = new();
     public InterruptController Interrupts { get; } = new();
 
-    // T2 adds: Arm7Tdmi Cpu, GbaBus Bus, GbaBios Bios. T3 adds: Timers, Dma, Keypad, Lcd.
+    /// <summary>The CPU; built by the constructor (T2).</summary>
+    public Arm7Tdmi Cpu { get; } = null!;
+
+    // T2 adds: GbaBus Bus, GbaBios Bios. T3 adds: Timers, Dma, Keypad, Lcd.
 
     IGameMedia IEmulator.Media => Cartridge;
     public ConsoleFamily Family => ConsoleFamily.GameBoyAdvance;
