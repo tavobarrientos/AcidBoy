@@ -5,8 +5,6 @@ namespace AcidBoy.Tests.GBA;
 
 public class GbaTestRomsTests
 {
-    private const string NeedsCartridge = "Needs GbaCartridge.HasValidHeader and Load (task T2); remove the Skip once it is merged.";
-
     [Fact]
     public void The_Header_Branches_To_0xC0_And_Holds_The_Title_And_Fixed_Value()
     {
@@ -69,14 +67,14 @@ public class GbaTestRomsTests
         Assert.Throws<ArgumentOutOfRangeException>(() => GbaTestRoms.Create(armWords: new uint[0x100], size: 0x100));
     }
 
-    [Fact(Skip = NeedsCartridge)]
+    [Fact]
     public void The_Cartridge_Accepts_The_Header()
     {
         Assert.True(GbaCartridge.HasValidHeader(GbaTestRoms.Create()));
         Assert.True(new GbaCore().Recognizes(GbaTestRoms.Create(armWords: [GbaTestRoms.ArmBranchToSelf])));
     }
 
-    [Fact(Skip = NeedsCartridge)]
+    [Fact]
     public void The_Cartridge_Refuses_A_Wrong_Complement_Or_Fixed_Value()
     {
         var badComplement = GbaTestRoms.Create();
@@ -89,7 +87,7 @@ public class GbaTestRomsTests
         Assert.False(GbaCartridge.HasValidHeader(GbaTestRoms.Create().AsSpan(0, 0xBF)));
     }
 
-    [Fact(Skip = NeedsCartridge)]
+    [Fact]
     public void The_Experimental_Factory_Loads_A_Gba_Rom_With_The_Gba_Core()
     {
         var (core, media) = Emulators.WithExperimental.Load(GbaTestRoms.Create(title: "TESTROM"));
