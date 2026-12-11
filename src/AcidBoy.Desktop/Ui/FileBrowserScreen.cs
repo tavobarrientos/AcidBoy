@@ -172,7 +172,8 @@ internal sealed class FileBrowserScreen : MenuScreen
 
         ResetScroll();
         Selected = selectName is null ? 0 : Math.Max(0, Items.FindIndex(i => i.Label.TrimEnd('/') == selectName || i.Label.StartsWith(selectName, StringComparison.Ordinal)));
-        if (selectName is null && _onFolderChosen is null && Items.Count > 1 && Items[0].Label == "..") Selected = 1;
+        if (selectName is null && _onFolderChosen is null && Items.Count > 1 && Items[0].Label == ".." && Items[1].IsEnabled)
+            Selected = 1; // not the "(nothing here)" line: Enter goes back up
         EnsureVisible();
     }
 
