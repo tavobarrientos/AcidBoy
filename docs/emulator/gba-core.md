@@ -400,13 +400,24 @@ Emerald put a Seiko S-3511 real-time clock on it.
 - **Control:** starts at 0x40, a healthy chip in 24-hour mode, as mGBA starts it. The power-off flag (bit 7) would
   clear when read; reset clears the register.
 - **Time:** the host's local time from `GbaCartridge.Time.GetLocalNow()`. A date or time the game writes is kept as an
-  offset from it, and a reset clears the offset (the real chip goes back to 2000-01-01 instead). Nothing about the
-  clock is saved: each session starts at the host's time, with a healthy battery.
+  offset from it, and the chip's reset command clears the offset (the real chip goes back to 2000-01-01 instead).
+- **Battery (`RtcClock`, `Cartridge/RtcClock.cs`):** the offset and the control register belong to the cartridge
+  (`GbaCartridge.Clock`), not the console, so they survive Reset; `Rtc` keeps only the serial transfer. A change marks
+  the save dirty, and a game pak with a clock `HasBattery` even without a save chip.
+- **In the `.sav`:** mGBA's 16-byte RTC footer after the chip's data (`struct GBASavedataRTCBuffer` in mGBA's
+  `include/mgba/internal/gba/savedata.h`, written and read by `GBASavedataRTCWrite`/`GBASavedataRTCRead` in
+  `src/gba/savedata.c`): the date and time registers in BCD (year, month, day, weekday, hour, minute, second; the hour
+  0-23 without the PM flag, as mGBA reads it), the control register, then the host's time they were taken at as Unix
+  seconds (64-bit, little-endian). Loading a file exactly one of the chip's sizes plus 16 bytes (16 alone without a
+  chip or for an EEPROM of unknown size) sets the clock to the saved time plus the time that passed since, as mGBA
+  does, and gives the chip only its own bytes; a control byte of 1 (older FlashGBX dumps) is ignored, as in mGBA. A
+  `.sav` without the footer leaves the clock at the host's time. In 12-hour mode the footer can't tell AM from PM,
+  as in mGBA.
 - **Detection (`GbaCartridge.HasRtc`):** Seiko's library ID `SIIRTC_V` at a word-aligned offset, or the game codes of
   Ruby (AXV), Sapphire (AXP), Emerald (BPE), FireRed (BPR) and LeafGreen (BPG). FireRed and LeafGreen have no clock,
   but ROM hacks built on them often add one and keep the game code (mGBA gives Pokémon ROM hacks a clock too); the
   original games never enable the port, so they are unaffected. When `HasRtc` is set, `GameBoyAdvance` puts a `Gpio`
-  with an `Rtc` (on the cartridge's `Time`) on the bus.
+  with an `Rtc` (on the cartridge's `Clock`) on the bus.
 
 ## Performance
 
@@ -475,8 +486,8 @@ and refuses a state made with another game or another BIOS.
 - **Video:** DMA3's video capture.
 - **Sound:** the HLE SoundBias sets the bias at once instead of ramping it; SOUNDBIAS's resolution bits don't change
   the sampling rate.
-- **Clock:** the RTC's state (an offset the game set) isn't saved; other GPIO devices (solar sensor, rumble, gyro)
-  aren't emulated.
+- **Clock:** the chip's alarm and interrupt aren't emulated, and its reset keeps the host's time; other GPIO devices
+  (solar sensor, rumble, gyro) aren't emulated.
 - **Timing:** the game pak prefetch buffer is approximated; Stop has no low-power state; the serial port is not
   emulated, so there is no GBA link cable.
 - **Apps:** the link cable and AcidBoy Online stay Game Boy-only. The desktop turns its Link cable item off while a GBA

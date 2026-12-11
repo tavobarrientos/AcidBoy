@@ -131,7 +131,7 @@ Battery-backed RAM is saved next to the ROM as `<rom>.sav`.
 - **MBC3 cartridges with a clock** append the RTC state in the common 48-byte VBA-M/BGB footer format, so saves work in those emulators too.
 - **The clock runs on emulated time.** It pauses and fast-forwards with the game. When a save is loaded, it catches up on the real time that passed since the save was written.
 - **Rumble cartridges** (MBC5 types 0x1C-0x1E) vibrate player 1's controllers. Turn this off in Settings > Controllers.
-- **Game Boy Advance games** save their SRAM, flash or EEPROM as the raw chip image, the layout mGBA and VBA-M use. Their cartridge clock follows your computer's time and isn't saved.
+- **Game Boy Advance games** save their SRAM, flash or EEPROM as the raw chip image, the layout mGBA and VBA-M use. Their cartridge clock follows your computer's time; a time the game sets is saved at the end of the `.sav` in mGBA's 16-byte RTC footer and moves on while the game is closed.
 
 ## Controls
 
@@ -662,7 +662,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Mode 3 has a fixed length (no sprite or scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
 - There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - There is no MBC1 multicart (MBC1M) detection yet.
-- Game Boy Advance games have no link cable and no AcidBoy Online, and the cartridge clock isn't saved between sessions (it starts at your computer's time each time).
+- Game Boy Advance games have no link cable and no AcidBoy Online.
 - The link cable transfers whole bytes; the 8 bits are not clocked individually.
 - Network play needs both sides to use the same AcidBoy version (link protocol 5).
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
