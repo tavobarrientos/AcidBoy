@@ -162,16 +162,16 @@ public sealed unsafe partial class Arm7Tdmi
         {
             _cpsr |= FlagT;
             address &= ~1u;
-            _pipe0 = BusRead16(address, CodeN);
-            _pipe1 = BusRead16(address + 2, CodeS);
+            _pipe0 = BusFetch16(address, CodeN);
+            _pipe1 = BusFetch16(address + 2, CodeS);
             _r[15] = address + 4;
         }
         else
         {
             _cpsr &= ~FlagT;
             address &= ~3u;
-            _pipe0 = BusRead32(address, CodeN);
-            _pipe1 = BusRead32(address + 4, CodeS);
+            _pipe0 = BusFetch32(address, CodeN);
+            _pipe1 = BusFetch32(address + 4, CodeS);
             _r[15] = address + 8;
         }
         _fetchAccess = CodeS;
@@ -208,7 +208,7 @@ public sealed unsafe partial class Arm7Tdmi
         {
             uint op = _pipe0;
             _pipe0 = _pipe1;
-            _pipe1 = BusRead16(r[15], _fetchAccess);
+            _pipe1 = BusFetch16(r[15], _fetchAccess);
             _fetchAccess = CodeS;
             _flushed = false;
             s_thumb[(op >> 6) & 0x3FF](this, op);
@@ -219,7 +219,7 @@ public sealed unsafe partial class Arm7Tdmi
         {
             uint op = _pipe0;
             _pipe0 = _pipe1;
-            _pipe1 = BusRead32(r[15], _fetchAccess);
+            _pipe1 = BusFetch32(r[15], _fetchAccess);
             _fetchAccess = CodeS;
             _flushed = false;
             if (((s_conditions[op >> 28] >> (int)(_cpsr >> 28)) & 1) != 0)
