@@ -130,11 +130,14 @@ public sealed class GbaCartridge : IGameMedia
         if (data.Length > 0) SaveChip?.Import(data);
     }
 
-    /// <summary>True when a .sav of <paramref name="length"/> bytes is the whole chip (0 without one; either EEPROM size).</summary>
+    /// <summary>
+    /// True when a .sav of <paramref name="length"/> bytes is the whole chip: 0 without one, and either EEPROM size or
+    /// 0 for an EEPROM (one of unknown size never written saves only the footer).
+    /// </summary>
     private bool IsChipSize(int length) => SaveChip switch
     {
         null => length == 0,
-        Eeprom => length is Eeprom.SmallSize or Eeprom.LargeSize,
+        Eeprom => length is 0 or Eeprom.SmallSize or Eeprom.LargeSize,
         Sram => length == Sram.Size,
         Flash flash => length == (flash.Type == SaveType.Flash128 ? 2 : 1) * Flash.BankSize,
         _ => false,
