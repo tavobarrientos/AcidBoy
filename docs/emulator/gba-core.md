@@ -138,8 +138,16 @@ The memory map (GBATEK "GBA Memory Map") and its timing ("GBA Memory Timings"):
 - **WAITCNT** (0x204) sets the game pak's waitstates: the N (first) access of each waitstate region and its S
   (sequential) access, and SRAM's. A 32-bit ROM access costs an N and an S halfword, and a sequential access at a
   128 KB boundary costs an N access again.
-- **Prefetch buffer:** approximated. With WAITCNT bit 14 on, sequential code fetches from ROM take 1 cycle, as if the
-  buffer always had the next opcode ready. Exact prefetch emulation comes later.
+- **Prefetch buffer** (WAITCNT bit 14, GBATEK "GBA GamePak Prefetch"): up to eight halfwords the game pak fetches
+  ahead of the CPU's ROM code, one per S access of the region, while the CPU isn't using the game pak bus (internal
+  cycles, RAM and IO accesses, halts). A code fetch at the buffer's head takes 1 cycle when the buffer holds it (two
+  halfwords for an ARM opcode), or waits only the rest of the halfword being fetched; the fetch after a load or
+  internal cycles is served too. A branch or a 128 KB boundary misses: the fetch costs its N or S access and the
+  buffer starts again behind it. A data access to the game pak (ROM, EEPROM, SRAM; CPU or DMA), a code fetch outside
+  the ROM and a WAITCNT write empty it. The fill is computed from the clock, with no work per cycle. With bit 14
+  clear, costs are the plain waitstates. Not modelled: a data access interrupting a halfword fetch halfway (no
+  penalty here). The idle-loop skip compares the buffer's state too, and save states keep it ("BUS " v2; a v1 state
+  loads with the buffer empty).
 - **Width rules:** byte writes to the palette and to BG VRAM write the byte to both halves of the halfword; byte
   writes to OBJ VRAM and OAM are ignored. Reading past the end of the ROM gives the halfword address (address / 2).
 - **Open bus:** reads of unmapped memory give the last fetched opcode.
@@ -489,8 +497,7 @@ and refuses a state made with another game or another BIOS.
   estimates.
 - **Clock:** the chip's alarm and interrupt aren't emulated, and its reset keeps the host's time; other GPIO devices
   (solar sensor, rumble, gyro) aren't emulated.
-- **Timing:** the game pak prefetch buffer is approximated; Stop has no low-power state; the serial port is not
-  emulated, so there is no GBA link cable.
+- **Timing:** Stop has no low-power state; the serial port is not emulated, so there is no GBA link cable.
 - **Apps:** the link cable and AcidBoy Online stay Game Boy-only. The desktop turns its Link cable item off while a GBA
   game runs (except to disconnect) and closes any link when one loads; the mobile app hides both for GBA games.
 
