@@ -411,8 +411,8 @@ Emerald put a Seiko S-3511 real-time clock on it.
   seconds (64-bit, little-endian). Loading a file exactly one of the chip's sizes plus 16 bytes (16 alone without a
   chip or for an EEPROM of unknown size) sets the clock to the saved time plus the time that passed since, as mGBA
   does, and gives the chip only its own bytes; a control byte of 1 (older FlashGBX dumps) is ignored, as in mGBA. A
-  `.sav` without the footer leaves the clock at the host's time. In 12-hour mode the footer can't tell AM from PM,
-  as in mGBA.
+  `.sav` without the footer leaves the clock at the host's time. A footer mGBA wrote in 12-hour mode has no PM
+  flag, so its afternoon hours come back as morning ones; AcidBoy's own footers always hold 0-23.
 - **Detection (`GbaCartridge.HasRtc`):** Seiko's library ID `SIIRTC_V` at a word-aligned offset, or the game codes of
   Ruby (AXV), Sapphire (AXP), Emerald (BPE), FireRed (BPR) and LeafGreen (BPG). FireRed and LeafGreen have no clock,
   but ROM hacks built on them often add one and keep the game code (mGBA gives Pokémon ROM hacks a clock too); the

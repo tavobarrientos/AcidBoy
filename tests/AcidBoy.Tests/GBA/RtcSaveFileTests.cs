@@ -125,6 +125,29 @@ public class RtcSaveFileTests
     }
 
     [Theory]
+    [InlineData("SRAM_V113", Sram.Size)]
+    [InlineData("FLASH512_V131", 0x10000)]
+    [InlineData("FLASH1M_V103", 0x20000)]
+    public void A_Chip_Save_With_A_Footer_Round_Trips(string id, int size)
+    {
+        var cartridge = Cartridge(id);
+        byte[] image = new byte[size];
+        image[size - 1] = 0x3C;
+        cartridge.ImportSaveData(image);
+        cartridge.Clock!.Set(GameTime);
+        byte[] save = cartridge.ExportSaveData();
+        Assert.Equal(size + 16, save.Length);
+
+        _time.Now = _time.Now.AddMinutes(7);
+        var reloaded = Cartridge(id);
+        reloaded.ImportSaveData(save);
+
+        Assert.Equal(save[..size], reloaded.ExportSaveData()[..size]);
+        Assert.Equal(0x3C, save[size - 1]);
+        Assert.Equal(GameTime.AddMinutes(7), reloaded.Clock!.Now);
+    }
+
+    [Theory]
     [InlineData(Eeprom.SmallSize, 6)]
     [InlineData(Eeprom.LargeSize, 14)]
     public void An_Eeprom_Save_With_A_Footer_Gives_The_Chip_Only_Its_Own_Bytes(int size, int addressBits)
@@ -205,9 +228,10 @@ public class RtcSaveFileTests
     {
         var cartridge = Cartridge();
         var gba = new GameBoyAdvance(cartridge, new EmulatorOptions());
+        SetClockThroughThePort(gba);
         cartridge.SaveDirty = false;
 
-        SetClockThroughThePort(gba);
+        SetClockThroughThePort(gba, onlyTheTime: true);
 
         Assert.True(cartridge.SaveDirty);
         Assert.True(cartridge.Clock!.Dirty);
@@ -244,7 +268,7 @@ public class RtcSaveFileTests
     }
 
     /// <summary>Resets the chip, sets 24-hour mode and writes 2001-12-31 23:59:50 through the GPIO port, as a game does.</summary>
-    private static void SetClockThroughThePort(GameBoyAdvance gba)
+    private static void SetClockThroughThePort(GameBoyAdvance gba, bool onlyTheTime = false)
     {
         const uint Data = 0x080000C4, Direction = 0x080000C6, Control = 0x080000C8;
         const int Sck = 1, Cs = 4;
@@ -271,9 +295,13 @@ public class RtcSaveFileTests
             Pins(Sck);
             Pins(Sck);
         }
-        Command(0x60); // reset
-        Command(0x62, 0x40); // control: 24-hour mode
-        Command(0x64, 0x01, 0x12, 0x31, 0x00, 0x23, 0x59, 0x50); // date and time
+        if (!onlyTheTime)
+        {
+            Command(0x60); // reset
+            Command(0x62, 0x40); // control: 24-hour mode
+            Command(0x64, 0x01, 0x12, 0x31, 0x00, 0x23, 0x59, 0x50); // date and time
+        }
+        else Command(0x66, 0x08, 0x30, 0x00); // time: 08:30:00
     }
 }
 
