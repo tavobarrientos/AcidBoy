@@ -181,5 +181,30 @@ public sealed class EmulatorSessionTests : IDisposable
         Assert.Equal(Eeprom512, new FileInfo(savePath).Length); // a 512-byte save stays 512 bytes
     }
 
+    [Fact]
+    public void A_Gba_Cartridge_Clock_Survives_Reset_And_A_New_Session()
+    {
+        var rom = GbaTestRoms.Create();
+        "SIIRTC_V001"u8.CopyTo(rom.AsSpan(0x300)); // a clock, no save chip
+        string savePath = Path.Combine(_folder, "clock.sav");
+        var session = new EmulatorSession(rom, savePath, new EmulatorOptions(), Emulators.Default);
+        Assert.True(session.Media.HasBattery);
+        var set = new DateTime(2001, 6, 15, 12, 0, 0);
+        ((GbaCartridge)session.Media).Clock!.Set(set);
+
+        session.Reset();
+        AssertClose(set, ((GameBoyAdvance)session.Emulator).Rtc!.Now);
+
+        Assert.True(session.Media.SaveDirty);
+        session.SaveIfDirty();
+        Assert.Equal(16, new FileInfo(savePath).Length); // mGBA's RTC footer alone
+
+        var reloaded = new EmulatorSession(rom, savePath, new EmulatorOptions(), Emulators.Default);
+        AssertClose(set, ((GameBoyAdvance)reloaded.Emulator).Rtc!.Now);
+
+        static void AssertClose(DateTime expected, DateTime actual) =>
+            Assert.InRange(actual, expected.AddSeconds(-2), expected.AddSeconds(30)); // the real clock moves on; whole seconds saved
+    }
+
     private const int Eeprom512 = 0x200;
 }
