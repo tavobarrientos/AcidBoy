@@ -128,7 +128,7 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   `TestArmBus` implement it. The CPU rotates misaligned loads itself; the bus reads aligned units. Single STR/STRH
   pass the address unaligned and the bus aligns it, except the 8-bit save region, where it picks the byte stored.
   `GbaBus` reads and writes memory through `Unsafe` on masked offsets, with fast paths for BIOS, EWRAM, IWRAM and ROM.
-  The game pak prefetch buffer (WAITCNT bit 14, `GbaBus.GamePakCost`) is computed from `Scheduler.Now`, with no
+  The game pak prefetch buffer (WAITCNT bit 14, `GbaBus.RomFetchCost`) is computed from `Scheduler.Now`, with no
   per-cycle work; with bit 14 clear every cost is the plain table lookup.
 - **CPU (`Arm7Tdmi`, `Cpu/`):** tables built once of function pointers to static methods (`delegate*`, hence
   `AllowUnsafeBlocks` in `AcidBoy.GBA.csproj`: 4096 ARM entries by bits 27-20 and 7-4, 1024 Thumb entries by bits 15-6),

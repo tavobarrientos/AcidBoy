@@ -40,7 +40,7 @@ public sealed class GbaBus : IArmBus
 
     // The game pak prefetch buffer (GBATEK "GBA GamePak Prefetch"), computed lazily from the clock: while active, it
     // has been fetching the halfwords from _pfHead on, one every _pfCycles (the region's S access), the head's fetch
-    // starting at _pfStart, and it holds at most PrefetchCapacity of them. See GamePakCost. NoHead (odd, so no fetch
+    // starting at _pfStart, and it holds at most PrefetchCapacity of them. See RomFetchCost. NoHead (odd, so no fetch
     // address) means empty and stopped.
     private const int PrefetchCapacity = 8;
     private const uint NoHead = 1;
@@ -171,42 +171,77 @@ public sealed class GbaBus : IArmBus
     public ushort Read16(uint address, Access access)
     {
         address &= ~1u;
+        if ((access & Access.Code) != 0) return Fetch16(address, access);
         _scheduler.Advance(Cost16(address, access));
-        if ((access & Access.Code) != 0) _executingBios = address < BiosSize;
         // Fast paths: IWRAM, game pak ROM (0x08-0x0C, inside the ROM, away from the GPIO port) and EWRAM, where
-        // nearly all code fetches and most loads go.
+        // most loads go.
+        uint region = address >> 24, offset = address & 0x01FFFFFF;
+        if (region == 0x03) return Get16(_iwram, address & (IwramSize - 1));
+        if (address - 0x0800_0000 < 0x0500_0000 && offset + 1 < (uint)_rom.Length && address - GpioStart >= GpioLength)
+            return Get16(_rom, offset);
+        if (region == 0x02) return Get16(_ewram, address & (EwramSize - 1));
+        SideEffects++;
+        return Load16(address);
+    }
+
+    public uint Read32(uint address, Access access)
+    {
+        address &= ~3u;
+        if ((access & Access.Code) != 0) return Fetch32(address, access);
+        _scheduler.Advance(Cost32(address, access));
+        uint region = address >> 24, offset = address & 0x01FFFFFF;
+        if (region == 0x03) return Get32(_iwram, address & (IwramSize - 1));
+        if (address - 0x0800_0000 < 0x0500_0000 && offset + 3 < (uint)_rom.Length && address - GpioStart >= GpioLength)
+            return Get32(_rom, offset);
+        if (region == 0x02) return Get32(_ewram, address & (EwramSize - 1));
+        SideEffects++;
+        return Load32(address);
+    }
+
+    /// <summary>
+    /// A Thumb opcode fetch at <paramref name="address"/> (<paramref name="access"/> includes
+    /// <see cref="Access.Code"/>): what <see cref="Read16"/> does for code, which the CPU calls directly. It goes
+    /// through the prefetch buffer and updates the open-bus and BIOS latches.
+    /// </summary>
+    internal ushort Fetch16(uint address, Access access)
+    {
+        address &= ~1u;
+        _scheduler.Advance(FetchCost16(address, access));
+        _executingBios = address < BiosSize;
+        // Fast paths: game pak ROM (inside the ROM, away from the GPIO port), IWRAM and EWRAM.
         uint region = address >> 24, offset = address & 0x01FFFFFF;
         ushort value;
-        if (region == 0x03) value = Get16(_iwram, address & (IwramSize - 1));
-        else if (address - 0x0800_0000 < 0x0500_0000 && offset + 1 < (uint)_rom.Length && address - GpioStart >= GpioLength)
+        if (address - 0x0800_0000 < 0x0500_0000 && offset + 1 < (uint)_rom.Length && address - GpioStart >= GpioLength)
             value = Get16(_rom, offset);
+        else if (region == 0x03) value = Get16(_iwram, address & (IwramSize - 1));
         else if (region == 0x02) value = Get16(_ewram, address & (EwramSize - 1));
         else
         {
             SideEffects++;
             value = Load16(address);
         }
-        if ((access & Access.Code) != 0) Fetched((uint)(value | value << 16));
+        Fetched((uint)(value | value << 16));
         return value;
     }
 
-    public uint Read32(uint address, Access access)
+    /// <summary>An ARM opcode fetch at <paramref name="address"/>: see <see cref="Fetch16"/>.</summary>
+    internal uint Fetch32(uint address, Access access)
     {
         address &= ~3u;
-        _scheduler.Advance(Cost32(address, access));
-        if ((access & Access.Code) != 0) _executingBios = address < BiosSize;
+        _scheduler.Advance(FetchCost32(address, access));
+        _executingBios = address < BiosSize;
         uint region = address >> 24, offset = address & 0x01FFFFFF;
         uint value;
-        if (region == 0x03) value = Get32(_iwram, address & (IwramSize - 1));
-        else if (address - 0x0800_0000 < 0x0500_0000 && offset + 3 < (uint)_rom.Length && address - GpioStart >= GpioLength)
+        if (address - 0x0800_0000 < 0x0500_0000 && offset + 3 < (uint)_rom.Length && address - GpioStart >= GpioLength)
             value = Get32(_rom, offset);
+        else if (region == 0x03) value = Get32(_iwram, address & (IwramSize - 1));
         else if (region == 0x02) value = Get32(_ewram, address & (EwramSize - 1));
         else
         {
             SideEffects++;
             value = Load32(address);
         }
-        if ((access & Access.Code) != 0) Fetched(value);
+        Fetched(value);
         return value;
     }
 
@@ -520,26 +555,46 @@ public sealed class GbaBus : IArmBus
 
     // ---- Timing ----
 
+    /// <summary>A data access's cost (16 bits or less). A game pak one empties the prefetch buffer.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Cost16(uint address, Access access)
     {
         uint region = address >> 24;
-        if (_prefetch)
-        {
-            if (region - 0x08 <= 0x0F - 0x08) return GamePakCost(address, access, 1);
-            if ((access & Access.Code) != 0) _pfHead = NoHead; // opcodes outside the ROM don't use the buffer
-        }
+        if (_prefetch && region - 0x08 <= 0x0F - 0x08) _pfHead = NoHead; // the CPU or DMA takes the game pak bus
         return TableCost16(address, access, region);
     }
 
+    /// <summary>A 32-bit data access's cost. A game pak one empties the prefetch buffer.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Cost32(uint address, Access access)
     {
         uint region = address >> 24;
+        if (_prefetch && region - 0x08 <= 0x0F - 0x08) _pfHead = NoHead;
+        return TableCost32(address, access, region);
+    }
+
+    /// <summary>A Thumb opcode fetch's cost, through the prefetch buffer when it is on.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int FetchCost16(uint address, Access access)
+    {
+        uint region = address >> 24;
         if (_prefetch)
         {
-            if (region - 0x08 <= 0x0F - 0x08) return GamePakCost(address, access, 2);
-            if ((access & Access.Code) != 0) _pfHead = NoHead;
+            if (region - 0x08 <= 0x0D - 0x08) return RomFetchCost(address, access, 1);
+            _pfHead = NoHead; // opcodes outside the ROM don't use the buffer
+        }
+        return TableCost16(address, access, region);
+    }
+
+    /// <summary>An ARM opcode fetch's cost, through the prefetch buffer when it is on.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int FetchCost32(uint address, Access access)
+    {
+        uint region = address >> 24;
+        if (_prefetch)
+        {
+            if (region - 0x08 <= 0x0D - 0x08) return RomFetchCost(address, access, 2);
+            _pfHead = NoHead;
         }
         return TableCost32(address, access, region);
     }
@@ -564,7 +619,7 @@ public sealed class GbaBus : IArmBus
     }
 
     /// <summary>
-    /// A game pak access's cost with the prefetch buffer on (WAITCNT bit 14), updating the buffer. GBATEK "GBA GamePak
+    /// A ROM opcode fetch's cost with the prefetch buffer on (WAITCNT bit 14), updating the buffer. GBATEK "GBA GamePak
     /// Prefetch": the buffer reads opcodes from the game pak ROM while the CPU isn't using the game pak bus, up to
     /// eight halfwords, and an opcode fetch it already holds takes no waitstates (1 cycle). Only opcodes fetched from
     /// the ROM use it.
@@ -581,9 +636,9 @@ public sealed class GbaBus : IArmBus
     /// with no work per cycle. With bit 14 clear (a write clearing it empties the buffer) every cost is the table's.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int GamePakCost(uint address, Access access, int halfwords)
+    private int RomFetchCost(uint address, Access access, int halfwords)
     {
-        if (address != _pfHead || (access & Access.Code) == 0) return PrefetchMiss(address, access, halfwords);
+        if (address != _pfHead) return PrefetchMiss(address, access, halfwords);
         long now = _scheduler.Now, cycles = _pfCycles, start = _pfStart;
         // A full buffer stops fetching: the next halfword's fetch starts only when one is taken out.
         long full = now - PrefetchCapacity * cycles;
@@ -595,20 +650,16 @@ public sealed class GbaBus : IArmBus
         return ready > now ? (int)(ready - now) : 1;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    /// <summary>A ROM opcode fetch the buffer doesn't hold: the plain access, then the buffer starts behind it.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int PrefetchMiss(uint address, Access access, int halfwords)
     {
         uint region = address >> 24;
         int table = halfwords == 1 ? TableCost16(address, access, region) : TableCost32(address, access, region);
-        _pfHead = NoHead; // the CPU or DMA takes the game pak bus
-        if ((access & Access.Code) != 0 && region <= 0x0D)
-        {
-            // The buffer fetches from the next halfword on, once this access ends.
-            uint head = address + (uint)(2 * halfwords);
-            if ((head & 0x1FFFF) != 0) _pfHead = head;
-            _pfStart = _scheduler.Now + table;
-            _pfCycles = At(_s16, region);
-        }
+        uint head = address + (uint)(2 * halfwords);
+        _pfHead = (head & 0x1FFFF) != 0 ? head : NoHead;
+        _pfStart = _scheduler.Now + table;
+        _pfCycles = At(_s16, region);
         return table;
     }
 
@@ -649,7 +700,7 @@ public sealed class GbaBus : IArmBus
     /// <summary>
     /// GBATEK "GBA Memory Timings": BIOS, IWRAM, IO and OAM take 1 cycle; EWRAM 3 (6 for 32 bits, its bus is
     /// 16 bits wide); palette and VRAM 1 (2 for 32 bits); the game pak 1 + its waitstates per halfword, and SRAM
-    /// 1 + its waitstate for any width. The prefetch buffer (WAITCNT bit 14) is <see cref="GamePakCost"/>.
+    /// 1 + its waitstate for any width. The prefetch buffer (WAITCNT bit 14) is <see cref="RomFetchCost"/>.
     /// </summary>
     private void BuildTimings()
     {

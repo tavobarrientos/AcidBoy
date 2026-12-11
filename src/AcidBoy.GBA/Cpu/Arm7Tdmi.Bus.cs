@@ -22,6 +22,15 @@ public sealed partial class Arm7Tdmi
     private uint BusRead32(uint address, Access access) =>
         _gba is { } bus ? bus.Read32(address, access) : _bus.Read32(address, access);
 
+    // Opcode fetches (access includes Access.Code): the console's bus has a path of its own for them.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ushort BusFetch16(uint address, Access access) =>
+        _gba is { } bus ? bus.Fetch16(address, access) : _bus.Read16(address, access);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private uint BusFetch32(uint address, Access access) =>
+        _gba is { } bus ? bus.Fetch32(address, access) : _bus.Read32(address, access);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BusWrite8(uint address, byte value, Access access)
     {
