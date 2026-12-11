@@ -10,10 +10,26 @@ public class IdleLoopTests
     private const int HandlerOffset = 0x180;
 
     /// <summary>
+    /// Sets WAITCNT to 0x4014 (WS0 3 and 1 waitstates, the game pak prefetch buffer on), or leaves it at 0, before
+    /// <paramref name="main"/>. Uses r0 and r1, which the programs set again.
+    /// </summary>
+    internal static uint[] WithWaitCnt(bool prefetch, uint[] main) => prefetch
+        ?
+        [
+            0xE3A00301, // mov r0, #0x04000000
+            0xE2800C02, // add r0, r0, #0x200
+            0xE3A01901, // mov r1, #0x4000
+            0xE2811014, // add r1, r1, #0x14
+            0xE1C010B4, // strh r1, [r0, #4]     ; WAITCNT = 0x4014
+            .. main,
+        ]
+        : main;
+
+    /// <summary>
     /// Main: an IRQ handler for VBlank and a running timer 0, then a loop that polls an IWRAM flag the handler sets,
     /// clears it and counts. The handler acknowledges IF, counts interrupts at 0x03000000 and sets the flag at 0x03000004.
     /// </summary>
-    internal static byte[] Rom()
+    internal static byte[] Rom(bool prefetch = false)
     {
         uint[] main =
         [
@@ -60,7 +76,7 @@ public class IdleLoopTests
             0xE5832004, // str r2, [r3, #4]      ; flag
             0xE12FFF1E, // bx lr
         ];
-        var rom = GbaTestRoms.Create(main, size: 0x400);
+        var rom = GbaTestRoms.Create(WithWaitCnt(prefetch, main), size: 0x400);
         for (int i = 0; i < handler.Length; i++)
             BinaryPrimitives.WriteUInt32LittleEndian(rom.AsSpan(HandlerOffset + i * 4), handler[i]);
         return rom;
@@ -73,10 +89,12 @@ public class IdleLoopTests
         return gba;
     }
 
-    [Fact]
-    public void Skipping_Idle_Loop_Iterations_Gives_The_Same_State_As_Stepping_Them()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Skipping_Idle_Loop_Iterations_Gives_The_Same_State_As_Stepping_Them(bool prefetch)
     {
-        var rom = Rom();
+        var rom = Rom(prefetch);
         GameBoyAdvance skipped = Console(rom, true), stepped = Console(rom, false);
 
         for (int frame = 0; frame < 120; frame++)
@@ -88,7 +106,9 @@ public class IdleLoopTests
             Assert.Equal(stepped.Cpu.Cpsr, skipped.Cpu.Cpsr);
             Assert.Equal(stepped.Bus.Iwram, skipped.Bus.Iwram);
             Assert.Equal(stepped.Bus.Ewram, skipped.Bus.Ewram);
+            Assert.Equal(stepped.Bus.Prefetch, skipped.Bus.Prefetch);
         }
+        Assert.Equal(prefetch, skipped.Bus.WaitCnt == 0x4014);
 
         // Both interrupts ran (about 8.6 timer overflows and one VBlank per frame), and the loop was skipped.
         Assert.True(BinaryPrimitives.ReadUInt32LittleEndian(skipped.Bus.Iwram) > 120 * 9);
@@ -96,8 +116,10 @@ public class IdleLoopTests
         Assert.Equal(0, stepped.Cpu.IdleCyclesSkipped);
     }
 
-    [Fact]
-    public void An_Irq_Arriving_During_A_Skipped_Loop_Is_Taken_At_The_Same_Cycle()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_Irq_Arriving_During_A_Skipped_Loop_Is_Taken_At_The_Same_Cycle(bool prefetch)
     {
         // Main: timer 1 counts every cycle (a clock to read), timer 0 overflows every 0x1235 cycles with an IRQ, then
         // "b ." forever. The handler appends timer 1's count to a log in IWRAM: the exact cycle each IRQ was taken.
@@ -140,7 +162,7 @@ public class IdleLoopTests
             0xE1C310B2, // strh r1, [r3, #2]     ; log[length] = timer 1
             0xE12FFF1E, // bx lr
         ];
-        var rom = GbaTestRoms.Create(main, size: 0x400);
+        var rom = GbaTestRoms.Create(WithWaitCnt(prefetch, main), size: 0x400);
         for (int i = 0; i < handler.Length; i++)
             BinaryPrimitives.WriteUInt32LittleEndian(rom.AsSpan(HandlerOffset + i * 4), handler[i]);
         GameBoyAdvance skipped = Console(rom, true), stepped = Console(rom, false);
@@ -152,6 +174,7 @@ public class IdleLoopTests
             Assert.Equal(stepped.Scheduler.Now, skipped.Scheduler.Now);
             Assert.Equal(stepped.Bus.Iwram, skipped.Bus.Iwram);
             Assert.Equal(stepped.Cpu.R, skipped.Cpu.R);
+            Assert.Equal(stepped.Bus.Prefetch, skipped.Bus.Prefetch);
         }
         Assert.True(skipped.Cpu.IdleCyclesSkipped > 0);
         Assert.NotEqual(0u, BinaryPrimitives.ReadUInt32LittleEndian(skipped.Bus.Iwram)); // the IRQs ran
@@ -208,5 +231,68 @@ public class IdleLoopTests
         for (int frame = 0; frame < 5; frame++) gba.RunFrame();
 
         Assert.Equal(0, gba.Cpu.IdleCyclesSkipped);
+    }
+
+    [Fact]
+    public void A_Thumb_Loop_Served_By_The_Prefetch_Buffer_Is_Skipped_Exactly()
+    {
+        // Main (ARM) sets WAITCNT, timer 0 with an IRQ, the handler, then jumps to Thumb code that polls an IWRAM
+        // counter the handler increments, with a multiply (internal cycles) in the loop: the buffer fills during the
+        // load and the multiply, and serves the fetches after them.
+        uint[] main =
+        [
+            0xE3A00302, // mov r0, #0x08000000
+            0xE2800F60, // add r0, r0, #0x180
+            0xE3A01403, // mov r1, #0x03000000
+            0xE2811C7F, // add r1, r1, #0x7F00
+            0xE28110FC, // add r1, r1, #0xFC
+            0xE5810000, // str r0, [r1]          ; 0x03007FFC = handler
+            0xE3A02301, // mov r2, #0x04000000
+            0xE2824C01, // add r4, r2, #0x100
+            0xE3A03CED, // mov r3, #0xED00
+            0xE28330CB, // add r3, r3, #0xCB     ; reload 0xEDCB: 0x1235 cycles
+            0xE1C430B0, // strh r3, [r4]         ; TM0CNT_L
+            0xE3A030C0, // mov r3, #0xC0
+            0xE1C430B2, // strh r3, [r4, #2]     ; TM0CNT_H: enable, IRQ
+            0xE3A03008, // mov r3, #8
+            0xE2824C02, // add r4, r2, #0x200
+            0xE1C430B0, // strh r3, [r4]         ; IE = timer 0
+            0xE3A03001, // mov r3, #1
+            0xE1C430B8, // strh r3, [r4, #8]     ; IME = 1
+            0xE3A05403, // mov r5, #0x03000000
+            0xE3A06001, // mov r6, #1            ; r0 * 1: the loop changes no register
+            0xE28F7001, // add r7, pc, #1        ; the next word + 1: Thumb
+            0xE12FFF17, // bx r7
+            0x4370682B, // wait: ldr r3, [r5] ; mul r0, r6 (two Thumb opcodes)
+            0xE7FBD0FC, // beq wait ; b wait
+        ];
+        uint[] handler =
+        [
+            0xE2802C02, // add r2, r0, #0x200
+            0xE1D210B2, // ldrh r1, [r2, #2]
+            0xE1C210B2, // strh r1, [r2, #2]     ; acknowledge IF
+            0xE3A03403, // mov r3, #0x03000000
+            0xE5932000, // ldr r2, [r3]
+            0xE2822001, // add r2, r2, #1
+            0xE5832000, // str r2, [r3]          ; count
+            0xE12FFF1E, // bx lr
+        ];
+        var rom = GbaTestRoms.Create(WithWaitCnt(true, main), size: 0x400);
+        for (int i = 0; i < handler.Length; i++)
+            BinaryPrimitives.WriteUInt32LittleEndian(rom.AsSpan(HandlerOffset + i * 4), handler[i]);
+        GameBoyAdvance skipped = Console(rom, true), stepped = Console(rom, false);
+
+        for (int frame = 0; frame < 20; frame++)
+        {
+            skipped.RunFrame();
+            stepped.RunFrame();
+            Assert.Equal(stepped.Scheduler.Now, skipped.Scheduler.Now);
+            Assert.Equal(stepped.Bus.Iwram, skipped.Bus.Iwram);
+            Assert.Equal(stepped.Cpu.R, skipped.Cpu.R);
+            Assert.Equal(stepped.Bus.Prefetch, skipped.Bus.Prefetch);
+        }
+        Assert.True(skipped.Cpu.Thumb);
+        Assert.True(skipped.Cpu.IdleCyclesSkipped > 0);
+        Assert.True(BinaryPrimitives.ReadUInt32LittleEndian(skipped.Bus.Iwram) > 20 * 50); // the IRQs ran
     }
 }

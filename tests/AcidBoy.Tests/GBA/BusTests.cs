@@ -202,15 +202,195 @@ public class BusTests
         Assert.Equal(5, Cycles(() => _bus.Read16(0x08020000, S)));
     }
 
-    [Fact]
-    public void The_Prefetch_Approximation_Makes_Sequential_Rom_Code_Fetches_Take_One_Cycle()
-    {
-        _bus.WaitCnt = 0x4000;
+    // ---- The game pak prefetch buffer (GBATEK "GBA GamePak Prefetch") ----
 
-        Assert.Equal(1, Cycles(() => _bus.Read16(0x08000102, S | Access.Code)));
-        Assert.Equal(1, Cycles(() => _bus.Read32(0x08000104, S | Access.Code)));
-        Assert.Equal(3, Cycles(() => _bus.Read16(0x08000106, S)));
-        Assert.Equal(5, Cycles(() => _bus.Read16(0x08000108, N | Access.Code)));
+    private const Access CodeN = N | Access.Code, CodeS = S | Access.Code;
+
+    /// <summary>WAITCNT 0x4014: WS0 3 and 1 waitstates (4 and 2 cycles per halfword) and the prefetch buffer on.</summary>
+    private const ushort Prefetch = 0x4014;
+
+    [Fact]
+    public void Without_Bit_14_Code_Fetches_Cost_What_The_Waitstates_Say()
+    {
+        _bus.WaitCnt = 0x0014;
+
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x08000100, CodeN)));
+        _bus.Idle(50);
+        Assert.Equal(2, Cycles(() => _bus.Read16(0x08000102, CodeS)));
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x08000104, CodeN))); // the fetch after a load: no buffer to serve it
+        Assert.Equal(4, Cycles(() => _bus.Read32(0x08000108, CodeS)));
+        Assert.False(_bus.Prefetch.Active);
+    }
+
+    [Fact]
+    public void Sequential_Rom_Code_Without_Idle_Time_Gains_Nothing()
+    {
+        // Each fetch waits for the halfword the buffer is fetching: the S access's 2 cycles, as without the buffer.
+        _bus.WaitCnt = Prefetch;
+
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x08000100, CodeN)));
+        for (uint a = 0x08000102; a < 0x08000120; a += 2)
+            Assert.Equal(2, Cycles(() => _bus.Read16(a, CodeS)));
+    }
+
+    [Fact]
+    public void The_Buffer_Fills_During_Internal_Cycles_And_Serves_Fetches_In_One_Cycle()
+    {
+        _bus.WaitCnt = Prefetch;
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x08000100, CodeN)));
+
+        _bus.Idle(6); // three S accesses' time: three halfwords
+        Assert.Equal((true, 0x08000102u, 3), _bus.Prefetch);
+
+        // It keeps fetching while the CPU takes halfwords out at 1 cycle each, until it runs dry: then a fetch waits
+        // only for the rest of the halfword in progress (1 cycle, then the whole 2).
+        uint address = 0x08000102;
+        int[] costs = new int[7];
+        for (int i = 0; i < costs.Length; i++, address += 2)
+        {
+            uint a = address;
+            costs[i] = (int)Cycles(() => _bus.Read16(a, i % 2 == 0 ? CodeN : CodeS)); // N or S: the head is served either way
+        }
+        Assert.Equal([1, 1, 1, 1, 1, 1, 2], costs);
+    }
+
+    [Fact]
+    public void The_Buffer_Holds_Eight_Halfwords()
+    {
+        _bus.WaitCnt = Prefetch;
+        _bus.Read16(0x08000100, CodeN);
+
+        _bus.Idle(1000);
+        Assert.Equal(8, _bus.Prefetch.Count);
+
+        // Taking one out restarts the fetching: the ninth halfword comes an S access later.
+        Assert.Equal(1, Cycles(() => _bus.Read16(0x08000102, CodeS)));
+        Assert.Equal(7, _bus.Prefetch.Count);
+        _bus.Idle(2);
+        Assert.Equal(8, _bus.Prefetch.Count);
+    }
+
+    [Fact]
+    public void An_Arm_Fetch_Takes_Two_Halfwords()
+    {
+        _bus.WaitCnt = Prefetch;
+        Assert.Equal(6, Cycles(() => _bus.Read32(0x08000100, CodeN))); // N + S
+
+        _bus.Idle(4);
+        Assert.Equal(2, _bus.Prefetch.Count);
+        Assert.Equal(1, Cycles(() => _bus.Read32(0x08000104, CodeS)));
+        Assert.Equal(0, _bus.Prefetch.Count);
+        // The next two halfwords: 1 cycle of the first is left, then the second's 2.
+        Assert.Equal(3, Cycles(() => _bus.Read32(0x08000108, CodeS)));
+        Assert.Equal(0x0800010Cu, _bus.Prefetch.Head);
+    }
+
+    [Fact]
+    public void A_Fetch_Waits_Only_For_The_Rest_Of_The_Halfword_In_Progress()
+    {
+        _bus.WaitCnt = 0x4000; // WS0 4 and 2 waitstates: 5 and 3 cycles
+        Assert.Equal(5, Cycles(() => _bus.Read16(0x08000100, CodeN)));
+
+        _bus.Idle(1);
+        Assert.Equal(2, Cycles(() => _bus.Read16(0x08000102, CodeS)));
+    }
+
+    [Fact]
+    public void A_Rom_Data_Access_Empties_The_Buffer()
+    {
+        _bus.WaitCnt = Prefetch;
+        _bus.Read16(0x08000100, CodeN);
+        _bus.Idle(10);
+
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x08001000, N))); // the data access costs what it always costs
+        Assert.False(_bus.Prefetch.Active);
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x08000102, CodeN)));
+    }
+
+    [Fact]
+    public void Save_Memory_And_Dma_Style_Accesses_To_The_Game_Pak_Empty_The_Buffer()
+    {
+        _bus.WaitCnt = Prefetch;
+        _bus.Read16(0x08000100, CodeN);
+        _bus.Read8(0x0E000000, N);
+        Assert.False(_bus.Prefetch.Active);
+
+        _bus.Read16(0x08000100, CodeN);
+        _bus.Write16(0x080000D0, 0, S); // a ROM store (DMA or CPU) uses the bus too
+        Assert.False(_bus.Prefetch.Active);
+    }
+
+    [Fact]
+    public void Ram_Accesses_Leave_The_Buffer_Filling()
+    {
+        _bus.WaitCnt = Prefetch;
+        _bus.Read16(0x08000100, CodeN);
+
+        _bus.Read32(0x02000000, N); // 6 cycles of EWRAM: three halfwords
+        _bus.Write16(0x03000000, 1, N);
+
+        Assert.Equal((true, 0x08000102u, 3), _bus.Prefetch);
+        Assert.Equal(1, Cycles(() => _bus.Read16(0x08000102, CodeN))); // the fetch after a load is served
+    }
+
+    [Fact]
+    public void A_Branch_Empties_The_Buffer_And_Starts_It_At_The_Target()
+    {
+        _bus.WaitCnt = Prefetch;
+        _bus.Read16(0x08000100, CodeN);
+        _bus.Idle(10);
+
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x08000200, CodeN)));
+        Assert.Equal((true, 0x08000202u, 0), _bus.Prefetch);
+        _bus.Idle(4);
+        Assert.Equal(2, _bus.Prefetch.Count);
+    }
+
+    [Fact]
+    public void Code_From_Ram_Empties_The_Buffer()
+    {
+        _bus.WaitCnt = Prefetch;
+        _bus.Read16(0x08000100, CodeN);
+        _bus.Read16(0x03000000, CodeN);
+        Assert.False(_bus.Prefetch.Active);
+    }
+
+    [Fact]
+    public void The_Buffer_Stops_At_A_128K_Boundary_Where_The_Fetch_Is_Non_Sequential()
+    {
+        _bus.WaitCnt = Prefetch;
+        _bus.Read16(0x0801FFFC, CodeN);
+        _bus.Idle(20);
+
+        Assert.Equal(1, Cycles(() => _bus.Read16(0x0801FFFE, CodeS)));
+        Assert.False(_bus.Prefetch.Active);
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x08020000, CodeS))); // GBATEK: forced non-sequential
+        Assert.Equal((true, 0x08020002u, 0), _bus.Prefetch);
+    }
+
+    [Fact]
+    public void Clearing_Bit_14_Empties_The_Buffer()
+    {
+        _bus.WaitCnt = Prefetch;
+        _bus.Read16(0x08000100, CodeN);
+        _bus.Idle(10);
+
+        _bus.Write16(0x04000204, 0x0014, N);
+
+        Assert.False(_bus.Prefetch.Active);
+        Assert.Equal(2, Cycles(() => _bus.Read16(0x08000102, CodeS)));
+    }
+
+    [Fact]
+    public void Code_In_The_Other_Waitstate_Regions_Fills_At_Their_S_Speed()
+    {
+        _bus.WaitCnt = 0x4000; // WS1: 5 and 5 cycles (S code 0 is 4 waitstates)
+        Assert.Equal(5, Cycles(() => _bus.Read16(0x0A000100, CodeN)));
+        _bus.Idle(9);
+        Assert.Equal(1, _bus.Prefetch.Count);
+        Assert.Equal(1, Cycles(() => _bus.Read16(0x0A000102, CodeS)));
+        Assert.Equal(1, Cycles(() => _bus.Read16(0x0A000104, CodeS))); // 10 cycles in: the second has just arrived
+        Assert.Equal(4, Cycles(() => _bus.Read16(0x0A000106, CodeS)));
     }
 
     [Fact]

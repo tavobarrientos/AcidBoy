@@ -128,6 +128,8 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   `TestArmBus` implement it. The CPU rotates misaligned loads itself; the bus reads aligned units. Single STR/STRH
   pass the address unaligned and the bus aligns it, except the 8-bit save region, where it picks the byte stored.
   `GbaBus` reads and writes memory through `Unsafe` on masked offsets, with fast paths for BIOS, EWRAM, IWRAM and ROM.
+  The game pak prefetch buffer (WAITCNT bit 14, `GbaBus.GamePakCost`) is computed from `Scheduler.Now`, with no
+  per-cycle work; with bit 14 clear every cost is the plain table lookup.
 - **CPU (`Arm7Tdmi`, `Cpu/`):** tables built once of function pointers to static methods (`delegate*`, hence
   `AllowUnsafeBlocks` in `AcidBoy.GBA.csproj`: 4096 ARM entries by bits 27-20 and 7-4, 1024 Thumb entries by bits 15-6),
   so decoding is one lookup and one indirect call, no delegate. The CPU (and DMA) call the sealed `GbaBus` directly
@@ -136,9 +138,9 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   internal cycles. Keep the step loop free of allocations, LINQ, delegates and interface calls (the phone runs Mono AOT,
   where they cost far more than on CoreCLR).
 - **Idle-loop skip (`Cpu/Arm7Tdmi.IdleLoop.cs`):** after a branch, when an iteration came back to the same target with
-  the same registers and CPSR and no write, no read other than RAM/ROM, no event, exception, SWI or mode change
-  (`GbaBus.SideEffects`, `Scheduler.EventsRun`), whole iterations up to the next event are skipped with
-  `Scheduler.SkipIdle`. It must stay exact: every event still runs at its own cycle with the CPU at the same point of
+  the same registers, CPSR and prefetch buffer state (`GbaBus.PrefetchSignature`) and no write, no read other than
+  RAM/ROM, no event, exception, SWI or mode change (`GbaBus.SideEffects`, `Scheduler.EventsRun`), whole iterations
+  up to the next event are skipped with `Scheduler.SkipIdle` (and `GbaBus.SkipPrefetch`). It must stay exact: every event still runs at its own cycle with the CPU at the same point of
   the loop (`IdleLoopTests` compare skipping on and off). Anything new that can change an iteration's outcome must
   bump the epoch.
 - **Exact output:** performance changes to the core must keep its output bit-identical (frames, sound, test ROM
@@ -179,7 +181,7 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
 - **Save states:** `GameBoyAdvance` implements `ISaveStates`. A component's state lives in its Save/Load; adding a
   field means adding it there and bumping that chunk's version. States restore in place (scheduled events included),
   never by replaying IO writes.
-- **Not there yet:** DMA3 video capture, the SoundBias ramp, exact prefetch, the serial port (GBA link cable).
+- **Not there yet:** the serial port (GBA link cable).
 - **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
   `ArmAsm` encoding instructions, component tests through the scheduler and IO table, console tests on ROMs from
   `GbaTestRoms.Create` (header without logo bytes, ARM code at 0x080000C0 or Thumb code at 0x080000C8 behind a `bx` stub). `CpuSingleStepTests` runs the

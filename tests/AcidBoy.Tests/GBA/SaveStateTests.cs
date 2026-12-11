@@ -303,6 +303,38 @@ public class SaveStateTests
     }
 
     [Fact]
+    public void A_Console_Fetching_Through_The_Prefetch_Buffer_Resumes_Exactly()
+    {
+        var rom = IdleLoopTests.Rom(prefetch: true);
+        AssertResumesExactly(() => Console(rom), saveAt: 10, frames: 20,
+            atSave: gba => Assert.True(gba.Bus.Prefetch.Active));
+    }
+
+    [Fact]
+    public void A_Version_1_Bus_Chunk_Loads_With_The_Prefetch_Buffer_Empty()
+    {
+        var rom = IdleLoopTests.Rom(prefetch: true);
+        var gba = Console(rom);
+        Run(gba, 0, 3, null);
+        Assert.True(gba.Bus.Prefetch.Active);
+        byte[] state = Save(gba);
+
+        // A v1 "BUS " chunk is the v2 one without the buffer's fields at its end, which a v1 reader skips the same way.
+        int bus = state.AsSpan().IndexOf("BUS "u8);
+        Assert.Equal(2, BinaryPrimitives.ReadUInt16LittleEndian(state.AsSpan(bus + 4)));
+        BinaryPrimitives.WriteUInt16LittleEndian(state.AsSpan(bus + 4), 1);
+
+        var loaded = Console(rom);
+        Load(loaded, state);
+
+        Assert.False(loaded.Bus.Prefetch.Active);
+        Assert.Equal(gba.Bus.WaitCnt, loaded.Bus.WaitCnt);
+        Assert.Equal(gba.Bus.Iwram, loaded.Bus.Iwram);
+        Run(loaded, 3, 6, null);
+        Assert.True(loaded.Bus.Prefetch.Active); // the next ROM code fetch starts it again
+    }
+
+    [Fact]
     public void Repeating_Hblank_Dma_And_A_Pending_Dma_Start_Resume_Exactly()
     {
         var rom = BusyRom();

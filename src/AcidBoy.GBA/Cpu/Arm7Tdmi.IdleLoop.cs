@@ -4,7 +4,8 @@ namespace AcidBoy.GBA;
 
 // Idle-loop skipping: games wait for an interrupt by polling memory in a tight loop (a VBlank flag that their IRQ
 // handler sets) instead of halting. Each iteration of such a loop is a pure function of the CPU state and of memory,
-// so once one iteration has returned to the same branch target with the same registers and CPSR, without any
+// so once one iteration has returned to the same branch target with the same registers, CPSR and game pak prefetch
+// buffer state (its head and fill relative to PC and the clock, GbaBus.PrefetchSignature), without any
 // access that could have side effects or give a time-dependent value (writes; IO, save chip, GPIO, BIOS, palette,
 // VRAM and OAM reads), without an exception, SWI, CPU mode or SPSR change, or a scheduler event, every further
 // iteration repeats it exactly, taking the same number of cycles. A loop can't leave the CPU's or the bus's cycle
@@ -16,6 +17,7 @@ public sealed partial class Arm7Tdmi
     private readonly uint[] _loopRegisters = new uint[15];
     private uint _loopTarget = 1; // never a branch target (R15 is aligned)
     private uint _loopCpsr;
+    private long _loopPrefetch;
     private bool _loopRegistersValid;
     private long _loopEpoch, _loopNow;
     private uint _stateChanges;
@@ -53,10 +55,14 @@ public sealed partial class Arm7Tdmi
             _loopEpoch = epoch;
             _loopRegistersValid = false;
         }
-        else if (!_loopRegistersValid || _cpsr != _loopCpsr || !_r.AsSpan(0, 15).SequenceEqual(_loopRegisters))
+        else if (_gba!.PrefetchSignature(target) is var prefetch && (!_loopRegistersValid || _cpsr != _loopCpsr
+            || prefetch != _loopPrefetch || !_r.AsSpan(0, 15).SequenceEqual(_loopRegisters)))
         {
+            // The game pak prefetch buffer's fill and fetch phase count too: an iteration's timing depends on them. A
+            // branch refill leaves it the same way at every landing (the target misses), so this is a safety net.
             _r.AsSpan(0, 15).CopyTo(_loopRegisters);
             _loopCpsr = _cpsr;
+            _loopPrefetch = prefetch;
             _loopRegistersValid = true;
         }
         else
@@ -69,6 +75,7 @@ public sealed partial class Arm7Tdmi
                 if (iterations > 0)
                 {
                     scheduler.SkipIdle(iterations * cycles);
+                    _gba.SkipPrefetch(iterations * cycles);
                     IdleCyclesSkipped += iterations * cycles;
                     now += iterations * cycles;
                 }
