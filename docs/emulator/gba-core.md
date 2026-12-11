@@ -208,7 +208,7 @@ CPU at 0x08000000 in ARM state. The CPU's `SwiHandler` is set to `HleBios`, whic
 | 0x13 | HuffUnComp | 4- or 8-bit data, the bitstream in words, bit 31 first |
 | 0x14, 0x15 | RLUnComp (WRAM, VRAM) | |
 | 0x16, 0x17, 0x18 | Diff8bitUnFilter (WRAM, VRAM), Diff16bitUnFilter | |
-| 0x19 | SoundBias | Sets SOUNDBIAS's level (0x000 or 0x200) at once; the real BIOS ramps it |
+| 0x19 | SoundBias | Ramps SOUNDBIAS's level to 0x000 or 0x200 in steps of 2, writing the register and spending 32 cycles per step (the BIOS's delay count of 8, at 4 cycles a loop), so the mixer hears each level. The step and the cycles are assumptions: GBATEK gives only the delay count |
 | 0x1A-0x1E, 0x28, 0x29 | The BIOS sound driver | No-ops that log once: games bring their own driver |
 | 0x1F | MidiKey2Freq | rate / 2^((180 - key - fine / 256) / 12), reading the rate without BIOS protection as the real one does |
 | 0x25 | MultiBoot | Returns 1 (failed): there is no link cable to boot a slave over |
@@ -485,8 +485,8 @@ and refuses a state made with another game or another BIOS.
 
 ## What is missing
 
-- **Sound:** the HLE SoundBias sets the bias at once instead of ramping it; SOUNDBIAS's resolution bits don't change
-  the sampling rate.
+- **Sound:** SOUNDBIAS's resolution bits don't change the sampling rate; the HLE SoundBias ramp's step and delay are
+  estimates.
 - **Clock:** the chip's alarm and interrupt aren't emulated, and its reset keeps the host's time; other GPIO devices
   (solar sensor, rumble, gyro) aren't emulated.
 - **Timing:** the game pak prefetch buffer is approximated; Stop has no low-power state; the serial port is not

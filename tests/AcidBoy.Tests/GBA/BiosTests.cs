@@ -232,13 +232,61 @@ public class BiosTests
     }
 
     [Fact]
-    public void SoundBias_Sets_The_Level_And_Keeps_The_Resolution_Bits()
+    public void SoundBias_Ramps_Up_To_0x200_Through_Every_Level_Keeping_The_Resolution_Bits()
     {
-        _io.Write16(0x088, 0xC123);
+        _io.Write16(0x088, 0xC000);
+        var seen = new List<int>();
+        Sample(seen);
+        long before = _bus.Scheduler.Now;
+
         Swi(0x19, 1);
+
         Assert.Equal(0xC200, _io.Read16(0x088));
+        // 256 steps of 2, each charging its delay: the level passes through the intermediate values in order.
+        Assert.Equal(0x200 / HleBios.BiasStep * HleBios.BiasStepCycles, _bus.Scheduler.Now - before);
+        Assert.Contains(0x100, seen);
+        Assert.Equal(seen.Order(), seen);
+        Assert.All(seen, level => Assert.InRange(level, 2, 0x200));
+        Assert.True(seen.Count > 200);
+    }
+
+    [Fact]
+    public void SoundBias_Ramps_Down_To_0_And_Keeps_The_Resolution_Bits()
+    {
+        _io.Write16(0x088, 0x4123); // bit 0 doesn't stick: the level is 0x122
+        var seen = new List<int>();
+        Sample(seen);
+        long before = _bus.Scheduler.Now;
+
         Swi(0x19, 0);
-        Assert.Equal(0xC000, _io.Read16(0x088));
+
+        Assert.Equal(0x4000, _io.Read16(0x088));
+        Assert.Equal(0x122 / HleBios.BiasStep * HleBios.BiasStepCycles, _bus.Scheduler.Now - before);
+        Assert.Equal(seen.OrderDescending(), seen);
+        Assert.Contains(0x80, seen);
+    }
+
+    [Fact]
+    public void SoundBias_At_The_Target_Takes_No_Steps()
+    {
+        _io.Write16(0x088, 0x8200);
+        long before = _bus.Scheduler.Now;
+        Swi(0x19, 7); // any non-zero r0 means 0x200
+        Assert.Equal(0x8200, _io.Read16(0x088));
+        Assert.Equal(before, _bus.Scheduler.Now);
+    }
+
+    /// <summary>Records SOUNDBIAS's level from a scheduler event every cycle while a SWI runs.</summary>
+    private void Sample(List<int> seen)
+    {
+        Scheduler scheduler = _bus.Scheduler;
+        scheduler.Register(EventId.Timer0, _ =>
+        {
+            int level = _io.Read16(0x088) & 0x3FE;
+            if (seen.Count == 0 || seen[^1] != level) seen.Add(level);
+            scheduler.ScheduleIn(EventId.Timer0, 1);
+        });
+        scheduler.ScheduleIn(EventId.Timer0, 1);
     }
 
     [Theory]

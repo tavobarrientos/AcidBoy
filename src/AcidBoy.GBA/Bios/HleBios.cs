@@ -128,14 +128,45 @@ public sealed partial class HleBios : ISwiHandler
         Console.Error.WriteLine($"GBA BIOS: SWI 0x{function:X2} {what}.");
     }
 
-    /// <summary>SWI 19h: sets SOUNDBIAS's level to 0x000 (r0 = 0) or 0x200 at once (the BIOS ramps it), keeping bits 10-15.</summary>
+    /// <summary>
+    /// SWI 19h: ramps SOUNDBIAS's level to 0x000 (r0 = 0) or 0x200, keeping the other bits. GBATEK "BIOS Sound
+    /// Functions": the BIOS "increments or decrements the current level of the SOUNDBIAS register (with short delays)
+    /// until reaching the desired new level", with "a fixed delay count of 8" on the GBA. Each step moves the level by
+    /// <see cref="BiasStep"/> and writes the register, then spends <see cref="BiasStepCycles"/> through the bus, so
+    /// the mixer and every other event see each level as time passes, as with the BIOS's busy loop.
+    /// </summary>
     private void SoundBias(uint level)
     {
-        ushort bias = _io.Read16(SoundBiasOffset);
-        _io.Write16(SoundBiasOffset, (ushort)((bias & ~0x3FF) | (level != 0 ? 0x200 : 0)));
+        int target = level != 0 ? 0x200 : 0;
+        int current = _io.Read16(SoundBiasOffset) & BiasLevelMask;
+        while (current != target)
+        {
+            current += current < target ? BiasStep : -BiasStep;
+            ushort bias = _io.Read16(SoundBiasOffset);
+            _io.Write16(SoundBiasOffset, (ushort)((bias & ~0x3FF) | current));
+            _bus.Idle(BiasStepCycles);
+        }
     }
 
     private const uint SoundBiasOffset = 0x088;
+
+    // GBATEK "GBA Sound Control Registers": the level is SOUNDBIAS bits 1-9 (bit 0 is unused), so the smallest step
+    // of the level is 2.
+    private const int BiasLevelMask = 0x3FE;
+
+    /// <summary>
+    /// The level's change per step: one unit of the 9-bit level (bits 1-9). GBATEK doesn't give the BIOS's step; this
+    /// is an assumption (the finest step the register has).
+    /// </summary>
+    internal const int BiasStep = 2;
+
+    /// <summary>
+    /// The cycles each step takes: GBATEK gives the GBA's "fixed delay count of 8", a count for the BIOS's delay
+    /// loop ("SUB R0,1 / BGT LOP", GBATEK "BIOS Misc Functions", WaitByLoop). Run from the BIOS in Thumb state, an
+    /// iteration is SUB (1S) plus a taken BGT (2S + 1N), 4 cycles at the BIOS's 1-cycle accesses: 8 x 4 = 32. The
+    /// step's own register read and write aren't counted. An assumption: GBATEK documents only the count.
+    /// </summary>
+    internal const int BiasStepCycles = 8 * 4;
 
     /// <summary>
     /// SWI 1Fh: the sample rate for MIDI key <paramref name="key"/> with fine adjustment <paramref name="fine"/>
