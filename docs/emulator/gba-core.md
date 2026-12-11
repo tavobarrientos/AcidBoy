@@ -57,7 +57,7 @@ flowchart LR
 | Type | Role |
 |---|---|
 | `GbaCore` | `IEmulatorCore`. `Recognizes` checks the header: at least 0xC0 bytes, 0x96 at 0xB2 and the complement check at 0xBD (over 0xA0-0xBC). The Nintendo logo is not checked, and its bytes are not in the repository |
-| `GbaCartridge` | `IGameMedia`: the title (0xA0, 12 bytes), the game code (0xAC), `.gba`, `GamePlatform.GameBoyAdvance`. ROMs over 32 MiB are refused. `SaveType` and `SaveChip` come from the ROM's save ID string ([Saves](#saves)); `HasBattery` is true when there is a chip, so the apps write `.sav` files. `HasRtc` and `Time` (the `TimeProvider` from `IEmulatorCore.Load`) are for the [clock](#gpio-and-the-real-time-clock) |
+| `GbaCartridge` | `IGameMedia`: the title (0xA0, 12 bytes), the game code (0xAC), `.gba`, `GamePlatform.GameBoyAdvance`. ROMs over 32 MiB are refused. `SaveType` and `SaveChip` come from the ROM's save ID string ([Saves](#saves)); `HasBattery` is true when there is a chip or a clock, so the apps write `.sav` files. `HasRtc` and `Time` (the `TimeProvider` from `IEmulatorCore.Load`) are for the [clock](#gpio-and-the-real-time-clock) |
 | `GameBoyAdvance` | `IEmulator` and `IMemoryInspector`: 240x160 RGBA, 280,896 cycles a frame at 16,777,216 Hz (about 59.73 fps), `ColorCorrection.Gba`, one player. Its components are public for the tests and the headless runner: `Cpu`, `Bus`, `Bios`, `Scheduler`, `Io`, `Interrupts`, `Timers`, `Dma`, `DirectSound`, `Psg`, `Sound` (the `GbaAudio` mixer), `Keypad`, `Lcd` (with its `Ppu`) |
 
 `RunFrame` steps the CPU until the LCD enters VBlank, or until a frame's worth of cycles has passed. `Audio` is the
@@ -300,7 +300,7 @@ offset (GBATEK "GBA Cart Backup IDs"), and makes the chip, an `ISaveChip` (`Save
 
 ### Save files
 
-`HasBattery` is true whenever the ROM names a chip, so `EmulatorSession` keeps a `.sav` next to the ROM, as for Game
+`HasBattery` is true whenever the ROM names a chip or the game pak has a clock, so `EmulatorSession` keeps a `.sav` next to the ROM, as for Game
 Boy games (the mobile app keeps it in its library, `saves/<sha1>.sav`):
 
 - **Layout:** the raw chip, as mGBA, VBA-M and NanoBoyAdvance write it: 32 KB for SRAM, 64 KB or 128 KB for flash

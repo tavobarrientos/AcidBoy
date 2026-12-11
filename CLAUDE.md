@@ -108,7 +108,7 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
 
 The Game Boy Advance core (namespace `AcidBoy.GBA`) depends only on the facade and is platform independent: `GbaCore`
 implements `IEmulatorCore`, `GameBoyAdvance` implements `IEmulator` and `IMemoryInspector`, `GbaCartridge` implements
-`IGameMedia` (`HasBattery` when there is a save chip, so the apps write `.sav` files). `InternalsVisibleTo` exposes its
+`IGameMedia` (`HasBattery` when there is a save chip or a clock, so the apps write `.sav` files). `InternalsVisibleTo` exposes its
 internals to the tests. It plays games with sound, saves and the cartridge clock (Emerald runs through a new game to an
 in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
 
@@ -174,13 +174,12 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   desktop's `--wav` records a headless run.
 - **GPIO and clock (`Cartridge/`):** `Gpio` (`IGpioDevice` on `GbaBus.Gpio`: 0x080000C4/C6/C8, in the 0x08 window
   only; reads give the port only while control bit 0 is set) and `Rtc` (Seiko S-3511: LSB-first bytes, reset, control,
-  date/time, time; control starts 0x40; time is `GbaCartridge.Time.GetLocalNow()` plus an offset the game sets, not
-  saved). `GbaCartridge.HasRtc`: `SIIRTC_V`, or game codes AXV/AXP/BPE and BPR/BPG (for ROM hacks).
+  date/time, time; control starts 0x40; time is `GbaCartridge.Time.GetLocalNow()` plus an offset the game sets, kept in
+  the cartridge's `RtcClock` so it outlives Reset, and saved after the chip in the `.sav` as mGBA's 16-byte RTC footer). `GbaCartridge.HasRtc`: `SIIRTC_V`, or game codes AXV/AXP/BPE and BPR/BPG (for ROM hacks).
 - **Save states:** `GameBoyAdvance` implements `ISaveStates`. A component's state lives in its Save/Load; adding a
   field means adding it there and bumping that chunk's version. States restore in place (scheduled events included),
   never by replaying IO writes.
-- **Not there yet:** DMA3 video capture, the SoundBias ramp, exact prefetch, the serial port (GBA link cable), saving
-  the clock.
+- **Not there yet:** DMA3 video capture, the SoundBias ramp, exact prefetch, the serial port (GBA link cable).
 - **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
   `ArmAsm` encoding instructions, component tests through the scheduler and IO table, console tests on ROMs from
   `GbaTestRoms.Create` (header without logo bytes, ARM code at 0x080000C0 or Thumb code at 0x080000C8 behind a `bx` stub). `CpuSingleStepTests` runs the
