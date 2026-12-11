@@ -757,7 +757,7 @@ public sealed class PlayPage : ContentPage
     {
         if (Navigation.NavigationStack.LastOrDefault() is StatesPage || !StatesAllowed) return; // a double tap
         // Done: the menu closes, and the game carries on as this page comes back.
-        await Navigation.PushAsync(new StatesPage(_host, _states, save, () => _pauseMenu.IsVisible = false));
+        await Navigation.PushAsync(new StatesPage(_host, _states, save, _game.DisplayName, () => _pauseMenu.IsVisible = false));
     }
 
     /// <summary>Opening the game where it was left: the auto state goes in before the first frame.</summary>
