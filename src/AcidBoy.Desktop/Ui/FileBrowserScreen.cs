@@ -1,35 +1,67 @@
 namespace AcidBoy.Desktop.Ui;
 
 /// <summary>
-/// Cross-platform file picker: lists folders and ROMs (.gb, .gbc, .sgb, .gba), or every file (the GBA BIOS). On Windows, going
-/// up from a drive root shows the list of drives. Type a letter to jump to matching entries;
+/// Cross-platform file picker: lists folders and ROMs (.gb, .gbc, .sgb, .gba), files of given extensions (save states),
+/// or every file (the GBA BIOS); or, made with <see cref="ChooseFolder"/>, only folders, with a "Use this folder" item.
+/// On Windows, going up from a drive root shows the list of drives. Type a letter to jump to matching entries;
 /// Backspace goes to the parent folder.
 /// </summary>
 internal sealed class FileBrowserScreen : MenuScreen
 {
     private static readonly IReadOnlyList<string> RomExtensions = [".gb", ".gbc", ".sgb", ".cgb", ".gba"];
 
+    /// <summary>The first item of a folder in folder mode.</summary>
+    public const string UseFolderLabel = "Use this folder";
+
     private readonly Action<string> _onFileChosen;
     private readonly IReadOnlyList<string>? _extensions; // null = every file
+    private readonly string _emptyLabel;
+    private readonly Action<string>? _onFolderChosen; // folder mode: no files listed
     private string? _directory; // null = drive list (Windows)
     private string? _error;
 
     /// <param name="everyFile">Lists every file instead of only ROMs.</param>
     public FileBrowserScreen(string? startDirectory, Action<string> onFileChosen, string title = "Open ROM", bool everyFile = false)
+        : this(startDirectory, onFileChosen, title, everyFile ? null : RomExtensions,
+            everyFile ? "(no files or folders here)" : "(no ROMs or folders here)", onFolderChosen: null)
+    {
+    }
+
+    /// <summary>Lists folders and the files with one of <paramref name="extensions"/> (".state").</summary>
+    /// <param name="emptyLabel">Shown in a folder with neither: "(no states or folders here)".</param>
+    public FileBrowserScreen(string? startDirectory, Action<string> onFileChosen, string title, IReadOnlyList<string> extensions,
+        string emptyLabel)
+        : this(startDirectory, onFileChosen, title, extensions, emptyLabel, onFolderChosen: null)
+    {
+    }
+
+    private FileBrowserScreen(string? startDirectory, Action<string> onFileChosen, string title, IReadOnlyList<string>? extensions,
+        string emptyLabel, Action<string>? onFolderChosen)
         : base(title)
     {
         _onFileChosen = onFileChosen;
-        _extensions = everyFile ? null : RomExtensions;
+        _extensions = extensions;
+        _emptyLabel = emptyLabel;
+        _onFolderChosen = onFolderChosen;
         _directory = startDirectory is not null && Directory.Exists(startDirectory)
             ? Path.GetFullPath(startDirectory)
             : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 
+    /// <summary>
+    /// A folder picker: folders only, each opened with "Use this folder" first (selected), which calls
+    /// <paramref name="onFolderChosen"/> with the folder shown. The drive list has no such item.
+    /// </summary>
+    public static FileBrowserScreen ChooseFolder(string? startDirectory, Action<string> onFolderChosen, string title) =>
+        new(startDirectory, _ => { }, title, [], "(no folders here)", onFolderChosen);
+
     public override string? Subtitle => _error ?? _directory ?? "Drives";
 
     protected override bool SubtitleIsPath => _error is null;
 
-    protected override string HelpText => "Enter: open   Backspace: parent folder   Type: jump   Esc: back";
+    protected override string HelpText => _onFolderChosen is null
+        ? "Enter: open   Backspace: parent folder   Type: jump   Esc: back"
+        : "Enter: open or use   Backspace: parent folder   Type: jump   Esc: back";
 
     public override void OnShow()
     {
@@ -94,6 +126,11 @@ internal sealed class FileBrowserScreen : MenuScreen
             else
             {
                 var info = new DirectoryInfo(directory);
+                if (_onFolderChosen is { } chosen)
+                {
+                    string here = directory;
+                    items.Add(new MenuItem { Label = UseFolderLabel, Hint = here, Activate = () => chosen(here) });
+                }
                 if (info.Parent is not null || OperatingSystem.IsWindows())
                     items.Add(new MenuItem { Label = "..", Hint = "Parent folder", Activate = GoUp });
 
@@ -105,7 +142,7 @@ internal sealed class FileBrowserScreen : MenuScreen
                     items.Add(new MenuItem { Label = dir.Name + "/", Activate = () => Navigate(path, null) });
                 }
 
-                foreach (var file in info.EnumerateFiles()
+                foreach (var file in _onFolderChosen is not null ? Enumerable.Empty<FileInfo>() : info.EnumerateFiles()
                              .Where(f => !IsHidden(f) && (_extensions is null || _extensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase)))
                              .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
                 {
@@ -130,12 +167,12 @@ internal sealed class FileBrowserScreen : MenuScreen
         _directory = directory;
         Items.Clear();
         Items.AddRange(items);
-        if (Items.Count == 0)
-            Items.Add(new MenuItem { Label = _extensions is null ? "(no files or folders here)" : "(no ROMs or folders here)", Enabled = () => false });
+        if (Items.All(i => i.Label is ".." or UseFolderLabel)) // nothing listed but the way up and the choice
+            Items.Add(new MenuItem { Label = _emptyLabel, Enabled = () => false });
 
         ResetScroll();
         Selected = selectName is null ? 0 : Math.Max(0, Items.FindIndex(i => i.Label.TrimEnd('/') == selectName || i.Label.StartsWith(selectName, StringComparison.Ordinal)));
-        if (selectName is null && Items.Count > 1 && Items[0].Label == "..") Selected = 1;
+        if (selectName is null && _onFolderChosen is null && Items.Count > 1 && Items[0].Label == "..") Selected = 1;
         EnsureVisible();
     }
 
