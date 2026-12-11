@@ -201,7 +201,10 @@ masks, fast-forward, a live SGB border switch and a locked copy of the newest fr
 `SaveStateFile` (the `ACBS` container v1: family, ROM SHA-1, date, app version, PNG thumbnail, then the core's state in
 Brotli; `Capture`/`Apply`) and `SaveStateStore` (one game's folder: `auto.state` (`AutoSlot` 0) and `1.state` to
 `9.state`, atomic writes, headers-only `List`, other ROMs' states refused, `BackupBatterySaveOnce` copies the `.sav` to
-`.sav.bak` before the first load; `Apply` puts the console back if the core refuses a state partway).
+`.sav.bak` before the first load; `Apply` puts the console back if the core refuses a state partway; `Export` copies a
+slot's file as is, `Import` reads a whole file, checks it (magic, version, Brotli payload, this ROM) and writes it
+atomically without loading it, `Check` does the same for a path without writing, and `SuggestedName` gives
+`<title> - slot N - yyyy-MM-dd HH.mm.state` safe on every system; both apps move states between devices with them).
 `EmulatorHost.CanUseStates` (an `ISaveStates` core, not linked, no benchmark), `SaveStateAsync(store, slot)` and
 `LoadStateAsync(store, slot)` work between frames under the emulation lock, also while paused, with the file I/O off
 the lock. `Skins/` reads the mobile

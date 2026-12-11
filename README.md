@@ -35,7 +35,7 @@ Load your games, link up with a friend across the room or across the world, and 
 - **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
 - **Retro video effects.** Scanlines, LCD grid, CRT curvature, frame blending and color correction for the Game Boy Color and Game Boy Advance screens.
 - **On your phone too.** An Android and iOS app with touch controls (D-pad or joystick), skins for portrait and landscape (built in or imported), controller support and its own game library ([Mobile app](docs/emulator/mobile-app.md), [skins](docs/emulator/mobile-skins.md)).
-- **Save states.** Nine slots per game with a picture of each, plus an auto slot that resumes a game where you left it, on the desktop and the phone ([Save states](docs/emulator/save-states.md)).
+- **Save states.** Nine slots per game with a picture of each, plus an auto slot that resumes a game where you left it, on the desktop and the phone, and state files you can move between them ([Save states](docs/emulator/save-states.md)).
 - **Battery saves that work elsewhere.** `.sav` files, including the MBC3 real-time clock, are compatible with VBA-M and BGB.
 
 ## Screenshots
@@ -115,7 +115,7 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p
 | AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
 | Game Boy Advance | Plays games with sound and saves in both apps: `.gba` files open like Game Boy games. The core (`AcidBoy.GBA`) has the ARM7TDMI (ARM and Thumb), the memory map and its waitstates, interrupts, timers, DMA, the keypad and an HLE BIOS; the full picture (tile and bitmap backgrounds, sprites, windows, blending, mosaic); sound (the four PSG channels, Direct Sound A and B, the mixer); SRAM, flash and EEPROM saves written as `.sav` files; and the game pak's real-time clock. It passes jsmolka's CPU, system, PPU and save tests, and Pokémon Emerald plays from its intro through a new game to an in-game save that CONTINUE brings back. The desktop file browser lists `.gba` files, the mobile library takes them (up to 32 MiB, names and covers from the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. A built-in BIOS runs by default; you can choose your own BIOS file in the settings (none is included). GBA games run at full speed on a mid-range phone (Pokémon Emerald about 4.5x real time, unthrottled, on a Galaxy A17) and at about 20x on a desktop PC. The link cable and AcidBoy Online are Game Boy only. See [Game Boy Advance core](docs/emulator/gba-core.md) |
-| Save states | Game Boy, Game Boy Color, Super Game Boy and Game Boy Advance games, in both apps: slots 1-9 with a picture and the date, and an auto slot written when you leave a game and offered when you open it again. A state includes the battery save; the first load in a session backs up the `.sav` to `.sav.bak`. States are off during link cable and online play. See [Save states](docs/emulator/save-states.md) |
+| Save states | Game Boy, Game Boy Color, Super Game Boy and Game Boy Advance games, in both apps: slots 1-9 with a picture and the date, and an auto slot written when you leave a game and offered when you open it again. States export and import as files, to move them between the desktop and the phone. A state includes the battery save; the first load in a session backs up the `.sav` to `.sav.bak`. States are off during link cable and online play. See [Save states](docs/emulator/save-states.md) |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
 **Verified with:**
@@ -206,6 +206,7 @@ Press **Esc** or **F1** to pause and open the menu. On a gamepad, press Guide, o
 | **Open ROM...** | Built-in file browser for folders and `.gb`/`.gbc`/`.sgb`/`.gba` files. It lists drives on Windows. **Backspace** goes to the parent folder; type a letter to jump. |
 | **Recent ROMs** | Your last 10 games |
 | **Save state...** / **Load state...** | Choose a slot (1-9, plus Auto for loading), each shown with its picture and date. See [Save states](#save-states) |
+| **Export state...** / **Import state...** | Copy a state to a folder, or put a `.state` file (from another computer or the phone) into a slot. See [Save states](#save-states) |
 | **Link cable...** / **Online...** | Play with someone else (see below; Game Boy games only) |
 | **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light) and SGB border (these three apply to Game Boy games), GBA BIOS (optional, see below), window scale, fullscreen, volume, fast-forward speed and Auto resume |
 | **Reset game** / **Quit** | Restart the game, or close AcidBoy |
@@ -227,8 +228,11 @@ auto slot. **F5** saves into the current slot and **F8** loads it; **F6** and **
 - **Battery saves:** a state includes the game's battery save, so loading an old state brings back its old save too.
   The first state loaded in a session first copies the `.sav` to `.sav.bak`.
 - **Off while linked:** states can't be saved or loaded while the link cable is plugged in or during online matches.
+- **Moving them:** **Export state...** copies a slot to a folder as `<game> - slot N - <date>.state`; **Import
+  state...** (or dropping a `.state` file on the window) puts one into a slot. The phone shares and imports the same
+  files. A state loads only for the same ROM, with the same hardware model (Game Boy) or BIOS setting (GBA).
 
-On the phone, the pause menu has **Save state** and **Load state**, and **Settings > Emulation > Resume where you left
+On the phone, the pause menu has **Save state** and **Load state** (with Export on each slot and Import state), and **Settings > Emulation > Resume where you left
 off** is the auto resume. See [Save states](docs/emulator/save-states.md) for the file format.
 
 **GBA BIOS.** Game Boy Advance games start with AcidBoy's built-in BIOS, which needs no file and skips the intro.

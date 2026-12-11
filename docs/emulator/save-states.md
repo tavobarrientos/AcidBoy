@@ -9,11 +9,12 @@ States are separate from the game's own save (the `.sav` file). The game still w
 ## Using them
 
 **Desktop.** F5 saves into the current slot and F8 loads it. F6 and F7 choose the previous and next slot. The main
-menu has Save state and Load state, which list the slots with their pictures and dates. See
-[Desktop app](desktop-app.md).
+menu has Save state and Load state, which list the slots with their pictures and dates, and Export state and Import
+state ([Moving states between devices](#moving-states-between-devices)). See [Desktop app](desktop-app.md).
 
 **Phone.** The pause menu has Save state and Load state, after Reset. Each opens a list of the slots with their
-pictures and dates. Saving over a slot and loading ask first. See [Mobile app](mobile-app.md).
+pictures and dates, with an Export button on filled slots; Load state also has Import state. Saving over a slot and
+loading ask first. See [Mobile app](mobile-app.md).
 
 **Command line.** `--load-state <file>` loads a state when the game starts. `--save-state <file>` writes one when a
 headless run ends. `--resume` loads the game's auto state.
@@ -60,6 +61,35 @@ loads in the same session don't touch the backup. To go back, close the game and
 States are off while the link cable is plugged in, locally or over the network, and during AcidBoy Online matches.
 Two consoles in lockstep can't jump back in time on one side only. The buttons stay visible but disabled, with the
 reason shown.
+
+## Moving states between devices
+
+A state file works in both apps, so you can carry a game from the desktop to the phone and back. Exporting copies a
+slot's file as it is; importing checks the file and puts it into a slot of the same game. Importing doesn't load the
+state: load it from the slot list as usual.
+
+**Desktop.** Main menu > **Export state...** lists the filled slots; pick one, then a folder ("Use this folder"). The
+folder starts in the one you last exported to, or your Documents folder. The file is named
+`<game> - slot N - yyyy-MM-dd HH.mm.state` (`auto` for the auto slot), and a message shows where it went.
+**Import state...** browses for `.state` files, then asks which slot (1 to 9) to put it in, and asks before replacing
+a filled slot. Dropping a `.state` file on the window does the same as Import state.
+
+**Phone.** Each filled slot on the Save state and Load state pages has an **Export** button. It opens the share sheet,
+so you can save the file to your files, a cloud drive or a chat, or send it to a computer. The Load state page has
+**Import state...** at the bottom: pick the file, then a slot (replacing a filled one asks first). The slot list then
+shows it.
+
+The state loads only where it could have been made:
+
+- **The same game:** the ROM's SHA-1 must match. A different dump or revision of the game, or a patched ROM, is
+  another game. Importing refuses a state of another game straight away.
+- **Game Boy games:** the same hardware model (Game Boy, Game Boy Color, Super Game Boy and so on). Set the model the
+  same way on both devices, or leave both on Auto.
+- **Game Boy Advance games:** the same BIOS setting. A state made with the built-in BIOS loads where the built-in BIOS
+  runs; a state made with a BIOS file needs the same BIOS file on the other device.
+
+Export is allowed while linked, since it changes nothing. Import is off while linked, like loading. Moving the battery
+save (`.sav`) is separate: a state brings its own battery save with it when it loads.
 
 ## Compatibility
 
