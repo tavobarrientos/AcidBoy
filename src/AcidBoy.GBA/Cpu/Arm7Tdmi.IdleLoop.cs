@@ -59,7 +59,8 @@ public sealed partial class Arm7Tdmi
             || prefetch != _loopPrefetch || !_r.AsSpan(0, 15).SequenceEqual(_loopRegisters)))
         {
             // The game pak prefetch buffer's fill and fetch phase count too: an iteration's timing depends on them. A
-            // branch refill leaves it the same way at every landing (the target misses), so this is a safety net.
+            // branch whose target misses the buffer leaves it the same way at every landing; a target the buffer
+            // holds (a short forward branch onto its head) is served from it, and then the fill can differ.
             _r.AsSpan(0, 15).CopyTo(_loopRegisters);
             _loopCpsr = _cpsr;
             _loopPrefetch = prefetch;
