@@ -5,8 +5,9 @@ using AcidBoy.GBA.Saves;
 namespace AcidBoy.GBA;
 
 /// <summary>
-/// A Game Boy Advance game pak (GBATEK "GBA Cartridge Header") and its backup memory. A game pak with a save chip
-/// <see cref="HasBattery"/>, so the apps write its .sav file: the raw chip image (see <see cref="ISaveChip.Export"/>).
+/// A Game Boy Advance game pak (GBATEK "GBA Cartridge Header") and its backup memory. A game pak with a save chip or
+/// a clock <see cref="HasBattery"/>, so the apps write its .sav file: the raw chip image (see
+/// <see cref="ISaveChip.Export"/>), followed for a clock by mGBA's 16-byte RTC footer (see <see cref="RtcClock"/>).
 /// </summary>
 public sealed class GbaCartridge : IGameMedia
 {
@@ -26,6 +27,7 @@ public sealed class GbaCartridge : IGameMedia
         GameCode = ReadText(rom, GameCodeOffset, GameCodeLength);
         SaveType = DetectSaveType(rom);
         HasRtc = DetectRtc(rom, GameCode);
+        if (HasRtc) Clock = new RtcClock(time);
         SaveChip = SaveType switch
         {
             SaveType.Sram => new Sram(),
@@ -54,6 +56,9 @@ public sealed class GbaCartridge : IGameMedia
     /// </summary>
     public bool HasRtc { get; }
 
+    /// <summary>The clock's battery-backed state when <see cref="HasRtc"/>: it outlives a reset of the console.</summary>
+    public RtcClock? Clock { get; }
+
     /// <summary>
     /// True when the ROM holds Seiko's RTC library ID "SIIRTC_V" at a word-aligned offset (like the backup IDs), or,
     /// when a game lacks it, its code is Pokemon Ruby (AXV), Sapphire (AXP) or Emerald (BPE), or FireRed (BPR) or
@@ -81,21 +86,59 @@ public sealed class GbaCartridge : IGameMedia
     public GamePlatform Platform => GamePlatform.GameBoyAdvance;
     public string RomExtension => ".gba";
 
-    /// <summary>True when a save chip was detected: the apps then load and write the game's .sav file.</summary>
-    public bool HasBattery => SaveChip is not null;
+    /// <summary>True when a save chip or a clock was detected: the apps then load and write the game's .sav file.</summary>
+    public bool HasBattery => SaveChip is not null || Clock is not null;
 
+    /// <summary>True when the chip's data or the clock (a time or control register the game set) changed.</summary>
     public bool SaveDirty
     {
-        get => SaveChip?.Dirty ?? false;
+        get => (SaveChip?.Dirty ?? false) || (Clock?.Dirty ?? false);
         set
         {
             if (SaveChip is not null) SaveChip.Dirty = value;
+            if (Clock is not null) Clock.Dirty = value;
         }
     }
 
-    public byte[] ExportSaveData() => SaveChip?.Export() ?? [];
+    /// <summary>
+    /// The chip's data (empty for an EEPROM of unknown size never written), then, with a clock, mGBA's RTC footer:
+    /// a game pak with a clock always has something to save.
+    /// </summary>
+    public byte[] ExportSaveData()
+    {
+        byte[] chip = SaveChip?.Export() ?? [];
+        if (Clock is null) return chip;
+        var data = new byte[chip.Length + RtcClock.FooterLength];
+        chip.CopyTo(data, 0);
+        Clock.WriteFooter(data.AsSpan(chip.Length));
+        return data;
+    }
 
-    public void ImportSaveData(ReadOnlySpan<byte> data) => SaveChip?.Import(data);
+    /// <summary>
+    /// Loads a .sav: with a clock, a file exactly one of the chip's sizes plus 16 bytes ends with mGBA's RTC footer,
+    /// which sets the clock; the chip gets only its own bytes. Other files go to the chip whole, and the clock keeps
+    /// the host's time.
+    /// </summary>
+    public void ImportSaveData(ReadOnlySpan<byte> data)
+    {
+        if (Clock is not null && data.Length >= RtcClock.FooterLength && IsChipSize(data.Length - RtcClock.FooterLength))
+        {
+            int chip = data.Length - RtcClock.FooterLength;
+            Clock.ReadFooter(data[chip..]);
+            data = data[..chip];
+        }
+        if (data.Length > 0) SaveChip?.Import(data);
+    }
+
+    /// <summary>True when a .sav of <paramref name="length"/> bytes is the whole chip (0 without one; either EEPROM size).</summary>
+    private bool IsChipSize(int length) => SaveChip switch
+    {
+        null => length == 0,
+        Eeprom => length is Eeprom.SmallSize or Eeprom.LargeSize,
+        Sram => length == Sram.Size,
+        Flash flash => length == (flash.Type == SaveType.Flash128 ? 2 : 1) * Flash.BankSize,
+        _ => false,
+    };
 
     // GBATEK "GBA Cart Backup IDs": the string sits at a word-aligned offset. FRAM ("SRAM_F_V") works like SRAM.
     private static readonly (byte[] Id, SaveType Type)[] SaveIds =
