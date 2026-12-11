@@ -20,8 +20,9 @@ namespace AcidBoy.GBA;
 /// <para>The emulated game pak always has a healthy battery: control starts at 0x40 (24-hour mode, power-off flag
 /// clear), as mGBA starts it. The power-off flag clears when the control register is read (GBATEK "GBA Cart
 /// Real-Time Clock": "auto cleared on read"). The clock itself always runs from
-/// <see cref="TimeProvider.GetLocalNow"/>: a date or time the game writes is kept as an offset from it for the
-/// session, and a reset clears that offset and the control register instead of going back to 2000-01-01 as the
+/// <see cref="TimeProvider.GetLocalNow"/>: a date or time the game writes is kept as an offset from it in the
+/// cartridge's <see cref="RtcClock"/>, with the control register, so both survive a reset of the console and go
+/// into the .sav. The chip's reset command clears that offset and the control register instead of going back to 2000-01-01 as the
 /// real chip does, so a game that resets the chip still sees the real time.</para>
 /// </remarks>
 public sealed class Rtc : IGpioChip
@@ -41,21 +42,30 @@ public sealed class Rtc : IGpioChip
 
     private enum Phase { Idle, Command, Receive, Send, Ignore }
 
-    private readonly TimeProvider _time;
+    private readonly RtcClock _clock;
     private readonly byte[] _buffer = new byte[7];
     private Phase _phase;
     private bool _sck, _cs;
     private int _bit, _shift, _register, _index, _length;
     private int _output;
-    private TimeSpan _offset;
 
-    public Rtc(TimeProvider time) => _time = time;
+    /// <summary>A chip counting <paramref name="clock"/>, the cartridge's.</summary>
+    public Rtc(RtcClock clock) => _clock = clock;
+
+    /// <summary>A chip with a clock of its own (for tests).</summary>
+    public Rtc(TimeProvider time) : this(new RtcClock(time))
+    {
+    }
 
     /// <summary>The control register (GBATEK "Control Register"): bit 6 = 24-hour mode, bit 7 = power was lost.</summary>
-    public byte Control { get; internal set; } = PowerOnControl;
+    public byte Control
+    {
+        get => _clock.Control;
+        internal set => _clock.Control = value;
+    }
 
     /// <summary>The time the chip counts: the host's local time plus what the game set.</summary>
-    public DateTime Now => _time.GetLocalNow().DateTime + _offset;
+    public DateTime Now => _clock.Now;
 
     int IGpioChip.Output => _output;
 
@@ -122,7 +132,7 @@ public sealed class Rtc : IGpioChip
         writer.Write(_index);
         writer.Write(_length);
         writer.Write(_output);
-        writer.Write(_offset.Ticks);
+        writer.Write(_clock.Offset.Ticks);
         writer.Write(Control);
         writer.EndChunk();
     }
@@ -143,7 +153,7 @@ public sealed class Rtc : IGpioChip
         // Sending may run past the answer (it reads 0xFF there); receiving stays inside the buffer.
         _index = _phase == Phase.Receive ? Math.Clamp(index, 0, Math.Max(_length - 1, 0)) : Math.Max(index, 0);
         _output = reader.ReadInt32() & Sio;
-        _offset = TimeSpan.FromTicks(reader.ReadInt64());
+        _clock.Offset = TimeSpan.FromTicks(reader.ReadInt64());
         Control = reader.ReadByte();
         reader.EndChunk();
     }
@@ -202,7 +212,7 @@ public sealed class Rtc : IGpioChip
     private void Reset()
     {
         Control = 0;
-        _offset = TimeSpan.Zero;
+        _clock.Offset = TimeSpan.Zero;
     }
 
     private void Latch()
@@ -272,15 +282,10 @@ public sealed class Rtc : IGpioChip
         }
         if (hour is < 0 or > 23 || minute is < 0 or > 59 || second is < 0 or > 59) return;
         var target = date.AddHours(hour).AddMinutes(minute).AddSeconds(second);
-        _offset = target - _time.GetLocalNow().DateTime;
+        _clock.Set(target);
     }
 
-    private static byte Bcd(int value) => (byte)(value / 10 << 4 | value % 10);
+    private static byte Bcd(int value) => RtcClock.Bcd(value);
 
-    /// <summary>The value of a BCD byte, or -1 when a digit isn't 0-9.</summary>
-    private static int FromBcd(int value)
-    {
-        int high = value >> 4, low = value & 0xF;
-        return high > 9 || low > 9 ? -1 : high * 10 + low;
-    }
+    private static int FromBcd(int value) => RtcClock.FromBcd(value);
 }

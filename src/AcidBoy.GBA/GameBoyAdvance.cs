@@ -39,7 +39,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates
         Bus.SaveChip = cartridge.SaveChip;
         if (cartridge.HasRtc)
         {
-            _rtc = new Rtc(cartridge.Time);
+            _rtc = new Rtc(cartridge.Clock!);
             Bus.Gpio = new Gpio(_rtc);
         }
         if (cartridge.SaveChip is Eeprom eeprom) eeprom.DmaCount = () => Dma.LatchedCount(3);
