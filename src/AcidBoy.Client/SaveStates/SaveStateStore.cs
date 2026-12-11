@@ -99,6 +99,120 @@ public sealed class SaveStateStore
 
     public void Delete(int slot) => File.Delete(PathFor(slot));
 
+    /// <summary>The largest file <see cref="Import"/> takes: more than any core's state with its thumbnail.</summary>
+    public const int MaxImportSize = 64 << 20;
+
+    /// <summary>Copies a slot's file, as it is, into <paramref name="destination"/> (to move it to another device).</summary>
+    /// <exception cref="StateException">The slot is empty or its file can't be read.</exception>
+    public void Export(int slot, Stream destination)
+    {
+        string path = PathFor(slot);
+        try
+        {
+            using var source = File.OpenRead(path);
+            source.CopyTo(destination);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new StateException(slot == AutoSlot ? "There is no automatic state." : $"State slot {slot} is empty.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new StateException($"Can't read the state file: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Reads a state file from <paramref name="source"/> whole and checks it (an AcidBoy state of a version this build
+    /// reads, not damaged, for this game) before writing it into <paramref name="slot"/>, replacing what was there only
+    /// once the new file is complete. The bytes are kept as they are. Nothing is loaded.
+    /// </summary>
+    /// <returns>The imported state's header.</returns>
+    /// <exception cref="StateException">
+    /// The file isn't a state, is damaged, too large, newer, or for another game; or the slot can't be written.
+    /// </exception>
+    public SaveStateHeader Import(Stream source, int slot)
+    {
+        string path = PathFor(slot);
+        byte[] bytes = ReadAll(source);
+        SaveStateHeader header;
+        using (var memory = new MemoryStream(bytes, writable: false))
+            header = SaveStateFile.Read(memory).Header;
+        if (!header.IsFor(_romSha1))
+            throw new StateException("This state is for another game.");
+        try
+        {
+            WriteBytes(path, bytes);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new StateException($"Can't write the state: {e.Message}");
+        }
+        return header;
+    }
+
+    /// <summary>Checks a state file without writing it: its header when it is a sound state of this game.</summary>
+    /// <exception cref="StateException">As <see cref="Import"/>.</exception>
+    public SaveStateHeader Check(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var header = SaveStateFile.Read(stream).Header;
+            if (!header.IsFor(_romSha1))
+                throw new StateException("This state is for another game.");
+            return header;
+        }
+        catch (FileNotFoundException)
+        {
+            throw new StateException($"There is no state file '{Path.GetFileName(path)}'.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new StateException($"Can't read the state file: {e.Message}");
+        }
+    }
+
+    private static byte[] ReadAll(Stream source)
+    {
+        try
+        {
+            using var memory = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = source.Read(buffer)) > 0)
+            {
+                memory.Write(buffer, 0, read);
+                if (memory.Length > MaxImportSize)
+                    throw new StateException("This file is too large to be an AcidBoy save state.");
+            }
+            return memory.ToArray();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new StateException($"Can't read the state file: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// A file name for an exported state: <c>&lt;title&gt; - slot N - yyyy-MM-dd HH.mm.state</c> (<c>auto</c> for the
+    /// auto slot), using only characters every system takes. <paramref name="savedAt"/> is written as it is: pass it
+    /// in local time.
+    /// </summary>
+    public static string SuggestedName(int slot, string title, DateTimeOffset savedAt)
+    {
+        var name = new System.Text.StringBuilder(title.Length);
+        foreach (char c in title)
+            name.Append(c < ' ' || c == 0x7F || "<>:\"/\\|?*".Contains(c) ? ' ' : c);
+        string clean = string.Join(' ', name.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (clean.Length > 80) clean = clean[..(char.IsHighSurrogate(clean[79]) ? 79 : 80)];
+        clean = clean.Trim().TrimEnd('.', ' ').TrimStart('.');
+        if (clean.Length == 0) clean = "AcidBoy";
+        string which = slot == AutoSlot ? "auto" : $"slot {slot}";
+        string when = savedAt.ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture);
+        return $"{clean} - {which} - {when}.state";
+    }
+
     /// <summary>
     /// Copies the game's <c>.sav</c> to <c>.sav.bak</c> the first time it is called on this store, before a state is
     /// loaded: loading a state also brings back the battery save it had, which the game then writes. Later calls do
@@ -120,7 +234,12 @@ public sealed class SaveStateStore
     }
 
     /// <summary>Writes a state file at any path, atomically (a <c>.tmp</c> file moved over it); creates its folder.</summary>
-    public static void WriteFile(string path, SaveStateHeader header, byte[] state)
+    public static void WriteFile(string path, SaveStateHeader header, byte[] state) =>
+        WriteAtomically(path, stream => SaveStateFile.Write(stream, header, state));
+
+    private static void WriteBytes(string path, byte[] bytes) => WriteAtomically(path, stream => stream.Write(bytes));
+
+    private static void WriteAtomically(string path, Action<FileStream> write)
     {
         if (Path.GetDirectoryName(Path.GetFullPath(path)) is { Length: > 0 } folder) Directory.CreateDirectory(folder);
         string temp = path + ".tmp";
@@ -128,7 +247,7 @@ public sealed class SaveStateStore
         {
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                SaveStateFile.Write(stream, header, state);
+                write(stream);
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temp, path, overwrite: true);

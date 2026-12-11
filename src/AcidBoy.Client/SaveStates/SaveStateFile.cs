@@ -110,11 +110,14 @@ public static class SaveStateFile
             var state = new byte[length];
             using var brotli = new BrotliStream(stream, CompressionMode.Decompress, leaveOpen: true);
             brotli.ReadExactly(state);
+            Span<byte> more = stackalloc byte[1];
+            if (brotli.Read(more) != 0)
+                throw Damaged(); // the length doesn't match the payload
             return (header, state);
         }
-        catch (Exception e) when (e is EndOfStreamException or InvalidDataException or IOException)
+        catch (Exception e) when (e is EndOfStreamException or InvalidDataException or IOException or InvalidOperationException)
         {
-            throw Damaged();
+            throw Damaged(); // InvalidOperationException: "Decoder ran into invalid data" from Brotli
         }
     }
 
@@ -141,9 +144,9 @@ public static class SaveStateFile
                 throw Damaged();
             return new SaveStateHeader(family, sha1, savedAt, app, thumbnail);
         }
-        catch (Exception e) when (e is EndOfStreamException or ArgumentOutOfRangeException)
+        catch (Exception e) when (e is EndOfStreamException or ArgumentOutOfRangeException or FormatException)
         {
-            throw Damaged();
+            throw Damaged(); // FormatException: a garbled length before the app version
         }
     }
 
