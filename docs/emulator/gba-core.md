@@ -243,7 +243,9 @@ Headless runs refuse a `--gba-bios` file that isn't 16 KB.
   loaded when a channel is enabled, and priority DMA0 > 1 > 2 > 3 (a higher channel can cut in between units). Every
   unit goes through the bus, which charges its waitstates and advances time, so the CPU is stalled for the transfer.
   An immediate transfer starts 2 cycles after its enable write. Special timing feeds the sound FIFOs on DMA1 and
-  DMA2 ([Direct Sound](#direct-sound-a-and-b)); DMA3's (video capture) is still a TODO, and DMA0 has none. `LatchedCount`
+  DMA2 ([Direct Sound](#direct-sound-a-and-b)) and does video capture on DMA3: it starts at the start of each of lines
+  2-161 (VCOUNT 2-161), moving the count latched at enable or at the last repeat, and line 162 clears DMA3's enable bit
+  (GBATEK "GBA DMA Transfers"). DMA0 has none. `LatchedCount`
   gives the unit count a channel latched when it was enabled, which the EEPROM uses.
 - **Keypad (`Keypad`):** KEYINPUT is active low; `SetButton` maps the facade's buttons (Right, Left, Up, Down, A, B,
   Select, Start, L, R) to its bits. KEYCNT requests the keypad IRQ when any of (OR) or all of (AND) the selected keys
@@ -272,7 +274,7 @@ line or per pixel.
 - **Forced blank** (DISPCNT bit 7) draws white.
 - **Skipped work:** a background no window shows on a line isn't drawn (its reference point still steps), and the
   sprite pass runs only when sprites show on the line or shape the OBJ window.
-- **Not emulated:** the green swap register is only stored, and DMA3's video capture isn't there.
+- **Not emulated:** the green swap register is only stored.
 
 ## Saves
 
@@ -483,7 +485,6 @@ and refuses a state made with another game or another BIOS.
 
 ## What is missing
 
-- **Video:** DMA3's video capture.
 - **Sound:** the HLE SoundBias sets the bias at once instead of ramping it; SOUNDBIAS's resolution bits don't change
   the sampling rate.
 - **Clock:** the chip's alarm and interrupt aren't emulated, and its reset keeps the host's time; other GPIO devices

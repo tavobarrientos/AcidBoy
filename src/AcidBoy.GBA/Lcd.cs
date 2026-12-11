@@ -111,6 +111,9 @@ public sealed class Lcd
             if ((_dispStat & VBlankIrq) != 0) _interrupts.Request(GbaInterrupt.VBlank);
             _dma.OnVBlank();
         }
+
+        // DMA3 video capture starts at lines 2-161 and stops at 162 (GBATEK "GBA DMA Transfers").
+        if ((uint)(line - Dma.CaptureFirstLine) <= Dma.CaptureStopLine - Dma.CaptureFirstLine) _dma.OnVideoLine(line);
     }
 
     /// <summary>The LCD registers, the line and the picture drawn so far; the video registers save their own chunk.</summary>

@@ -92,8 +92,34 @@ public sealed class Dma
     /// <summary>The LCD entered HBlank on a visible line: starts the enabled HBlank-timed channels.</summary>
     public void OnHBlank() => TriggerTiming(TimingHBlank);
 
-    // Special timing: DMA1/2 feed the sound FIFOs (RequestFifo) and DMA3 does video capture; on DMA0 it is prohibited.
-    // TODO: DMA3 video capture (lines 2-161), when a game needs it.
+    // Special timing: DMA1/2 feed the sound FIFOs (RequestFifo) and DMA3 does video capture (OnVideoLine); on DMA0 it
+    // is prohibited and never starts.
+
+    /// <summary>The first line a video capture transfer runs on, and the line that stops it.</summary>
+    public const int CaptureFirstLine = 2, CaptureStopLine = 162;
+
+    /// <summary>
+    /// A new line started (VCOUNT is <paramref name="line"/>): DMA3 video capture. GBATEK "GBA DMA Transfers", Video
+    /// Capture Mode: with special timing, DMA3 "is started when VCOUNT=2, it is then repeated each scanline, and it gets
+    /// stopped when VCOUNT=162", working like an HBlank DMA. Each start moves the count latched at enable or at the last
+    /// repeat (games set the repeat bit and the units per line); without the repeat bit the first transfer ends it as any
+    /// transfer would. At line 162 the hardware clears DMA3's enable bit.
+    /// </summary>
+    public void OnVideoLine(int line)
+    {
+        const int ch = 3;
+        ushort control = _control[ch];
+        if ((control & Enable) == 0 || TimingOf(control) != TimingSpecial) return;
+        if (line == CaptureStopLine)
+        {
+            _control[ch] = (ushort)(control & ~Enable);
+            _active &= ~(1 << ch);
+            return;
+        }
+        if (line < CaptureFirstLine || line >= CaptureStopLine) return;
+        Activate(ch);
+        Run();
+    }
 
     /// <summary>
     /// A sound FIFO ran low (GBATEK "GBA Sound Channel A and B - DMA Sound"): starts DMA1 or DMA2 if it is enabled

@@ -346,4 +346,71 @@ public class DmaTests
         Assert.Equal(Access.NonSequential, _bus.Writes[first + 2].Access);
         Assert.Equal(0, _io.Read16(Reg(3, 10)) & Enable);
     }
+
+    private const ushort Special = 0x3000;
+
+    [Fact]
+    public void Video_Capture_Moves_One_Line_On_Each_Of_Lines_2_To_161_And_Is_Stopped_At_162()
+    {
+        // Through the LCD: the capture runs at the start of each line, from VCOUNT 2 to 161, then line 162 clears DMA3's enable.
+        var lcd = new Lcd(_scheduler, _io, _interrupts, _dma, new byte[0x400], new byte[0x18000], new byte[0x400]);
+        var lines = new List<int>();
+        Setup(3, 0x0200_0000, 0x0600_0000, 4, Enable | Special | Repeat | DestReload);
+
+        for (int cycle = 0; cycle < Lcd.CyclesPerLine * Lcd.Lines; cycle++)
+        {
+            int before = _bus.Writes.Count;
+            _scheduler.Advance(1);
+            if (_bus.Writes.Count > before && !lines.Contains(lcd.VCount)) lines.Add(lcd.VCount);
+        }
+
+        Assert.Equal(Enumerable.Range(2, 160), lines);
+        Assert.Equal(160 * 4, _bus.Writes.Count);
+        Assert.All(_bus.Writes, w => Assert.InRange(w.Address, 0x0600_0000u, 0x0600_0006u)); // the destination reloads
+        Assert.Equal(0, _io.Read16(Reg(3, 10)) & Enable);
+    }
+
+    [Fact]
+    public void Video_Capture_Starts_At_Line_2_Not_Before()
+    {
+        Setup(3, 0x0200_0000, 0x0300_0000, 2, Enable | Special | Repeat);
+        _dma.OnVideoLine(1);
+        Assert.Empty(_bus.Writes);
+        _dma.OnVideoLine(2);
+        Assert.Equal(2, _bus.Writes.Count);
+
+        _bus.Writes.Clear();
+        _dma.OnVideoLine(161);
+        Assert.Equal(2, _bus.Writes.Count);
+        Assert.NotEqual(0, _io.Read16(Reg(3, 10)) & Enable);
+
+        _dma.OnVideoLine(162);
+        Assert.Equal(0, _io.Read16(Reg(3, 10)) & Enable);
+        _dma.OnVideoLine(2);
+        Assert.Equal(2, _bus.Writes.Count);
+    }
+
+    [Fact]
+    public void Video_Capture_Without_Repeat_Runs_Once()
+    {
+        Setup(3, 0x0200_0000, 0x0300_0000, 2, Enable | Special);
+        _dma.OnVideoLine(2);
+        _dma.OnVideoLine(3);
+        Assert.Equal(2, _bus.Writes.Count);
+        Assert.Equal(0, _io.Read16(Reg(3, 10)) & Enable);
+    }
+
+    [Fact]
+    public void Special_Timing_On_Dma0_To_2_Does_Not_Start_On_Video_Lines()
+    {
+        Setup(0, 0x0200_0000, 0x0300_0000, 2, Enable | Special | Repeat);
+        Setup(1, 0x0200_0000, 0x0300_0000, 2, Enable | Special | Repeat);
+        Setup(2, 0x0200_0000, 0x0300_0000, 2, Enable | Special | Repeat);
+
+        for (int line = 0; line < Lcd.Lines; line++) _dma.OnVideoLine(line);
+
+        Assert.Empty(_bus.Writes);
+        Assert.NotEqual(0, _io.Read16(Reg(0, 10)) & Enable);
+        Assert.NotEqual(0, _io.Read16(Reg(1, 10)) & Enable);
+    }
 }
