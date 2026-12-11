@@ -31,6 +31,7 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Recent ROMs | The last 10 games |
 | Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)). Game Boy games only: the item is off while a Game Boy Advance game runs (unless a link is still open, to reach Disconnect), and loading a GBA game closes any link |
 | Save state... / Load state... | The game's slots with a picture and the date each was saved (Load state also lists Auto). Off while linked ([Save states](save-states.md)) |
+| Export state... / Import state... | Copy a filled slot to a folder (it starts in the last export folder, `StatesExportFolder` in `settings.json`, or Documents) as `<game> - slot N - <date>.state`, or put a `.state` file of this game into a slot 1-9, asking before replacing one. Dropping a `.state` file on the window imports it too. Import is off while linked; neither loads anything ([Moving states between devices](save-states.md#moving-states-between-devices)) |
 | Online... | AcidBoy Online ([Online client](online-client.md)). A Game Boy Advance game isn't shown to the lobby and can't be challenged |
 | Settings | Below |
 

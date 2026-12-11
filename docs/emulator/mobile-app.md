@@ -86,6 +86,11 @@ Files the emulator can't run are refused with the reason, such as an unsupported
   **Auto**, the state written when you last left the game, and asks before loading. The game carries on once it is
   done. States are off (the buttons are grayed out, with the reason) while the link cable is plugged in or during an
   online match. See [Save states](save-states.md).
+- **Moving states between devices:** each filled slot has an **Export** button that opens the share sheet with the
+  state file (`<game> - slot N - <date>.state`), to save it to your files or send it to a computer. **Load state**
+  ends with **Import state...**: pick a `.state` file of this game, then a slot (replacing a filled one asks first);
+  it shows in the list, ready to load. The desktop app reads and writes the same files. See
+  [Moving states between devices](save-states.md#moving-states-between-devices).
 - **Resume where you left off:** leaving a game, with **Quit to library** or by switching away from the app, saves
   its state in the Auto slot. Opening the game again asks **Resume** or **Start fresh**; Resume loads that state
   before the game starts. Switching away while another page (Settings, Skins) is open over the game, or while
@@ -386,7 +391,10 @@ flowchart TB
 - **Save states:** `PlayPage` keeps a `SaveStateStore` for the game in `GameLibrary.StatesFolder`, and `StatesPage`
   lists its slots. `EmulatorHost.SaveStateAsync` and `LoadStateAsync` take or apply the state between frames, under
   the emulation lock, also while paused, and read and write the file off that lock. The auto state is written as the
-  game is left, after the `.sav`, and loaded before the first frame when the player chooses Resume.
+  game is left, after the `.sav`, and loaded before the first frame when the player chooses Resume. Export copies a
+  slot into `FileSystem.CacheDirectory/exported-states/` under `SaveStateStore.SuggestedName` and hands it to
+  `Share.Default.RequestAsync` (MAUI Essentials adds its own `FileProvider` on Android; iOS needs no `Info.plist`
+  key); Import copies the picked file into the cache, checks it with `SaveStateStore.Check`, then `Import`s it.
 - **Audio:** Android streams 48 kHz float samples to an `AudioTrack`; iOS pulls them from an `AVAudioEngine`
   source node in the Ambient category.
 - **Effects:** `ScreenEffects` is the desktop's video-effects shader ported to SkSL (a SkiaSharp runtime effect),
