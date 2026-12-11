@@ -168,6 +168,7 @@ public sealed class StateSharingTests : IDisposable
 
         browser.Items[1].Activate!();
         Assert.Equal(["..", "(no states or folders here)"], browser.Items.Select(i => i.Label));
+        Assert.Equal(0, browser.Selected); // on the way back up, not on the placeholder
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
