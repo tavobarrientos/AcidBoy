@@ -93,6 +93,8 @@ internal sealed class Settings
     public bool AutoResume { get; set; } = true;
     /// <summary>Where save states go, one folder per game; empty: <c>states</c> next to the settings file.</summary>
     public string StatesFolder { get; set; } = "";
+    /// <summary>The folder states were last exported to (to move them to another device); empty: the Documents folder.</summary>
+    public string StatesExportFolder { get; set; } = "";
 
     /// <summary>The folder save states go in (<see cref="StatesFolder"/> or its default).</summary>
     public string StatesRoot(string? settingsPath = null) =>
@@ -205,6 +207,7 @@ internal sealed class Settings
         StateSlot = defaults.StateSlot;
         AutoResume = defaults.AutoResume;
         StatesFolder = defaults.StatesFolder;
+        StatesExportFolder = defaults.StatesExportFolder;
     }
 
     /// <summary>Loads settings, falling back to defaults if the file is missing or unreadable.</summary>
@@ -271,6 +274,7 @@ internal sealed class Settings
         RecentRoms ??= [];
         StateSlot = Math.Clamp(StateSlot, 1, 9);
         StatesFolder = StatesFolder?.Trim() ?? "";
+        StatesExportFolder = StatesExportFolder?.Trim() ?? "";
     }
 
     private void NormalizeServers()

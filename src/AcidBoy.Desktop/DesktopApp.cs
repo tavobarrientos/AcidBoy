@@ -403,7 +403,14 @@ internal sealed class DesktopApp
     {
         if (!Raylib.IsFileDropped()) return;
         string[] files = Raylib.GetDroppedFiles();
-        if (files.Length > 0 && LoadRom(files[0])) _menu.CloseAll();
+        if (files.Length == 0) return;
+        if (Path.GetExtension(files[0]).Equals(".state", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_session is null) ShowMessage("Open the game first, then drop its state.");
+            else OfferImport(files[0]);
+            return;
+        }
+        if (LoadRom(files[0])) _menu.CloseAll();
     }
 
     private bool LoadRom(string path)
@@ -642,6 +649,22 @@ internal sealed class DesktopApp
             Hint = statesBlocked ?? $"Go back to a saved state ({KeyName(InputAction.LoadState)}: the current slot)",
             Enabled = () => _session is not null && _states.Blocked(StatesLinked) is null,
             Activate = () => _menu.Push(CreateStateMenu(save: false)),
+        });
+        string? exportBlocked = _session is null ? null : _states.Blocked(linked: false);
+        main.Items.Add(new MenuItem
+        {
+            Label = "Export state...",
+            Hint = exportBlocked ?? "Copy a state to a folder, to load it on another computer or your phone",
+            Enabled = () => _session is not null && _states.Blocked(linked: false) is null,
+            Activate = () => _menu.Push(CreateExportMenu()),
+        });
+        main.Items.Add(new MenuItem
+        {
+            Label = "Import state...",
+            Hint = statesBlocked ?? "Put a .state file of this game, from another computer or your phone, into a slot (or drop it on the window)",
+            Enabled = () => _session is not null && _states.Blocked(StatesLinked) is null,
+            Activate = () => _menu.Push(new FileBrowserScreen(_states.ExportFolder(), OfferImport, "Import state",
+                [".state"], "(no states or folders here)")),
         });
         main.Items.Add(new MenuItem
         {
@@ -999,6 +1022,92 @@ internal sealed class DesktopApp
         if (!save && shown.Count > 0 && !screen.Items[screen.Selected].IsEnabled)
             screen.Selected = Math.Max(shown.FindIndex(s => s.Header is not null), 0);
         return screen;
+    }
+
+    /// <summary>Export: the filled slots, then a folder (the last one used, or Documents).</summary>
+    private MenuScreen CreateExportMenu()
+    {
+        var shown = (_states.Store?.List() ?? []).ToList();
+        var screen = new StateSlotsScreen("Export state", index => shown[index].Header, _states.Describe);
+        foreach (var entry in shown)
+        {
+            int slot = entry.Slot;
+            screen.Items.Add(new MenuItem
+            {
+                Label = slot == SaveStateStore.AutoSlot ? "Auto" : $"Slot {slot}",
+                Value = () => entry.Header is { } header ? _states.Describe(header.SavedAt) : "Empty",
+                Hint = entry.Header is null ? null : "Choose the folder to copy it to",
+                Enabled = () => entry.Header is not null,
+                Activate = () => _menu.Push(FileBrowserScreen.ChooseFolder(_states.ExportFolder(), folder =>
+                {
+                    _menu.CloseAll();
+                    var (exported, message) = _states.Export(slot, folder);
+                    if (exported) _settings.Save();
+                    _toasts.Show(message, 8);
+                }, $"Export {(slot == SaveStateStore.AutoSlot ? "the auto state" : $"slot {slot}")} to")),
+            });
+        }
+        screen.Selected = Math.Max(shown.FindIndex(s => s.Header is not null), 0);
+        return screen;
+    }
+
+    /// <summary>Import: checks the file, then asks for a slot (1-9), warning before one is replaced. Doesn't load it.</summary>
+    private void OfferImport(string path)
+    {
+        var (imported, problem) = _states.CheckImport(path, StatesLinked);
+        if (imported is null)
+        {
+            _toasts.Show(problem, 8);
+            return;
+        }
+        var shown = (_states.Store?.List() ?? []).Where(s => s.Slot != SaveStateStore.AutoSlot).ToList();
+        var screen = new StateSlotsScreen($"Import {Path.GetFileName(path)} into", index => shown[index].Header, _states.Describe);
+        foreach (var entry in shown)
+        {
+            int slot = entry.Slot;
+            screen.Items.Add(new MenuItem
+            {
+                Label = $"Slot {slot}",
+                Value = () => entry.Header is { } header ? _states.Describe(header.SavedAt) : "Empty",
+                Hint = entry.Header is null ? $"Import the state saved {_states.Describe(imported.SavedAt)} here"
+                    : "Import here, replacing this state",
+                Activate = () =>
+                {
+                    if (entry.Header is null) ImportInto(path, slot);
+                    else _menu.Push(ConfirmReplace(path, slot, entry.Header));
+                },
+            });
+        }
+        int empty = shown.FindIndex(s => s.Header is null);
+        screen.Selected = empty >= 0 ? empty : 0;
+        OpenMenu(screen);
+    }
+
+    private MenuScreen ConfirmReplace(string path, int slot, SaveStateHeader old)
+    {
+        var confirm = new MenuScreen($"Replace slot {slot}?");
+        confirm.Items.Add(new MenuItem
+        {
+            Label = "Replace it",
+            Hint = $"The state saved {_states.Describe(old.SavedAt)} in slot {slot} is lost",
+            Activate = () => ImportInto(path, slot),
+        });
+        confirm.Items.Add(new MenuItem { Label = "Cancel", Activate = _menu.Pop });
+        confirm.Selected = 1;
+        return confirm;
+    }
+
+    private void ImportInto(string path, int slot)
+    {
+        _menu.CloseAll();
+        var (imported, message) = _states.Import(path, slot, StatesLinked);
+        if (imported)
+        {
+            _settings.StateSlot = slot; // the load hotkey loads it now
+            _settings.Save();
+            message += $" ({KeyName(InputAction.LoadState)} loads it)";
+        }
+        _toasts.Show(message, 8);
     }
 
     // ------------------------------------------------------------------ link cable

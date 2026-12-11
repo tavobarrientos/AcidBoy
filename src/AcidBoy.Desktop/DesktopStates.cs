@@ -107,6 +107,81 @@ internal sealed class DesktopStates(Settings settings, TimeProvider? time = null
     }
 
     /// <summary>
+    /// The folder exports start in: the last one used (<see cref="Settings.StatesExportFolder"/>) while it exists, else
+    /// the Documents folder (the home folder where there is none).
+    /// </summary>
+    public string ExportFolder()
+    {
+        if (settings.StatesExportFolder is { Length: > 0 } last && Directory.Exists(last)) return last;
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        return documents.Length > 0 && Directory.Exists(documents) ? documents : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    }
+
+    /// <summary>
+    /// Copies a slot's file into <paramref name="folder"/> under <see cref="SaveStateStore.SuggestedName"/>, to move it to
+    /// another device, and remembers the folder (the caller saves the settings). Allowed while linked: nothing is loaded.
+    /// </summary>
+    public (bool Exported, string Message) Export(int slot, string folder)
+    {
+        if (Blocked(linked: false) is { } reason) return (false, reason);
+        if (Store!.Header(slot) is not { } header)
+            return (false, slot == SaveStateStore.AutoSlot ? "There is no automatic state." : $"State slot {slot} is empty.");
+        string name = SaveStateStore.SuggestedName(slot, Session!.DisplayName, TimeZoneInfo.ConvertTime(header.SavedAt, _time.LocalTimeZone));
+        string path = Path.Combine(folder, name);
+        string temp = path + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                Store.Export(slot, stream);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception e) when (e is StateException or IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            return (false, $"Could not export the state: {e.Message}");
+        }
+        settings.StatesExportFolder = folder;
+        return (true, $"Exported to {path}");
+    }
+
+    /// <summary>
+    /// Checks a state file before asking which slot to import it into: its header when it is a sound state of the open
+    /// game, else null and why.
+    /// </summary>
+    public (SaveStateHeader? Header, string Message) CheckImport(string path, bool linked)
+    {
+        if (Blocked(linked) is { } reason) return (null, reason);
+        try
+        {
+            return (Store!.Check(path), "");
+        }
+        catch (StateException e)
+        {
+            return (null, e.Message);
+        }
+    }
+
+    /// <summary>Imports a state file into a slot (replacing what was there); it isn't loaded. Refused while linked, like loading.</summary>
+    public (bool Imported, string Message) Import(string path, int slot, bool linked)
+    {
+        if (Blocked(linked) is { } reason) return (false, reason);
+        try
+        {
+            using (var stream = File.OpenRead(path))
+                Store!.Import(stream, slot);
+            return (true, $"Imported {Path.GetFileName(path)} into slot {slot}");
+        }
+        catch (StateException e)
+        {
+            return (false, e.Message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return (false, $"Can't read the state file: {e.Message}");
+        }
+    }
+
+    /// <summary>
     /// Writes the auto slot when a game closes, if <see cref="Settings.AutoResume"/> is on and states can be used.
     /// Problems go to the console only (the game is closing).
     /// </summary>
