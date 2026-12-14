@@ -86,7 +86,7 @@ public sealed class PlayPage : ContentPage
         _host = new EmulatorHost(session, AudioSinks.SampleRate);
         _host.LinkClosed += OnLinkClosed;
         _link = new LinkManager(_host);
-        if (CanLink)
+        if (CanPlayOnline)
         {
             // AcidBoy Online shows this game to the lobby while the page is open, and challenges reach the player here.
             Online.Client.SetGame(new GameInfo(session.DisplayName, Convert.ToHexStringLower(session.RomSha1)));
@@ -241,7 +241,7 @@ public sealed class PlayPage : ContentPage
 #if ACIDBOY_AUTOMATION
         AutomationHub.Unregister(this);
 #endif
-        if (CanLink)
+        if (CanPlayOnline)
         {
             Online.Client.ChallengeReceived -= OnChallengeReceived;
             Online.Client.MatchReady -= OnMatchReady;
@@ -304,10 +304,16 @@ public sealed class PlayPage : ContentPage
     private bool Split => _host.Partner is not null;
 
     /// <summary>
-    /// The link cable and AcidBoy Online work with Game Boy games only for now: other games get neither the pause
-    /// menu's buttons nor the lobby.
+    /// The link cable works with Game Boy and Game Boy Advance games: on this phone and over Wi-Fi for both, over
+    /// Bluetooth for Game Boy games only (<see cref="LinkPage"/>).
     /// </summary>
-    private bool CanLink => _host.Session.Core.Family == ConsoleFamily.GameBoy;
+    private bool CanLink => _host.Session.Core.Family is ConsoleFamily.GameBoy or ConsoleFamily.GameBoyAdvance;
+
+    /// <summary>AcidBoy Online works with Game Boy games only for now: other games aren't shown to the lobby.</summary>
+    private bool CanPlayOnline => _host.Session.Core.Family == ConsoleFamily.GameBoy;
+
+    /// <summary>Why the pause menu's Online button is off (games other than Game Boy ones).</summary>
+    internal const string OnlineGameBoyOnly = "AcidBoy Online works with Game Boy games only for now.";
 
     /// <summary>The game has L and R (a Game Boy Advance game): the touch controls and the controllers' shoulders get them.</summary>
     private bool HasShoulders => Buttons.HasShoulders(_host.Session.Core.Family);
@@ -802,6 +808,20 @@ public sealed class PlayPage : ContentPage
         return view;
     }
 
+    /// <summary>The Online button stays in the menu for every linkable game, off with a note for non-Game Boy ones.</summary>
+    private View OnlineOnly(View view)
+    {
+        view.IsEnabled = CanPlayOnline;
+        return view;
+    }
+
+    private Label OnlineNote()
+    {
+        var note = Theme.Text(OnlineGameBoyOnly, 13, soft: true);
+        note.IsVisible = CanLink && !CanPlayOnline;
+        return note;
+    }
+
     private Grid BuildPauseMenu()
     {
         var card = new VerticalStackLayout
@@ -837,11 +857,12 @@ public sealed class PlayPage : ContentPage
                     if (Navigation.NavigationStack.LastOrDefault() is LinkPage) return; // a double tap
                     await Navigation.PushAsync(new LinkPage(_link, _game));
                 })),
-                LinkOnly(Theme.SecondaryButton("Online", async () =>
+                LinkOnly(OnlineOnly(Theme.SecondaryButton("Online", async () =>
                 {
-                    if (Navigation.NavigationStack.LastOrDefault() is OnlinePage) return; // a double tap
+                    if (Navigation.NavigationStack.LastOrDefault() is OnlinePage || !CanPlayOnline) return; // a double tap, or a game that can't play online
                     await Navigation.PushAsync(new OnlinePage(_link));
-                })),
+                }))),
+                OnlineNote(),
                 Theme.SecondaryButton("Settings", async () => await Navigation.PushAsync(new SettingsPage())),
                 Theme.SecondaryButton("Quit to library", async () => await QuitAsync()),
             },

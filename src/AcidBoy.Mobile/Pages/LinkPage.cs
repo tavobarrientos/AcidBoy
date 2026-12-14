@@ -2,6 +2,7 @@ using AcidBoy.Client;
 using AcidBoy.Client.Link;
 using AcidBoy.Mobile.Game;
 using AcidBoy.Mobile.Game.Link;
+using ConsoleFamily = AcidBoy.Core.ConsoleFamily;
 using GamePlatform = AcidBoy.Core.GamePlatform;
 
 namespace AcidBoy.Mobile.Pages;
@@ -67,7 +68,18 @@ public sealed class LinkPage : ContentPage
             },
         };
 
-        if (_link.Ble.IsSupported)
+        if (Family != ConsoleFamily.GameBoy)
+        {
+            // Not yet for Game Boy Advance games: the section shows why, and the radio is never asked for.
+            stack.Children.Add(Section("Bluetooth"));
+            stack.Children.Add(Hint("Game Boy games only for now. Link Game Boy Advance games on this phone or over Wi-Fi."));
+            var host = Theme.SecondaryButton("Host over Bluetooth", () => { });
+            var find = Theme.SecondaryButton("Find a phone over Bluetooth", () => { });
+            host.IsEnabled = find.IsEnabled = false; // not through Connect, which turns its buttons back on
+            stack.Children.Add(host);
+            stack.Children.Add(find);
+        }
+        else if (_link.Ble.IsSupported)
         {
             stack.Children.Add(Section("Bluetooth"));
             stack.Children.Add(Hint("Two phones close together, Android or iPhone, with no network needed."));
@@ -121,8 +133,9 @@ public sealed class LinkPage : ContentPage
 
     private async Task PickSecondGameAsync()
     {
-        // The link cable joins Game Boy games only (an entry without a console is an older Game Boy one).
-        var games = App.Library.Games.Where(g => g.Platform is not GamePlatform.GameBoyAdvance).ToList();
+        // The link cable joins games for the same console (an entry without a console is an older Game Boy one).
+        var family = Family;
+        var games = App.Library.Games.Where(g => FamilyOf(g.Platform) == family).ToList();
         if (games.Count == 0) return;
         string[] names = games.Select(g => g.Sha1 == _game.Sha1 ? $"{g.DisplayName} (this game)" : g.DisplayName).ToArray();
         string? choice = await DisplayActionSheetAsync("Second game", "Cancel", null, names);
@@ -137,7 +150,7 @@ public sealed class LinkPage : ContentPage
             _link.StartLocal(session);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException
-                                       or InvalidOperationException) // not a Game Boy game
+                                       or InvalidOperationException) // not a game for the same console
         {
             await DisplayAlertAsync("Could not load the second game", ex.Message, "OK");
             return;
@@ -256,4 +269,10 @@ public sealed class LinkPage : ContentPage
     }
 
     private static Label Hint(string text) => Theme.Text(text, 13, soft: true);
+
+    /// <summary>The running game's console: the second game must be for it too, and Bluetooth is Game Boy only.</summary>
+    private ConsoleFamily Family => _link.Host.Session.Core.Family;
+
+    private static ConsoleFamily FamilyOf(GamePlatform? platform) =>
+        platform == GamePlatform.GameBoyAdvance ? ConsoleFamily.GameBoyAdvance : ConsoleFamily.GameBoy;
 }
