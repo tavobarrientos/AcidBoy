@@ -1,6 +1,5 @@
 using AcidBoy.Core;
 using AcidBoy.GB.Hardware;
-using AcidBoy.GB.Link;
 
 namespace AcidBoy.GB;
 
@@ -12,7 +11,7 @@ namespace AcidBoy.GB;
 /// </para>
 /// <para>
 /// With a cable, the console that starts a transfer with its internal clock is the master: its
-/// byte is sent to the partner when the transfer starts (<see cref="ISerialLink.TransferStarted"/>)
+/// byte is sent to the partner when the transfer starts (<see cref="ILinkCable.TransferStarted"/>, an 8-bit <see cref="LinkWord"/>)
 /// and the partner's byte is shifted in when the 8 bits are done. The partner (slave) receives the
 /// byte through <see cref="ReceiveFromMaster"/>, which completes its transfer if it was waiting
 /// for an external clock. If the reply has not arrived when the master's transfer ends (network
@@ -40,7 +39,7 @@ public sealed class Serial
     public event Action<byte>? ByteTransferred;
 
     /// <summary>The cable's other end, or null when nothing is plugged in.</summary>
-    public ISerialLink? Link { get; set; }
+    public ILinkCable? Link { get; set; }
 
     /// <summary>
     /// True while a master transfer has finished shifting but the partner's byte has not arrived.
@@ -128,7 +127,7 @@ public sealed class Serial
     /// Unplugs <paramref name="link"/> if it is the attached cable. A master transfer waiting for
     /// a reply completes as if nothing were connected (0xFF).
     /// </summary>
-    public void Disconnect(ISerialLink link)
+    public void Disconnect(ILinkCable link)
     {
         if (!ReferenceEquals(Link, link)) return;
         Link = null;
@@ -167,7 +166,7 @@ public sealed class Serial
         _transferring = true;
         WaitingForLink = false;
         _reply = null;
-        Link?.TransferStarted(_data);
+        Link?.TransferStarted(new LinkWord(_data, 8));
     }
 
     private void Complete(byte incoming)

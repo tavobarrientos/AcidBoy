@@ -15,7 +15,7 @@ public class LinkSteppingTests
     {
         GameBoy master = LinkTests.Create(Transfer(0x42, 0x81));
         GameBoy slave = LinkTests.Create(Transfer(0x99, 0x80));
-        _ = new LocalLink(master.Serial, slave.Serial);
+        _ = new LocalLink(master, slave);
 
         LinkStepping.RunLocalFrame(slave, master); // the slave runs first in each slice, so it is armed in time
         // RunDots stops at instruction boundaries, so each side may overshoot by a few dots.

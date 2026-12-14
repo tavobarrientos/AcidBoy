@@ -5,8 +5,8 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
+using AcidBoy.Core;
 using AcidBoy.GB;
-using AcidBoy.GB.Link;
 
 namespace AcidBoy.Client.Link;
 
@@ -45,7 +45,7 @@ public enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame = 
 /// </para>
 /// Public methods are called from one thread: the desktop's main thread, or <c>EmulatorHost</c>'s emulation thread.
 /// </summary>
-public sealed class NetworkLink : ISerialLink, IDisposable
+public sealed class NetworkLink : ILinkCable, IDisposable
 {
     public const int DefaultPort = 5738;
     /// <summary>
@@ -511,14 +511,14 @@ public sealed class NetworkLink : ISerialLink, IDisposable
     }
 
     /// <summary>Called from inside <see cref="Run"/>'s emulation: stamps the byte with the exact emulated time.</summary>
-    void ISerialLink.TransferStarted(byte data)
+    void ILinkCable.TransferStarted(LinkWord data)
     {
         long time = _localTime + (_running is { } gb ? gb.Bus.ElapsedDots - _sliceStart : 0);
         _lastUse = time;
         Span<byte> message = stackalloc byte[10];
         message[0] = (byte)Message.Transfer;
         BinaryPrimitives.WriteInt64LittleEndian(message[1..], time);
-        message[9] = data;
+        message[9] = (byte)data.Data;
         Write(message);
     }
 

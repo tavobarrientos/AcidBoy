@@ -430,7 +430,7 @@ public sealed class EmulatorHost : IDisposable
     {
         _localLink?.Disconnect();
         _localLink = _partner is { } partner
-            ? new LocalLink(LinkConsole(_session, "link cable").Serial, LinkConsole(partner, "link cable").Serial)
+            ? new LocalLink(LinkConsole(_session, "link cable"), LinkConsole(partner, "link cable"))
             : null;
         _net?.Attach(LinkConsole(_session, "network link"));
     }
