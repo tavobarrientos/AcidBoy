@@ -51,7 +51,7 @@ flowchart LR
 | | [Save states](emulator/save-states.md) | Slots, auto resume, the battery save backup, when states are off, compatibility and the file format |
 | | [Mobile app](emulator/mobile-app.md) | The Android and iOS app: library, touch controls, controllers, link cable, AcidBoy Online, saves, how it's built |
 | | [Mobile skins](emulator/mobile-skins.md) | Choosing and importing skins for the play screen, and the skin pack format |
-| | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 5) |
+| | [Link cable](emulator/link-cable.md) | Local and network link, the lockstep and the wire protocol (version 6) |
 | | [Online client](emulator/online-client.md) | Servers, sign-in, lobby, chat, challenges, friends, match history, records and leaderboards in the emulator (desktop and phones) |
 | | [Win detection](emulator/win-detection.md) | Result trackers for Tetris, Dr. Mario and Pokémon, and how to add a game |
 | Game server | [Server overview](server/overview.md) | Components, configuration, deployment |

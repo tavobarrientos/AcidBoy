@@ -56,9 +56,9 @@ what was read, so fields appended to a chunk don't break older readers. Every pr
 message is for the player. The apps wrap the state in a file with a header and a thumbnail
 (`AcidBoy.Client.SaveStates`); the format is in [Save states](save-states.md).
 
-**What stays Game Boy-only:** the link cable (`Serial`, `LocalLink`, `NetworkLink`, `LinkStepping`) and the
-online result trackers work on the concrete `AcidBoy.GB.GameBoy`. The apps reach them with
-`emulator is GameBoy gb` and offer link and online play only for Game Boy games. So do the headless runner's
+**The link cable** (`LocalLink`, `NetworkLink`, `LinkStepping`) works on any console with a link port (Core's
+`ILinkPort`), both ends the same family. **What stays Game Boy-only:** the online result trackers work on the
+concrete `AcidBoy.GB.GameBoy`, and the apps offer online play only for Game Boy games. So do the headless runner's
 test-ROM checks (Blargg serial output, the Mooneye signature, `--gray`).
 
 ## Accuracy
@@ -150,12 +150,14 @@ differs). `Validate()` rejects inconsistent combinations, such as `TileAttribute
 
 ## Serial port and link cable (`Serial.cs`, `Link/`)
 
-- `ISerialLink.TransferStarted(byte)` is called when the internally clocked side (the master) starts a transfer.
+- `GameBoy` is an `ILinkPort` (Core's link contract) through `Serial`: 8-bit `LinkWord`s, and `RunCycles` is
+  `RunDots`, which stops at the first instruction boundary past the limit.
+- The cable's `ILinkCable.TransferStarted` is called when the internally clocked side (the master) starts a transfer.
 - The partner answers through `Serial.ReceiveFromMaster(byte)`, which returns its SB and completes
   its transfer only if it was armed with the external clock.
 - The master gets the answer through `SetReply(byte)`. If it hasn't arrived when the 8 bits are done,
   `WaitingForLink` pauses the console until it does.
-- `LocalLink` wires two consoles in one process together. Transfers move whole bytes; individual bits are not clocked.
+- `LocalLink(parent, child)` wires two consoles of the same family in one process together (any `ILinkPort`). Transfers move whole bytes; individual bits are not clocked.
 
 The network link built on this is described in [Link cable](link-cable.md).
 
