@@ -220,10 +220,18 @@ public sealed class Sio
 
         if (mode == SioMode.Multiplayer)
         {
-            // Busy is read-only, except that the parent's write of 1 starts a transfer.
-            _control = (ushort)((merged & ~Start) | (old & Start));
-            if (oldMode != SioMode.Multiplayer) TransferRequests++;
-            if (startWritten && (old & Start) == 0 && Cable is not null && PlayerId == 0) StartMaster();
+            // Busy is read-only, except that the parent's write of 1 starts a transfer. Coming from another mode, the
+            // start bit there (a Normal transfer, armed or running) is not a Multiplayer busy bit.
+            bool entering = oldMode != SioMode.Multiplayer;
+            if (entering && _transfer == Transfer.Master) CancelMaster();
+            ushort busy = entering ? (ushort)0 : (ushort)(old & Start);
+            _control = (ushort)((merged & ~Start) | busy);
+            if (entering) TransferRequests++;
+            if (startWritten && busy == 0 && Cable is not null && PlayerId == 0)
+            {
+                TransferRequests++;
+                StartMaster();
+            }
             ReportMode();
             return;
         }
