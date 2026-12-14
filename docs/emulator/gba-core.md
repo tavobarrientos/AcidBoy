@@ -537,8 +537,8 @@ and refuses a state made with another game or another BIOS.
 - **Timing:** Stop has no low-power state.
 - **Serial port:** UART, General Purpose and JOY Bus modes move no data (so no GameCube link), MultiBoot fails,
   the cable carries two players, not four, and the Wireless Adapter isn't emulated.
-- **Apps:** the link cable and AcidBoy Online stay Game Boy-only. The desktop turns its Link cable item off while a GBA
-  game runs (except to disconnect) and closes any link when one loads; the mobile app hides both for GBA games.
+- **Apps:** GBA games link in one app and over LAN/Wi-Fi, but Bluetooth and AcidBoy Online stay Game Boy-only
+  (the options are shown grayed out for GBA games).
 
 ## Test ROMs
 
