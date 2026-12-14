@@ -111,7 +111,7 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
 ### GBA core (`src/AcidBoy.GBA`)
 
 The Game Boy Advance core (namespace `AcidBoy.GBA`) depends only on the facade and is platform independent: `GbaCore`
-implements `IEmulatorCore`, `GameBoyAdvance` implements `IEmulator` and `IMemoryInspector`, `GbaCartridge` implements
+implements `IEmulatorCore`, `GameBoyAdvance` implements `IEmulator`, `IMemoryInspector` and `ILinkPort`, `GbaCartridge` implements
 `IGameMedia` (`HasBattery` when there is a save chip or a clock, so the apps write `.sav` files). `InternalsVisibleTo` exposes its
 internals to the tests. It plays games with sound, saves and the cartridge clock (Emerald runs through a new game to an
 in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
@@ -122,10 +122,13 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   - `Scheduler.Now` counts 16.78 MHz cycles. The bus calls `Advance` (inlined; it rescans the slots only when the
     next event moves) with each access's cost, and the CPU reports internal cycles through `IArmBus.Idle`.
   - Components schedule their next event in one slot per `EventId` (LCD HBlank and line end, timer overflows, DMA
-    starts, the mixer's sample, the PSG's frame sequencer); handlers get how late they run and reschedule from the
-    due time. Nothing allocates per event.
+    starts, the mixer's sample, the PSG's frame sequencer, a serial transfer's end, `RunCycles`' limit, last); handlers
+    get how late they run and reschedule from the due time. Nothing allocates per event. New events go at the end
+    (ties run in `EventId` order); `SCHD` v1 states load into the prefix.
   - Timers are computed lazily from their start cycle; only overflows are events.
-  - `GameBoyAdvance.RunFrame()` steps the CPU until the LCD enters VBlank (`Lcd.FrameCompleted`), or 280,896 cycles.
+  - `GameBoyAdvance.RunFrame()` steps the CPU until the LCD enters VBlank (`Lcd.FrameCompleted`), or 280,896 cycles,
+    or `WaitingForLink`. `RunCycles(n)` (the link's slices) stops at the `RunLimit` event, so halts and the idle-loop
+    skip stop there too; while sliced, `FrameBuffer` is a copy taken at each VBlank.
 - **`IArmBus` is the CPU's only view of the system.** 8/16/32-bit reads and writes take an `Access`
   (`NonSequential`/`Sequential` plus `Code` for fetches) and charge their own waitstates; plus `Idle`, `IrqLine`
   (IME and IE & IF), `WakeLine` (IE & IF, ends a halt) and `IdleUntilNextEvent`. `GbaBus` and the tests' flat
@@ -185,7 +188,16 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
 - **Save states:** `GameBoyAdvance` implements `ISaveStates`. A component's state lives in its Save/Load; adding a
   field means adding it there and bumping that chunk's version. States restore in place (scheduled events included),
   never by replaying IO writes.
-- **Not there yet:** the serial port (GBA link cable).
+- **Serial port (`Sio`, GBATEK "GBA Communication Ports"):** SIODATA32/SIOMULTI0-3, SIOCNT, SIOMLT_SEND/SIODATA8 and
+  RCNT; Normal 8/32 (internal clock 256 KHz / 2 MHz, external clock armed as `Listening`) and Multiplayer with two
+  players (0xFFFF for units 2-3; 36 bits at the baud rate). The master calls `Cable.TransferStarted` last (a local
+  cable answers re-entrantly); ends, busy and the IRQ happen in `EventId.Serial`; bits run out with no reply →
+  `WaitingForLink`. No cable = nothing plugged in (SI high, SD low, Multiplayer start ignored, internal clock shifts
+  in ones). The cable can't see the partner's mode: SD is high whenever one is plugged. UART/JOY Bus keep their
+  registers and log once; JOY Bus registers stay plain IO. State chunk `SIO ` (read with `TryOpenChunk`; older
+  states take the registers from plain IO). Emerald writes these registers at boot (wireless adapter and JOY Bus
+  probes), so check the golden output after any change.
+- **Not there yet:** UART, JOY Bus, MultiBoot, more than two players.
 - **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
   `ArmAsm` encoding instructions, component tests through the scheduler and IO table, console tests on ROMs from
   `GbaTestRoms.Create` (header without logo bytes, ARM code at 0x080000C0 or Thumb code at 0x080000C8 behind a `bx` stub). `CpuSingleStepTests` runs the

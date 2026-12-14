@@ -111,7 +111,9 @@ The scheduler is the system clock: `Now` counts 16.78 MHz cycles since power-on.
 calls `Advance` with each access's cost, and components schedule their next event instead:
 
 - **One slot per `EventId`:** `LcdHBlank`, `LcdLineEnd`, `Timer0` to `Timer3`, `Dma`, `AudioSample` (the mixer,
-  every 512 cycles) and `PsgFrame` (the PSG's 512 Hz frame sequencer); `Irq` is declared but not used yet. Scheduling or moving an event writes its slot; the next event is found by scanning the slots (only when the next
+  every 512 cycles), `PsgFrame` (the PSG's 512 Hz frame sequencer), `Serial` (a serial transfer ends) and`
+  `RunLimit` (the end of a `RunCycles` slice, last so the events due at the same cycle run first); `Irq` is declared
+  but not used yet. Scheduling or moving an event writes its slot; the next event is found by scanning the slots (only when the next
   event moves; `Advance` itself is inlined), so nothing is allocated.
 - **Lateness:** a handler gets how many cycles late it runs, so periodic events reschedule from the time they were due
   (`Now - late + period`) and don't drift.
@@ -174,12 +176,14 @@ Registers nobody owns read back what was last written, like plain memory. This t
 | 0x0A0-0x0A6 | FIFO_A, FIFO_B (write-only) | `DirectSound` |
 | 0x0B0-0x0DE | DMA0-3 SAD, DAD (write-only), CNT_L (write-only), CNT_H | `Dma` |
 | 0x100-0x10E | TM0-3 CNT_L (counter / reload) and CNT_H | `Timers` |
+| 0x120-0x12A | SIODATA32 / SIOMULTI0-3, SIOCNT, SIODATA8 / SIOMLT_SEND | `Sio` |
 | 0x130, 0x132 | KEYINPUT (read-only), KEYCNT | `Keypad` |
+| 0x134 | RCNT | `Sio` |
 | 0x200, 0x202, 0x208 | IE, IF (write 1 to clear), IME | `InterruptController` |
 | 0x204 | WAITCNT | `GbaBus` |
 | 0x300 | POSTFLG (low byte), HALTCNT (high byte) | `InterruptController` |
 
-Everything else, such as the serial port's registers, is plain storage until the components that use it arrive.
+Everything else, such as the JOY Bus registers (0x140-0x15A), is plain storage until the components that use it arrive.
 
 ## BIOS: `GbaBios`
 
@@ -219,7 +223,7 @@ CPU at 0x08000000 in ARM state. The CPU's `SwiHandler` is set to `HleBios`, whic
 | 0x19 | SoundBias | Ramps SOUNDBIAS's level to 0x000 or 0x200 in steps of 2, writing the register and spending 32 cycles per step (the BIOS's delay count of 8, at 4 cycles a loop), so the mixer hears each level. The step and the cycles are assumptions: GBATEK gives only the delay count |
 | 0x1A-0x1E, 0x28, 0x29 | The BIOS sound driver | No-ops that log once: games bring their own driver |
 | 0x1F | MidiKey2Freq | rate / 2^((180 - key - fine / 256) / 12), reading the rate without BIOS protection as the real one does |
-| 0x25 | MultiBoot | Returns 1 (failed): there is no link cable to boot a slave over |
+| 0x25 | MultiBoot | Returns 1 (failed): booting a slave over the cable isn't emulated |
 
 The decompression functions take the source and destination in r0 and r1 (BitUnPack its info in r2) and, like
 CpuSet, do nothing when the source is in the BIOS. The "WRAM" variants write bytes; the "VRAM" ones write halfwords,
@@ -263,6 +267,35 @@ Headless runs refuse a `--gba-bios` file that isn't 16 KB.
   has the VBlank, HBlank and VCount flags and IRQ enables, and VCOUNT the current line. The HBlank DMA runs on
   visible lines only, the VBlank DMA on line 160, where the frame also ends (`FrameCompleted`).
 
+## Serial port: `Sio`
+
+`Sio` follows GBATEK "GBA Communication Ports". The mode comes from RCNT bits 14-15 and SIOCNT bits 12-13. It is the
+console's end of the link cable: `GameBoyAdvance` implements the facade's `ILinkPort`, and the link code in
+`AcidBoy.Client` moves `LinkWord`s between two consoles through it.
+
+| Mode | What happens |
+|---|---|
+| Normal, internal clock | Setting the start bit sends SIODATA8 or SIODATA32 to the cable (`ILinkCable.TransferStarted`). The transfer ends after 8 or 32 bits at 256 KHz (64 cycles a bit) or 2 MHz (8 cycles), with the partner's word in the data register. |
+| Normal, external clock | The start bit arms the port (`Listening`). When the partner clocks a word in (`Receive`), the port answers its own word and ends 8 or 32 bits at 256 KHz later. |
+| Multiplayer | Only the parent (`PlayerId` 0, SI low) can start. Every unit gets busy and SIOMULTI0-3 reset to 0xFFFF; at the end each holds the parent's word, the child's and 0xFFFF for the absent units 2 and 3, with its ID in bits 4-5. The time is 36 bits (18 per unit, GBATEK "Transmission Time") at the baud rate: 5242 cycles at 115200 bps. GBATEK calls the delay between units and the final timeout unknown, so they aren't counted. |
+| UART, General Purpose, JOY Bus | The registers keep their values; no data moves. Choosing UART or JOY Bus logs once. |
+
+- **Completion** (the data registers, the start or busy bit clearing and the serial IRQ when SIOCNT bit 14 is set)
+  happens in the `Serial` event, so the idle-loop skip sees it as an event.
+- **Waiting for the partner:** a master whose bits run out before the reply (`SetReply`) sets `WaitingForLink`;
+  `RunFrame` and `RunCycles` stop until the reply or `Disconnect`, and the transfer ends at the next event check. A
+  reply that comes first (a local cable answers inside `TransferStarted`) is kept for the end.
+- **No cable** is a console with nothing plugged in: SI reads high, so a Multiplayer console is a child whose start
+  bit does nothing, SD reads low, an internal-clock Normal transfer shifts in ones, and an external-clock one never
+  ends.
+- **What the cable can't tell:** a port can't see the partner's mode, so SD ("all ready") reads high whenever a cable
+  is plugged, and Normal mode's SI (the partner's SO) reads low. A partner not in a matching mode answers all ones,
+  as a missing unit would.
+- **`RunCycles`** schedules the `RunLimit` event and steps until it runs, so neither a halt nor a skipped idle loop
+  runs past it; the instruction under way finishes, so a slice can end a few cycles late, and the cycles returned say
+  how many ran. Frames still end at VBlank: while the console runs in slices, `FrameBuffer` is a copy of the last
+  completed frame, so a frame built from slices shows what `RunFrame` would.
+- **`TransferRequests`** counts start bits set from 0 and entries into Multiplayer mode (the network link's "in use").
 ## Video: `Ppu` (`Video/`)
 
 `Lcd` keeps the timing and calls `Ppu.RenderLine` at each visible line's HBlank, then `Ppu.OnVBlank` at line 160. Each
@@ -489,7 +522,11 @@ and refuses a state made with another game or another BIOS.
 - A component's state lives in its own save and load code. Adding a field means adding it there and bumping that
   chunk's version.
 - States are restored in place, into a console built from the same game and options. They never replay IO writes,
-  which could start DMA or timers. Scheduled events are saved with their due cycles.
+  which could start DMA or timers. Scheduled events are saved with their due cycles ("SCHD" v2; a v1 state, from
+  before the serial events, loads with them unscheduled).
+- The serial port's "SIO " chunk holds its registers and the transfer under way, but not the partner's reply: a
+  state loads with no cable, so such a transfer ends as with nothing plugged in. A state without the chunk (phases 7
+  and 8) takes the registers from the plain IO values the game wrote there.
 
 ## What is missing
 
@@ -497,7 +534,9 @@ and refuses a state made with another game or another BIOS.
   estimates.
 - **Clock:** the chip's alarm and interrupt aren't emulated, and its reset keeps the host's time; other GPIO devices
   (solar sensor, rumble, gyro) aren't emulated.
-- **Timing:** Stop has no low-power state; the serial port is not emulated, so there is no GBA link cable.
+- **Timing:** Stop has no low-power state.
+- **Serial port:** UART, General Purpose and JOY Bus modes move no data (so no GameCube link), MultiBoot fails,
+  the cable carries two players, not four, and the Wireless Adapter isn't emulated.
 - **Apps:** the link cable and AcidBoy Online stay Game Boy-only. The desktop turns its Link cable item off while a GBA
   game runs (except to disconnect) and closes any link when one loads; the mobile app hides both for GBA games.
 
@@ -594,6 +633,10 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GBA."
 - **GPIO and clock tests** (`GpioTests`, `RtcTests`) drive the port through the bus addresses and the clock the way
   games do (MSB-first commands, LSB-first data) with a fake `TimeProvider`: reset, control, BCD date and time in 12-
   and 24-hour modes, setting the time, invalid dates, detection and `Peek`.
+- **Serial tests** (`SioTests`) link two consoles through a small in-test cable that answers like the local link
+  (or holds the word, like a slow network): Normal 8/32 with both clocks, Multiplayer words, IDs and time per baud
+  rate, IRQs, no cable, `WaitingForLink` with a late reply and unplugging, and `RunCycles` stopping at its limit
+  while halted and in a skipped idle loop, with sliced frames matching `RunFrame`'s.
 - **Video tests** (`VideoRegistersTests`, `BackgroundRendererTests`, `SpriteRendererTests`, `CompositorTests`,
   `PpuTests`) build VRAM, OAM and palette data in code and check RGBA pixels.
 - **Console tests** (`GameBoyAdvanceTests`, `IntegrationBiosTests`) run whole consoles on ROMs from
