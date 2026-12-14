@@ -19,7 +19,7 @@ public class LinkPortTests
     /// A console whose parent starts one transfer at <see cref="StartAt"/> that takes <see cref="Duration"/> cycles,
     /// and whose child listens from power-on. Like a GBA in Multiplayer mode, it stops exactly at the cycle asked.
     /// </summary>
-    internal sealed class FakePort(LinkWord send, long startAt = -1) : ILinkPort
+    internal class FakePort(LinkWord send, long startAt = -1) : ILinkPort
     {
         public const long PerSecond = 1_000_003, PerFrame = 16_661;
         public const long Duration = 3_000;
@@ -94,6 +94,23 @@ public class LinkPortTests
             Received = word;
             Completed++;
         }
+    }
+
+    /// <summary>A <see cref="FakePort"/> that says it is a Game Boy Advance, as the network link learns families from emulators.</summary>
+    private sealed class FakeAdvance() : FakePort(LinkWord.Idle(16)), IEmulator
+    {
+        public IGameMedia Media => throw new NotSupportedException();
+        public ConsoleFamily Family => ConsoleFamily.GameBoyAdvance;
+        public int FrameWidth => 240;
+        public int FrameHeight => 160;
+        public ReadOnlySpan<uint> FrameBuffer => [];
+        public ScreenArea ScreenArea => new(0, 0, 240, 160);
+        public double FramesPerSecond => 60;
+        public int MaxPlayers => 1;
+        public void SetButton(int player, Button button, bool pressed) { }
+        public void RunFrame() => RunCycles(CyclesPerFrame);
+        public IAudioSource Audio => throw new NotSupportedException();
+        public ColorCorrection ColorCorrection => ColorCorrection.None;
     }
 
     private static void WaitFor(Func<bool> condition, params NetworkLink[] links)
@@ -217,6 +234,27 @@ public class LinkPortTests
         Assert.Equal(LinkState.Closed, host.State);
         Assert.Contains("Game Boy Advance", host.Error);
         Assert.Null(gb.Serial.Link);
+    }
+
+    [Fact]
+    public void Attaching_A_Game_Announces_Its_Family_Again_So_Two_Families_Never_Link()
+    {
+        // Both sides connect with no game, so the first Hellos say nothing about the family.
+        var (host, join) = StreamLinks(null, null);
+        using var owned1 = host;
+        using var owned2 = join;
+        WaitFor(() => host.PeerTitle is not null && join.PeerTitle is not null, host, join);
+        Assert.Null(host.PeerFamily);
+
+        join.Attach(new FakeAdvance()); // a Hello goes out again, with the family
+        WaitFor(() => host.PeerFamily == ConsoleFamily.GameBoyAdvance, host, join);
+        Assert.Equal(LinkState.Connected, join.State);
+        Assert.Equal("JOIN", host.PeerTitle);
+
+        host.Attach(LinkTests.Create([0x18, 0xFE])); // a Game Boy game: both sides refuse it
+        WaitFor(() => host.State == LinkState.Closed && join.State == LinkState.Closed, host, join);
+        Assert.Contains("playing a Game Boy Advance game", host.Error);
+        Assert.Contains("playing a Game Boy game", join.Error);
     }
 
     [Fact]
