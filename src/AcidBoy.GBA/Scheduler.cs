@@ -18,6 +18,13 @@ public enum EventId
     AudioSample,
     /// <summary>The PSG's 512 Hz frame sequencer steps (phase 5).</summary>
     PsgFrame,
+    /// <summary>A serial transfer ends (phase 9).</summary>
+    Serial,
+    /// <summary>
+    /// <see cref="GameBoyAdvance.RunCycles"/>'s limit: last, so the events due at the same cycle run first. Being an
+    /// event, it stops a halted CPU and the idle-loop skip too.
+    /// </summary>
+    RunLimit,
     Count,
 }
 
@@ -119,7 +126,7 @@ public sealed class Scheduler
     /// <summary>The clock and every slot's due cycle; the handlers are wired by the constructors, not saved.</summary>
     internal void SaveState(StateWriter writer)
     {
-        writer.BeginChunk("SCHD", 1);
+        writer.BeginChunk("SCHD", 2);
         writer.Write(_now);
         writer.Write(EventsRun);
         writer.Write(_at);
@@ -128,10 +135,16 @@ public sealed class Scheduler
 
     internal void LoadState(StateReader reader)
     {
-        reader.OpenChunk("SCHD", 1);
+        // Version 1 had the events up to PsgFrame; version 2 added Serial and RunLimit after them. A slot the state
+        // doesn't have is unscheduled.
+        reader.OpenChunk("SCHD", 2);
         _now = reader.ReadInt64();
         EventsRun = reader.ReadInt64();
-        reader.ReadInto<long>(_at);
+        long[] at = reader.ReadArray<long>();
+        if (at.Length > _at.Length)
+            throw new StateException("The state has more scheduled events than this console; it may be damaged.");
+        Array.Fill(_at, long.MaxValue);
+        at.CopyTo(_at, 0);
         reader.EndChunk();
         UpdateNext();
     }
