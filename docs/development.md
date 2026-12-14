@@ -20,7 +20,7 @@ AcidBoy/
 │   │   ├── Audio/                    APU and its four channels
 │   │   ├── Cartridges/               Header, ROM only, MBC1, MBC3 (+ RealTimeClock), MBC5
 │   │   ├── Hardware/                 HardwareModel: DMG, MGB, CGB, AGB, SGB, SGB2
-│   │   ├── Link/                     ISerialLink and the in-process LocalLink
+│   │   ├── Link/                     the in-process LocalLink (any ILinkPort)
 │   │   └── Sgb/                      Super Game Boy packets, commands, colorization, border
 │   │
 │   ├── AcidBoy.GBA/                  The Game Boy Advance core: depends only on the facade
