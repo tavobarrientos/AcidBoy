@@ -327,8 +327,8 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 - **`Settings`** is JSON in the per-OS settings directory. Fields added there must also be handled in `Normalize()`/`RestoreDefaults`. Command-line `Options` override settings for a single run only (`--gba-bios` over `Settings.GbaBiosPath`, shown in Settings > GBA BIOS, whose file browser lists every file).
 - **`LinkRules`** (tested in `LinkRulesTests`): the link cable (local, host, join) takes GB and GBA games, a local
   partner must be the same console (`PartnerProblem`), and a link survives loading a game only for the same console
-  (`LinkSurvivesLoad`). The lobby stays Game Boy only (`OnlineAllowed`): GBA games get no `CurrentGame`, a challenge
-  accepted during one is declined, and `StartOnlineMatch` refuses them.
+  (`LinkSurvivesLoad`). The lobby stays Game Boy only (`OnlineAllowed`): GBA games get no `CurrentGame`, `OnlineMenus`
+  (`linkBlocked`) turns off Challenge and Accept, the notification's accept declines, and `StartOnlineMatch` refuses them.
 - **`Ui/`** is an immediate-mode menu toolkit:
   - `MenuSystem` keeps a stack of `MenuScreen`s built from `MenuItem`s (Label/Value/Hint/Enabled/Activate/Adjust).
   - `UiInput` merges keyboard, mouse and every controller.

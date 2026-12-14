@@ -32,7 +32,7 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)). Game Boy and Game Boy Advance games, two players, each linked only with a game for the same console: a second game for the other console is refused, and loading a game for the other console unplugs the cable (`LinkRules`) |
 | Save state... / Load state... | The game's slots with a picture and the date each was saved (Load state also lists Auto). Off while linked ([Save states](save-states.md)) |
 | Export state... / Import state... | Copy a filled slot to a folder (it starts in the last export folder, `StatesExportFolder` in `settings.json`, or Documents) as `<game> - slot N - <date>.state`, or put a `.state` file of this game into a slot 1-9, asking before replacing one. Dropping a `.state` file on the window imports it too. Import is off while linked; neither loads anything ([Moving states between devices](save-states.md#moving-states-between-devices)) |
-| Online... | AcidBoy Online ([Online client](online-client.md)). Game Boy games only for now: a Game Boy Advance game isn't shown to the lobby, a challenge accepted while one runs is declined, and loading one ends an online match |
+| Online... | AcidBoy Online ([Online client](online-client.md)). Game Boy games only for now: while a Game Boy Advance game runs it isn't shown to the lobby, **Challenge to link** and a challenge's **Accept** are off (accepting from the notification declines), and loading one ends an online match |
 | Settings | Below |
 
 <table>
