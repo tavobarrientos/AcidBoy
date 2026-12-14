@@ -10,7 +10,7 @@ namespace AcidBoy.GBA;
 /// A Game Boy Advance: the CPU, bus, BIOS layer and system components, behind the facade. Its components are
 /// public for the tests and the headless runner.
 /// </summary>
-public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates
+public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, ILinkPort
 {
     public const int ScreenWidth = 240, ScreenHeight = 160;
     public const int CyclesPerFrame = 280_896;
@@ -30,6 +30,8 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates
         Bus = new GbaBus(Scheduler, Io, Interrupts, cartridge.Rom, Bios.Image);
         Cpu = new Arm7Tdmi(Bus);
         Timers = new Timers(Scheduler, Io, Interrupts);
+        Sio = new Sio(Scheduler, Io, Interrupts);
+        Scheduler.Register(EventId.RunLimit, _ => _runLimitReached = true);
         Dma = new Dma(Scheduler, Io, Interrupts, Bus);
         DirectSound = new DirectSound(Io, Timers, Dma);
         // Before the BIOS boots, so its sound register writes (SOUNDBIAS) reach their owners.
@@ -66,6 +68,10 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates
     public GbaBios Bios { get; }
 
     public Timers Timers { get; }
+
+    /// <summary>The serial port and the console's end of the link cable.</summary>
+    public Sio Sio { get; }
+
     public Dma Dma { get; }
 
     /// <summary>The sound FIFOs A and B and their DMAs.</summary>
@@ -84,7 +90,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates
     public ConsoleFamily Family => ConsoleFamily.GameBoyAdvance;
     public int FrameWidth => ScreenWidth;
     public int FrameHeight => ScreenHeight;
-    public ReadOnlySpan<uint> FrameBuffer => Lcd.FrameBuffer;
+    public ReadOnlySpan<uint> FrameBuffer => _shown ?? Lcd.FrameBuffer;
     public ScreenArea ScreenArea => new(0, 0, ScreenWidth, ScreenHeight);
     public double FramesPerSecond => (double)ClockRate / CyclesPerFrame;
     public int MaxPlayers => 1;
@@ -96,16 +102,76 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates
         if (player == 0) Keypad.SetButton(button, pressed);
     }
 
-    /// <summary>Runs until the LCD enters VBlank, or one frame's worth of cycles.</summary>
+    /// <summary>
+    /// Runs until the LCD enters VBlank, or one frame's worth of cycles. Returns early while a link-cable transfer
+    /// waits for the partner (<see cref="WaitingForLink"/>).
+    /// </summary>
     public void RunFrame()
     {
+        _shown = null;
         Lcd.FrameCompleted = false;
         long end = Scheduler.Now + CyclesPerFrame;
-        while (!Lcd.FrameCompleted && Scheduler.Now < end)
+        Sio sio = Sio;
+        while (!Lcd.FrameCompleted && Scheduler.Now < end && !sio.WaitingForLink)
             Cpu.Step();
         Lcd.FrameCompleted = false;
         _audio.Produce();
     }
+
+    // ---- Link port (ILinkPort) ----
+
+    private bool _runLimitReached;
+
+    /// <summary>
+    /// The last completed frame while the console runs in slices: the LCD draws into its buffer line by line, so a
+    /// slice can end mid-frame; this copy, taken at each VBlank, is what a frame from <see cref="RunFrame"/> shows.
+    /// Null while the console runs by frames.
+    /// </summary>
+    private uint[]? _shown;
+
+    long ILinkPort.CyclesPerSecond => ClockRate;
+    long ILinkPort.CyclesPerFrame => CyclesPerFrame;
+
+    /// <summary>Cycles since power-on.</summary>
+    public long Cycles => Scheduler.Now;
+
+    /// <summary>
+    /// Runs <paramref name="cycles"/> cycles, stopping at the <see cref="EventId.RunLimit"/> event, so neither a
+    /// halt nor a skipped idle loop runs past it; the instruction under way when it falls due still finishes, so the
+    /// result can be a few cycles more. Stops early while <see cref="WaitingForLink"/>. Frames complete at VBlank
+    /// as with <see cref="RunFrame"/>, and <see cref="FrameBuffer"/> shows the last completed one.
+    /// </summary>
+    public long RunCycles(long cycles)
+    {
+        long start = Scheduler.Now;
+        Sio sio = Sio;
+        if (cycles <= 0 || sio.WaitingForLink) return 0;
+        _shown ??= (uint[])Lcd.FrameBuffer.Clone();
+        _runLimitReached = false;
+        Scheduler.Schedule(EventId.RunLimit, start + cycles);
+        while (!_runLimitReached && !sio.WaitingForLink)
+        {
+            Cpu.Step();
+            if (Lcd.FrameCompleted)
+            {
+                Lcd.FrameCompleted = false;
+                Lcd.FrameBuffer.CopyTo(_shown, 0); // VBlank: nothing is drawn until the next frame's line 0
+            }
+        }
+        Scheduler.Cancel(EventId.RunLimit);
+        _audio.Produce();
+        return Scheduler.Now - start;
+    }
+
+    public ILinkCable? Cable { get => Sio.Cable; set => Sio.Cable = value; }
+    public int PlayerId { get => Sio.PlayerId; set => Sio.PlayerId = value; }
+    public bool WaitingForLink => Sio.WaitingForLink;
+    public bool Listening => Sio.Listening;
+    public bool TransferRequested => Sio.TransferRequested;
+    public long TransferRequests => Sio.TransferRequests;
+    public LinkWord Receive(LinkWord fromParent) => Sio.Receive(fromParent);
+    public void SetReply(LinkWord reply) => Sio.SetReply(reply);
+    public void Disconnect(ILinkCable cable) => Sio.Disconnect(cable);
 
     /// <summary>Reads memory without side effects or time (automation, the headless runner).</summary>
     public byte Peek(uint address) => Bus.Peek(address);
@@ -137,6 +203,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates
         Io.SaveState(writer);
         Interrupts.SaveState(writer);
         Timers.SaveState(writer);
+        Sio.SaveState(writer);
         Dma.SaveState(writer);
         Lcd.SaveState(writer);
         DirectSound.SaveState(writer);
@@ -180,8 +247,11 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates
         Io.LoadState(reader);
         Interrupts.LoadState(reader);
         Timers.LoadState(reader);
+        Scheduler.Cancel(EventId.RunLimit); // never saved while scheduled; a damaged state mustn't stop RunFrame
+        Sio.LoadState(reader); // after the scheduler and IO: it checks its event and, in older states, the plain IO
         Dma.LoadState(reader);
         Lcd.LoadState(reader);
+        if (_shown is not null) Lcd.FrameBuffer.CopyTo(_shown, 0);
         DirectSound.LoadState(reader);
         Psg.LoadState(reader);
         _audio.LoadState(reader);
