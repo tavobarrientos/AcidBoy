@@ -120,8 +120,9 @@ flowchart TB
 `AcidBoy.Core` is the facade the apps talk to: `IEmulator`, `IGameMedia`, `Button`, `EmulatorOptions` and an
 `EmulatorFactory` that hands a ROM to the first `IEmulatorCore` that recognizes it. Each console is a core behind it;
 `AcidBoy.Client` composes the factory both apps use: `Emulators.Default` has `AcidBoy.GB`, the Game Boy core, and
-`AcidBoy.GBA`, the Game Boy Advance core. The link cable and the online result trackers still work on the
-Game Boy core directly, so they stay Game Boy-only.
+`AcidBoy.GBA`, the Game Boy Advance core. The link cable works on any console with a link port (Core's
+`ILinkPort`), with both ends the same family. The online result trackers still read the Game Boy core directly, so
+they stay Game Boy-only.
 
 `AcidBoy.Client` holds everything the two apps share that needs no platform code. The desktop uses its session,
 audio buffer, frame blending, palettes, filter and model definitions. The mobile app uses all of those plus the
