@@ -311,6 +311,92 @@ public class SaveStateTests
     }
 
     [Fact]
+    public void A_Console_In_The_Middle_Of_Serial_Transfers_Resumes_Exactly()
+    {
+        // A transfer ends every ~600 cycles, so the state is saved with one under way (its end in the scheduler).
+        var expected = AssertResumesExactly(() => Console(IdleLoopTests.SerialRom()), 4, 8,
+            atSave: gba => Assert.True(gba.Scheduler.IsScheduled(EventId.Serial)));
+        Assert.Equal(8, expected.Frames.Count);
+    }
+
+    /// <summary>The state's top-level chunk <paramref name="tag"/>: where it starts and its whole length.</summary>
+    private static (int At, int Length) FindChunk(byte[] state, string tag)
+    {
+        int at = 0;
+        while (at + 10 <= state.Length)
+        {
+            int length = 10 + (int)BinaryPrimitives.ReadUInt32LittleEndian(state.AsSpan(at + 6));
+            if (state.AsSpan(at, 4).SequenceEqual(System.Text.Encoding.ASCII.GetBytes(tag))) return (at, length);
+            at += length;
+        }
+        throw new InvalidOperationException($"No '{tag}' chunk.");
+    }
+
+    private static byte[] Replace(byte[] state, (int At, int Length) chunk, byte[] with) =>
+        [.. state.AsSpan(0, chunk.At), .. with, .. state.AsSpan(chunk.At + chunk.Length)];
+
+    [Fact]
+    public void A_Version_1_Scheduler_Chunk_Loads_With_The_New_Events_Unscheduled()
+    {
+        var rom = IdleLoopTests.Rom();
+        var gba = Console(rom);
+        Run(gba, 0, 3, null);
+        byte[] state = Save(gba);
+
+        // Version 1: the clock, the events run, then the 10 slots up to PsgFrame.
+        var schd = FindChunk(state, "SCHD");
+        Assert.Equal(2, BinaryPrimitives.ReadUInt16LittleEndian(state.AsSpan(schd.At + 4)));
+        int slots = (int)EventId.Serial;
+        var v1 = new byte[10 + 8 + 8 + 4 + slots * 8];
+        "SCHD"u8.CopyTo(v1);
+        BinaryPrimitives.WriteUInt16LittleEndian(v1.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(v1.AsSpan(6), (uint)(v1.Length - 10));
+        state.AsSpan(schd.At + 10, 16).CopyTo(v1.AsSpan(10));
+        BinaryPrimitives.WriteInt32LittleEndian(v1.AsSpan(26), slots);
+        state.AsSpan(schd.At + 30, slots * 8).CopyTo(v1.AsSpan(30));
+
+        var loaded = Console(rom);
+        loaded.Io.Write16(0x128, 0x4081); // a transfer the state must cancel
+        Load(loaded, Replace(state, schd, v1));
+
+        Assert.False(loaded.Scheduler.IsScheduled(EventId.Serial));
+        Assert.False(loaded.Scheduler.IsScheduled(EventId.RunLimit));
+        Assert.Equal(state, Save(loaded));
+        Assert.Equal(Run(gba, 3, 8, null).Frames, Run(loaded, 3, 8, null).Frames);
+    }
+
+    [Fact]
+    public void A_State_Without_The_Serial_Chunk_Takes_The_Registers_The_Game_Wrote_As_Plain_Io()
+    {
+        var rom = IdleLoopTests.Rom();
+        var gba = Console(rom);
+        Run(gba, 0, 3, null);
+        byte[] state = Save(gba);
+
+        // Before phase 9 the serial registers were plain IO: put values there and drop the SIO chunk.
+        var io = FindChunk(state, "IO  ");
+        void Plain(uint offset, ushort value) =>
+            BinaryPrimitives.WriteUInt16LittleEndian(state.AsSpan(io.At + 14 + (int)offset), value);
+        Plain(0x120, 0x1111);
+        Plain(0x126, 0x4444);
+        Plain(0x128, 0x60A3); // Multiplayer, 115200 bps, IRQ, and a busy bit that will never end
+        Plain(0x12A, 0x5555);
+        Plain(0x134, 0x0000);
+        state = Replace(state, FindChunk(state, "SIO "), []);
+
+        var loaded = Console(rom);
+        Load(loaded, state);
+
+        Assert.Equal(SioMode.Multiplayer, loaded.Sio.Mode);
+        Assert.Equal(0x1111, loaded.Io.Read16(0x120));
+        Assert.Equal(0x4444, loaded.Io.Read16(0x126));
+        Assert.Equal(0x5555, loaded.Io.Read16(0x12A));
+        Assert.Equal(0x6007, loaded.Io.Read16(0x128)); // busy dropped; SI high with no cable
+        Assert.Equal(0, loaded.TransferRequests);
+        Run(loaded, 3, 5, null);
+    }
+
+    [Fact]
     public void A_Version_1_Bus_Chunk_Loads_With_The_Prefetch_Buffer_Empty()
     {
         var rom = IdleLoopTests.Rom(prefetch: true);

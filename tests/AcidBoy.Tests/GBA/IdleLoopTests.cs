@@ -180,6 +180,112 @@ public class IdleLoopTests
         Assert.NotEqual(0u, BinaryPrimitives.ReadUInt32LittleEndian(skipped.Bus.Iwram)); // the IRQs ran
     }
 
+    /// <summary>
+    /// Main: a serial IRQ handler, then over and over: start an 8-bit Normal transfer with the internal clock at
+    /// 256 KHz (SIOCNT = 0x4081) and poll an IWRAM flag the handler sets. With no cable each transfer ends 512 cycles
+    /// later with 0xFF shifted in. The handler is <see cref="Rom"/>'s: it acknowledges IF, counts at 0x03000000 and
+    /// sets the flag at 0x03000004; main counts transfers at 0x03000008.
+    /// </summary>
+    internal static byte[] SerialRom(bool prefetch = false)
+    {
+        uint[] main =
+        [
+            0xE3A00302, // mov r0, #0x08000000
+            0xE2800F60, // add r0, r0, #0x180
+            0xE3A01403, // mov r1, #0x03000000
+            0xE2811C7F, // add r1, r1, #0x7F00
+            0xE28110FC, // add r1, r1, #0xFC
+            0xE5810000, // str r0, [r1]          ; 0x03007FFC = handler
+            0xE3A02301, // mov r2, #0x04000000
+            0xE2824C02, // add r4, r2, #0x200
+            0xE3A03080, // mov r3, #0x80
+            0xE1C430B0, // strh r3, [r4]         ; IE = serial
+            0xE3A03001, // mov r3, #1
+            0xE1C430B8, // strh r3, [r4, #8]     ; IME = 1
+            0xE3A05403, // mov r5, #0x03000000
+            0xE3A07000, // mov r7, #0
+            0xE2828C01, // add r8, r2, #0x100
+            0xE3A09901, // mov r9, #0x4000
+            0xE2899081, // add r9, r9, #0x81
+            // start:
+            0xE1C892B8, // strh r9, [r8, #0x28]  ; SIOCNT = 0x4081: start
+            // wait:
+            0xE5956004, // ldr r6, [r5, #4]
+            0xE3560000, // cmp r6, #0
+            0x0AFFFFFC, // beq wait
+            0xE3A06000, // mov r6, #0
+            0xE5856004, // str r6, [r5, #4]
+            0xE2877001, // add r7, r7, #1
+            0xE5857008, // str r7, [r5, #8]
+            0xEAFFFFF6, // b start
+        ];
+        uint[] handler =
+        [
+            0xE2802C02, // add r2, r0, #0x200
+            0xE1D210B2, // ldrh r1, [r2, #2]
+            0xE1C210B2, // strh r1, [r2, #2]     ; acknowledge IF
+            0xE3A03403, // mov r3, #0x03000000
+            0xE5932000, // ldr r2, [r3]
+            0xE2822001, // add r2, r2, #1
+            0xE5832000, // str r2, [r3]          ; count
+            0xE5832004, // str r2, [r3, #4]      ; flag
+            0xE12FFF1E, // bx lr
+        ];
+        var rom = GbaTestRoms.Create(WithWaitCnt(prefetch, main), size: 0x400);
+        for (int i = 0; i < handler.Length; i++)
+            BinaryPrimitives.WriteUInt32LittleEndian(rom.AsSpan(HandlerOffset + i * 4), handler[i]);
+        return rom;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_Loop_Waiting_For_The_Serial_Irq_Is_Skipped_Exactly(bool prefetch)
+    {
+        var rom = SerialRom(prefetch);
+        GameBoyAdvance skipped = Console(rom, true), stepped = Console(rom, false);
+
+        for (int frame = 0; frame < 30; frame++)
+        {
+            skipped.RunFrame();
+            stepped.RunFrame();
+            Assert.Equal(stepped.Scheduler.Now, skipped.Scheduler.Now);
+            Assert.Equal(stepped.Bus.Iwram, skipped.Bus.Iwram);
+            Assert.Equal(stepped.Cpu.R, skipped.Cpu.R);
+            Assert.Equal(stepped.Bus.Prefetch, skipped.Bus.Prefetch);
+        }
+        Assert.True(skipped.Cpu.IdleCyclesSkipped > 0);
+        // About 280896 / 600 transfers a frame, each ending in the IRQ.
+        Assert.True(BinaryPrimitives.ReadUInt32LittleEndian(skipped.Bus.Iwram.AsSpan(8)) > 30 * 300);
+        Assert.Equal(0xFF, skipped.Io.Read16(0x12A) & 0xFF);
+    }
+
+    [Fact]
+    public void Linked_Consoles_Run_In_Slices_Skip_Exactly()
+    {
+        // Both consoles clock their own transfers, so each answers the other's with all ones (not armed), through a
+        // cable that replies at once, inside TransferStarted; slices of an eighth of a frame, as the link runs them.
+        var rom = SerialRom();
+        GameBoyAdvance[] skipped = [Console(rom, true), Console(rom, true)];
+        GameBoyAdvance[] stepped = [Console(rom, false), Console(rom, false)];
+        SioTests.Plug(skipped[0], skipped[1]);
+        SioTests.Plug(stepped[0], stepped[1]);
+
+        for (int slice = 0; slice < 80; slice++)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                long ran = skipped[i].RunCycles(GameBoyAdvance.CyclesPerFrame / 8);
+                Assert.Equal(stepped[i].RunCycles(GameBoyAdvance.CyclesPerFrame / 8), ran);
+                Assert.Equal(stepped[i].Scheduler.Now, skipped[i].Scheduler.Now);
+                Assert.Equal(stepped[i].Bus.Iwram, skipped[i].Bus.Iwram);
+                Assert.Equal(stepped[i].Cpu.R, skipped[i].Cpu.R);
+            }
+        }
+        Assert.True(skipped[0].Cpu.IdleCyclesSkipped > 0);
+        Assert.True(skipped[0].TransferRequests > 1000);
+    }
+
     [Fact]
     public void A_Loop_That_Stores_Is_Not_Skipped()
     {
