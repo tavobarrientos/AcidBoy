@@ -1305,7 +1305,8 @@ internal sealed class DesktopApp
     }
 
     /// <summary>Online matches always cross the internet, so they get the loose setting.</summary>
-    private long LinkMaxLead => LinkStepping.MaxLead(internet: _settings.LinkInternetSync || _onlineMatch is not null);
+    private long LinkMaxLead => LinkStepping.MaxLead(internet: _settings.LinkInternetSync || _onlineMatch is not null,
+        (_session?.Emulator as ILinkPort)?.CyclesPerFrame ?? Ppu.DotsPerFrame);
 
     /// <summary>The link cable (local, network and online) is Game Boy only: no game yet, or a Game Boy game.</summary>
     private bool LinkAllowed => _session is null || _session.Emulator.Family == ConsoleFamily.GameBoy;

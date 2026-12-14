@@ -21,8 +21,8 @@ public enum InputSource { Touch, Gamepad }
 /// The UI reads the newest picture with <see cref="CopyFrame(ref uint[], out int, out int)"/>.
 /// <para>
 /// <b>Link cable</b>, like the desktop: a second game in the same host (<see cref="AttachPartner"/>; console 1,
-/// played by player 1) or a partner across a <see cref="NetworkLink"/> (<see cref="AttachNetwork"/>), for Game Boy
-/// games only. The link's methods are only called on the emulation thread, under the same lock as the frames.
+/// played by player 1) or a partner across a <see cref="NetworkLink"/> (<see cref="AttachNetwork"/>), for any console
+/// with a link port (<see cref="ILinkPort"/>), both ends the same family. The link's methods are only called on the emulation thread, under the same lock as the frames.
 /// </para>
 /// </summary>
 public sealed class EmulatorHost : IDisposable
@@ -86,7 +86,7 @@ public sealed class EmulatorHost : IDisposable
     private volatile EmulatorSession? _partner;
     private LocalLink? _localLink;
     private volatile NetworkLink? _net;
-    private Action<GameBoy>? _netFrameDone; // with _net, under _emulation
+    private Action<IEmulator>? _netFrameDone; // with _net, under _emulation
 
     private sealed class Screen
     {
@@ -421,9 +421,11 @@ public sealed class EmulatorHost : IDisposable
         if (_sgbBorder is { } border && emulator is IHasBorder { HasBorder: true } frame) frame.BorderEnabled = border;
     }
 
-    /// <summary>The Game Boy a link cable plugs into; the link cable is Game Boy-only.</summary>
-    private static GameBoy LinkConsole(EmulatorSession session, string link) =>
-        session.Emulator as GameBoy ?? throw new InvalidOperationException($"The {link} needs a Game Boy game; '{session.DisplayName}' isn't one.");
+    /// <summary>The link port a cable plugs into.</summary>
+    private static ILinkPort LinkConsole(EmulatorSession session, string link) =>
+        session.Emulator as ILinkPort ?? throw new InvalidOperationException($"The {link} needs a console with a link port; '{session.DisplayName}' has none.");
+
+    private static string FamilyName(ConsoleFamily family) => family == ConsoleFamily.GameBoyAdvance ? "Game Boy Advance" : "Game Boy";
 
     /// <summary>Plugs the cable into the current consoles again (a reset creates new ones).</summary>
     private void Relink()
@@ -524,13 +526,16 @@ public sealed class EmulatorHost : IDisposable
     /// Links a second game in this host (console 1, played by player 1), like the desktop's "two games in this
     /// window". Any other link is unplugged first. The partner's palette and border follow this host's.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Either game isn't a Game Boy game.</exception>
+    /// <exception cref="InvalidOperationException">Either game's console has no link port, or they are different families.</exception>
     public void AttachPartner(EmulatorSession partner)
     {
         ArgumentNullException.ThrowIfNull(partner);
         if (ReferenceEquals(partner, _session)) throw new ArgumentException("The partner must be a second session", nameof(partner));
         LinkConsole(_session, "link cable");
         LinkConsole(partner, "link cable");
+        if (partner.Emulator.Family != _session.Emulator.Family)
+            throw new InvalidOperationException($"The link cable joins two games of the same console: '{partner.DisplayName}' is a " +
+                                                $"{FamilyName(partner.Emulator.Family)} game, '{_session.DisplayName}' a {FamilyName(_session.Emulator.Family)} game.");
         lock (_emulation)
         {
             DetachLocked();
@@ -552,8 +557,8 @@ public sealed class EmulatorHost : IDisposable
     /// with the partner, for as long as this link is plugged in. AcidBoy Online reads the game's memory there to
     /// track results.
     /// </param>
-    /// <exception cref="InvalidOperationException">The game isn't a Game Boy game.</exception>
-    public void AttachNetwork(NetworkLink link, Action<GameBoy>? frameDone = null)
+    /// <exception cref="InvalidOperationException">The game's console has no link port.</exception>
+    public void AttachNetwork(NetworkLink link, Action<IEmulator>? frameDone = null)
     {
         ArgumentNullException.ThrowIfNull(link);
         LinkConsole(_session, "network link");
@@ -729,15 +734,15 @@ public sealed class EmulatorHost : IDisposable
         if (_net is { State: LinkState.Connected } net)
         {
             // The link may close inside (its Closed handler clears _net), so keep our own reference.
-            var gb = (GameBoy)emulator; // AttachNetwork and Relink made sure of it
-            long dots = LinkStepping.RunNetworkFrame(net, gb, NetworkWaitMs, out complete);
-            if (dots == 0) return false;
-            _netFrameDone?.Invoke(gb);
+            var port = (ILinkPort)emulator; // AttachNetwork and Relink made sure of it
+            long cycles = LinkStepping.RunNetworkFrame(net, port, NetworkWaitMs, out complete);
+            if (cycles == 0) return false;
+            _netFrameDone?.Invoke(emulator);
             if (complete) ScriptFrameDone();
         }
         else if (second is not null)
         {
-            LinkStepping.RunLocalFrame((GameBoy)emulator, (GameBoy)second); // AttachPartner made sure of it
+            LinkStepping.RunLocalFrame((ILinkPort)emulator, (ILinkPort)second); // AttachPartner made sure of it
             ScriptFrameDone();
         }
         else

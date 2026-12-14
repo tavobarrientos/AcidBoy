@@ -149,7 +149,7 @@ public class PacketStreamTests
 
         using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A LONG GAME TITLE THAT SPANS PACKETS", null, isHost: true, "ble");
         using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "MASTER", null, isHost: false, "ble");
-        host.MaxLead = join.MaxLead = LinkStepping.MaxLead(internet: true);
+        host.MaxLead = join.MaxLead = LinkStepping.MaxLead(internet: true, Ppu.DotsPerFrame);
         var clock = Stopwatch.StartNew();
         while (host.PeerTitle is null || join.PeerTitle is null)
         {

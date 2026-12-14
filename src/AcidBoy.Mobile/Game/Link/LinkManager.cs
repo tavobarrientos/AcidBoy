@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using AcidBoy.Client;
 using AcidBoy.Client.Link;
+using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GB.Cartridges;
 using AcidBoy.Mobile.Game.Online;
@@ -149,9 +150,9 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     /// interval or two, while the LAN sync lets a console run only half a frame (8 ms) ahead: both games would stall on
     /// every frame. Both sides run with the larger lead, so a desktop on the LAN setting follows the phone's.
     /// </summary>
-    private void Attach(NetworkLink link, Action<GameBoy>? frameDone = null)
+    private void Attach(NetworkLink link, Action<IEmulator>? frameDone = null)
     {
-        link.MaxLead = LinkStepping.MaxLead(internet: true);
+        link.MaxLead = LinkStepping.MaxLead(internet: true, (host.Session.Emulator as ILinkPort)?.CyclesPerFrame ?? Ppu.DotsPerFrame);
         host.AttachNetwork(link, frameDone);
         Gamepads.ResetPlayers();
     }

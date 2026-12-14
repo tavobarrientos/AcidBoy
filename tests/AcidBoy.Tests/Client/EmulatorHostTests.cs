@@ -375,7 +375,7 @@ public sealed class EmulatorHostTests : IDisposable
         using var host = new EmulatorHost(Session()) { SoundEnabled = false };
         using var partner = new EmulatorHost(Session()) { SoundEnabled = false };
         int frames = 0;
-        GameBoy? seen = null;
+        IEmulator? seen = null;
         host.Resume();
         WaitFor(() => host.FrameVersion >= 3); // alone: no hook yet
 
