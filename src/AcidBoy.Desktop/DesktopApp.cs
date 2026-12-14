@@ -420,8 +420,15 @@ internal sealed class DesktopApp
             WriteAutoState();
             _session?.SaveIfDirty(force: true);
             var session = new EmulatorSession(path, CreateEmulatorOptions());
+            ConsoleFamily? before = _session?.Emulator.Family;
             _session = session;
-            if (!LinkAllowed) CloseLinks(); // a Game Boy Advance game unplugs the cable (Game Boy only) and ends an online match
+            bool linked = _net is not null || _partner is not null;
+            if (linked && !LinkRules.LinkSurvivesLoad(before, session.Emulator.Family, online: _onlineMatch is not null))
+            {
+                // The partner still plays the other console's game, and online matches are Game Boy only.
+                CloseLinks();
+                _toasts.Show($"Link cable unplugged: {session.DisplayName} is a {LinkRules.Name(session.Emulator.Family)} game", 6);
+            }
             _states.Open(session);
             _resumeUnanswered = _states.ResumeOffer(StatesLinked) is not null;
             _resumeAsked = false;
@@ -1309,10 +1316,13 @@ internal sealed class DesktopApp
     private long LinkMaxLead => LinkStepping.MaxLead(internet: _settings.LinkInternetSync || _onlineMatch is not null,
         (_session?.Emulator as ILinkPort)?.CyclesPerFrame ?? Ppu.DotsPerFrame);
 
-    /// <summary>The link cable (local, network and online) is Game Boy only: no game yet, or a Game Boy game.</summary>
-    private bool LinkAllowed => _session is null || _session.Emulator.Family == ConsoleFamily.GameBoy;
+    /// <summary>The running game's console, or null when no game is loaded.</summary>
+    private ConsoleFamily? CurrentFamily => _session?.Emulator.Family;
 
-    private const string LinkGameBoyOnly = "The link cable works with Game Boy games only";
+    /// <summary>The link cable (in this window, host and join): Game Boy and Game Boy Advance games (<see cref="LinkRules"/>).</summary>
+    private bool LinkAllowed => LinkRules.CableAllowed(CurrentFamily);
+
+    private const string LinkGameBoyOnly = "This game's console has no link cable";
 
     private bool StartLocalLink(string path)
     {
@@ -1328,9 +1338,9 @@ internal sealed class DesktopApp
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             bool sameRom = _session.RomPath is { } current && string.Equals(Path.GetFullPath(path), Path.GetFullPath(current), comparison);
             var partner = new EmulatorSession(path, CreateEmulatorOptions(), sameRom ? ".2.sav" : ".sav");
-            if (partner.Emulator.Family != ConsoleFamily.GameBoy)
+            if (LinkRules.PartnerProblem(_session.Emulator.Family, partner.Emulator.Family) is { } problem)
             {
-                ShowMessage(LinkGameBoyOnly);
+                ShowMessage(problem);
                 return false;
             }
             _partner = partner;
@@ -1526,9 +1536,9 @@ internal sealed class DesktopApp
 
     // ------------------------------------------------------------------ online
 
-    /// <summary>The game shown to the lobby; only Game Boy games can be challenged (the link cable is Game Boy only).</summary>
+    /// <summary>The game shown to the lobby; only Game Boy games can be challenged (AcidBoy Online is Game Boy only).</summary>
     private GameInfo? CurrentGame =>
-        _session is null || !LinkAllowed ? null : new GameInfo(_session.DisplayName, Convert.ToHexStringLower(_session.RomSha1));
+        _session is null || !LinkRules.OnlineAllowed(CurrentFamily) ? null : new GameInfo(_session.DisplayName, Convert.ToHexStringLower(_session.RomSha1));
 
     private void SetUpOnline()
     {
@@ -1560,7 +1570,13 @@ internal sealed class DesktopApp
         {
             string game = challenge.FromGame?.Title is { Length: > 0 } title ? $" ({title})" : "";
             _toasts.ShowPrompt($"{challenge.From.DisplayName}{game} wants to link with you",
-                () => _online.RespondToChallenge(challenge, accept: true),
+                () =>
+                {
+                    // A Game Boy Advance game can't play online: the challenge is declined rather than left to fail.
+                    bool allowed = LinkRules.OnlineAllowed(CurrentFamily);
+                    if (!allowed) _toasts.Show($"{LinkRules.OnlineGameBoyOnly}: declined", 6);
+                    _online.RespondToChallenge(challenge, accept: allowed);
+                },
                 () => _online.RespondToChallenge(challenge, accept: false),
                 () => _online.IncomingChallenges.Any(c => c.ChallengeId == challenge.ChallengeId),
                 LobbyLimits.ChallengeTimeout.TotalSeconds);
@@ -1577,6 +1593,13 @@ internal sealed class DesktopApp
     /// <summary>Both players accepted: plug the cable into the server's relay.</summary>
     private void StartOnlineMatch(MatchReadyDto ready)
     {
+        if (!LinkRules.OnlineAllowed(CurrentFamily))
+        {
+            // Only reachable by accepting a challenge while a Game Boy Advance game runs: the cable stays unplugged.
+            LogLink($"online match with {ready.Opponent.DisplayName} refused: not a Game Boy game");
+            _toasts.Show($"{LinkRules.OnlineGameBoyOnly}: load a Game Boy game to link with {ready.Opponent.DisplayName}", 8);
+            return;
+        }
         if (_net is not null) LogLink("replaced by a new online match");
         CloseLinks();
         _onlineMatch = ready;
