@@ -203,13 +203,15 @@ public sealed class EmulatorHostTests : IDisposable
     }
 
     [Fact]
-    public void The_Link_Cable_Needs_A_Game_Boy()
+    public void The_Link_Cable_Needs_A_Link_Port_And_Two_Games_Of_The_Same_Family()
     {
         using var host = new EmulatorHost(FakeSession()) { SoundEnabled = false };
         Assert.Throws<InvalidOperationException>(() => host.AttachPartner(LinkSession([0x18, 0xFE], "partner")));
 
         using var gameBoy = new EmulatorHost(Session()) { SoundEnabled = false };
         Assert.Throws<InvalidOperationException>(() => gameBoy.AttachPartner(FakeSession()));
+        var advance = new EmulatorSession(GBA.GbaTestRoms.Create(), Path.Combine(_folder, "advance.sav"), new EmulatorOptions());
+        Assert.Throws<InvalidOperationException>(() => gameBoy.AttachPartner(advance));
         Assert.Null(gameBoy.Partner);
     }
 

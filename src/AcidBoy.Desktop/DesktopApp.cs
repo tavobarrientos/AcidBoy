@@ -1368,7 +1368,7 @@ internal sealed class DesktopApp
         CloseLinks();
         try
         {
-            var link = NetworkLink.Host(port, LinkTitle, romHash: _session?.RomSha1);
+            var link = NetworkLink.Host(port, LinkTitle, romHash: _session?.RomSha1, family: _session?.Emulator.Family);
             SetUpNetworkLink(link);
             StartDiscoveryResponder(link);
             ShowMessage($"Waiting for a player on port {port}");
@@ -1389,7 +1389,7 @@ internal sealed class DesktopApp
         CloseLinks();
         try
         {
-            SetUpNetworkLink(NetworkLink.Join(address, LinkTitle, _session?.RomSha1));
+            SetUpNetworkLink(NetworkLink.Join(address, LinkTitle, _session?.RomSha1, _session?.Emulator.Family));
             ShowMessage($"Connecting to {address}...");
         }
         catch (FormatException ex)
@@ -1581,7 +1581,7 @@ internal sealed class DesktopApp
         _resultSequence = 0;
         _resultTracker = _session?.Media is Cartridge cartridge ? GameResultTrackers.For(cartridge.Header, ready.IsHost) : null;
         SetUpNetworkLink(NetworkLink.Connect(ct => _online.OpenRelayAsync(ready, ct), LinkTitle, _session?.RomSha1, ready.IsHost,
-            $"Online with {ready.Opponent.DisplayName}"));
+            $"Online with {ready.Opponent.DisplayName}", _session?.Emulator.Family));
         _menu.CloseAll();
         ShowMessage($"Connecting the link cable to {ready.Opponent.DisplayName}...");
     }
