@@ -278,8 +278,9 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
   through LLVM (`RunAOTCompilation`, `EnableLLVM`, `AndroidEnableProfiledAot` off): profiled AOT left the emulator
   cores to Mono's JIT, and LLVM more than doubles their speed over Mono's own code generator (Emerald 1.15x to 2.46x
   real time on a Galaxy A17). A clean Release build takes about 6-7 minutes; the APK is about 60 MB.
-- GBA games open from the library like Game Boy games (`Emulators.Default`). Link cable and Online stay hidden for
-  non-Game Boy games (`PlayPage.CanLink`). The optional GBA BIOS (Settings > Emulation) is copied to
+- GBA games open from the library like Game Boy games (`Emulators.Default`). The link cable takes GBA games on this phone and over
+  Wi-Fi (`PlayPage.CanLink`); Bluetooth (`LinkPage`, buttons grayed out) and Online (`PlayPage.CanPlayOnline`: the
+  button grayed out with a note, no lobby game, no challenges) stay Game Boy only. A second game must be the same console. The optional GBA BIOS (Settings > Emulation) is copied to
   `AppDataDirectory/bios/gba_bios.bin`; `MobileSettings.HasGbaBios` stores only a flag (the app folder can move on iOS),
   and `LibraryPage` shows `TakeGbaBiosMessage()` once when a chosen BIOS can't be used.
 - `Game/Skins/`: `SkinManager` (built-in packs `classic`, `berry` and `advance` (format 2, for GBA games, the default of
@@ -324,8 +325,10 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - Pad bindings are by **position** (`PadInput.South/East/...`), not by printed label. Labels come from `GamepadKind`. Menu confirm/cancel swap on Nintendo pads.
   - `ControllerMapping` and `MappingRecorder` write SDL mapping strings to `gamecontrollerdb.txt` next to `settings.json`.
 - **`Settings`** is JSON in the per-OS settings directory. Fields added there must also be handled in `Normalize()`/`RestoreDefaults`. Command-line `Options` override settings for a single run only (`--gba-bios` over `Settings.GbaBiosPath`, shown in Settings > GBA BIOS, whose file browser lists every file).
-- **The link cable and the lobby are Game Boy only** (`DesktopApp.LinkAllowed`): loading another console's game closes
-  any link, the lobby gets no `CurrentGame`, and the Link cable item stays enabled only to reach Disconnect.
+- **`LinkRules`** (tested in `LinkRulesTests`): the link cable (local, host, join) takes GB and GBA games, a local
+  partner must be the same console (`PartnerProblem`), and a link survives loading a game only for the same console
+  (`LinkSurvivesLoad`). The lobby stays Game Boy only (`OnlineAllowed`): GBA games get no `CurrentGame`, a challenge
+  accepted during one is declined, and `StartOnlineMatch` refuses them.
 - **`Ui/`** is an immediate-mode menu toolkit:
   - `MenuSystem` keeps a stack of `MenuScreen`s built from `MenuItem`s (Label/Value/Hint/Enabled/Activate/Adjust).
   - `UiInput` merges keyboard, mouse and every controller.
