@@ -195,8 +195,8 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   `WaitingForLink`. No cable = nothing plugged in (SI high, SD low, Multiplayer start ignored, internal clock shifts
   in ones). The cable can't see the partner's mode: SD is high whenever one is plugged. UART/JOY Bus keep their
   registers and log once; JOY Bus registers stay plain IO. State chunk `SIO ` (read with `TryOpenChunk`; older
-  states take the registers from plain IO). Emerald writes these registers at boot (wireless adapter and JOY Bus
-  probes), so check the golden output after any change.
+  states take the registers from plain IO). Emerald uses these registers at boot (64 Normal 32-bit transfers, General
+  Purpose, JOY Bus and Multiplayer modes), so check the golden output after any change.
 - **Not there yet:** UART, JOY Bus, MultiBoot, more than two players.
 - **Tests** live in `tests/AcidBoy.Tests/GBA/` (`AcidBoy.Tests.GBA`): CPU tests on `TestArmBus` via `CpuHarness` with
   `ArmAsm` encoding instructions, component tests through the scheduler and IO table, console tests on ROMs from

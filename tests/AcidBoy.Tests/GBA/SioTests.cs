@@ -239,6 +239,47 @@ public class SioTests
     }
 
     [Fact]
+    public void Every_Parent_Start_Is_Counted_As_A_Request()
+    {
+        GameBoyAdvance parent = Console(), child = Console();
+        Plug(parent, child);
+        Multiplayer(parent, 0x1111);
+        Multiplayer(child, 0x2222);
+        long before = parent.TransferRequests;
+
+        for (int i = 0; i < 5; i++)
+        {
+            Write(parent, SioCnt, 0x6083);
+            Assert.True(parent.TransferRequested);
+            Write(parent, SioCnt, 0x6083); // busy: not another start
+            parent.RunCycles(MultiCycles(115200) + 32);
+            Assert.False(parent.TransferRequested);
+        }
+
+        Assert.Equal(before + 5, parent.TransferRequests);
+    }
+
+    [Fact]
+    public void A_Start_Bit_Left_From_Normal_Mode_Is_Not_A_Multiplayer_Busy_Bit()
+    {
+        // As Emerald does at boot: Normal mode with the start bit set (armed, then a running transfer), then Multiplayer.
+        GameBoyAdvance parent = Console(), child = Console();
+        var (cable, _) = Plug(parent, child);
+        cable.Hold = true;
+        Write(parent, SioCnt, 0x5080);
+        Write(parent, SioCnt, 0x5081);
+        cable.Hold = false;
+        Multiplayer(parent, 0x1111);
+        Multiplayer(child, 0x2222);
+
+        Assert.Equal(0, Read(parent, SioCnt) & 0x80);
+        Assert.False(parent.Scheduler.IsScheduled(EventId.Serial)); // the Normal transfer was dropped
+        Write(parent, SioCnt, 0x6083);
+        parent.RunCycles(MultiCycles(115200) + 32);
+        Assert.Equal(0x2222, Read(parent, SioMulti1));
+    }
+
+    [Fact]
     public void A_Childs_Start_Bit_Does_Nothing()
     {
         GameBoyAdvance parent = Console(), child = Console();
