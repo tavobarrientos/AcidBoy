@@ -264,16 +264,16 @@ internal sealed class DesktopApp
     private bool StepFrame(IEmulator emulator, out bool complete)
     {
         complete = true;
-        // The link cable is Game Boy only: other consoles run alone.
-        if (NetLinked && emulator is GameBoy gb)
+        // Consoles without a link port run alone.
+        if (NetLinked && emulator is ILinkPort port)
         {
             // Run may close the link (its Closed handler clears _net), so keep our own reference.
             var net = _net!;
-            long ran = LinkStepping.RunNetworkFrame(net, gb, waitMs: 8, out complete);
+            long ran = LinkStepping.RunNetworkFrame(net, port, waitMs: 8, out complete);
             if (ran > 0)
             {
-                _view.PushFrame(gb, _settings.FrameBlending);
-                TrackGameResults(gb);
+                _view.PushFrame(emulator, _settings.FrameBlending);
+                if (emulator is GameBoy gb) TrackGameResults(gb); // the result trackers read Game Boy games only
             }
             return ran > 0;
         }
@@ -281,7 +281,7 @@ internal sealed class DesktopApp
         if (_partner is { } partner)
         {
             IEmulator other = partner.Emulator;
-            if (emulator is GameBoy left && other is GameBoy right)
+            if (emulator is ILinkPort left && other is ILinkPort right && emulator.Family == other.Family)
             {
                 LinkStepping.RunLocalFrame(left, right);
             }
@@ -489,7 +489,8 @@ internal sealed class DesktopApp
     private void OnEmulatorCreated(IEmulator emulator)
     {
         ApplyDisplayOptions(emulator);
-        _net?.Attach(emulator as GameBoy);
+        _net?.Attach(emulator as ILinkPort);
+        _net?.MaxLead = LinkMaxLead; // in the console's cycles
         RelinkLocal();
         Raylib.SetWindowMinSize(emulator.ScreenArea.Width, emulator.ScreenArea.Height);
         if (!AudioOutput.Enabled) Raylib.SetTargetFPS((int)Math.Round(emulator.FramesPerSecond)); // no audio to pace us
@@ -1353,7 +1354,8 @@ internal sealed class DesktopApp
     private void RelinkLocal()
     {
         _localLink?.Disconnect();
-        _localLink = _session?.Emulator is GameBoy left && _partner?.Emulator is GameBoy right
+        _localLink = _session?.Emulator is ILinkPort left && _partner?.Emulator is ILinkPort right
+                     && _session.Emulator.Family == _partner.Emulator.Family
             ? new LocalLink(left, right)
             : null;
     }
@@ -1425,7 +1427,7 @@ internal sealed class DesktopApp
             ShowMessage(message);
             _toasts.Show(message, 8); // stays visible longer than the corner message
         };
-        link.Attach(_session?.Emulator as GameBoy);
+        link.Attach(_session?.Emulator as ILinkPort);
     }
 
     /// <summary>Applies network messages; runs every frame, even while paused or in the menu.</summary>
