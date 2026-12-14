@@ -1,3 +1,4 @@
+using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GB.Cartridges;
 using AcidBoy.GB.Hardware;
@@ -27,7 +28,7 @@ public class LinkTests
     {
         var master = Create(Transfer(0x42, 0x81));
         var slave = Create(Transfer(0x99, 0x80));
-        _ = new LocalLink(master.Serial, slave.Serial);
+        _ = new LocalLink(master, slave);
 
         slave.RunDots(200);   // arm the slave first
         master.RunDots(200);
@@ -47,7 +48,7 @@ public class LinkTests
     {
         var master = Create(Transfer(0x42, 0x81));
         var other = Create(LoadOnly(0x99));
-        _ = new LocalLink(master.Serial, other.Serial);
+        _ = new LocalLink(master, other);
 
         other.RunDots(200);
         master.RunDots(6000);
@@ -76,10 +77,10 @@ public class LinkTests
         Assert.False(SerialInterrupt(normal));
     }
 
-    private sealed class SilentLink : ISerialLink
+    private sealed class SilentLink : ILinkCable
     {
         public readonly List<byte> Sent = [];
-        public void TransferStarted(byte data) => Sent.Add(data);
+        public void TransferStarted(LinkWord data) => Sent.Add((byte)data.Data);
     }
 
     [Fact]

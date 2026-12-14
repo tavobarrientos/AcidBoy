@@ -24,7 +24,7 @@ public sealed class GameBoyOptions
 /// A complete Game Boy system for any <see cref="HardwareModel"/> (DMG, MGB, CGB, AGB, SGB, SGB2 or a
 /// custom model). The emulator starts in the state the boot ROM leaves behind (no boot ROM image is required).
 /// </summary>
-public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector, ISaveStates
+public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector, ISaveStates, ILinkPort
 {
     public const int ScreenWidth = Ppu.Width;
     public const int ScreenHeight = Ppu.Height;
@@ -146,6 +146,47 @@ public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMem
         while (Bus.ElapsedDots < end && !Serial.WaitingForLink)
             Cpu.Step();
     }
+
+    // ------------------------------------------------------------------ link port (through Serial)
+
+    long ILinkPort.CyclesPerSecond => CpuClockRate;
+    long ILinkPort.CyclesPerFrame => Ppu.DotsPerFrame;
+    long ILinkPort.Cycles => Bus.ElapsedDots;
+
+    /// <summary>
+    /// <see cref="RunDots"/>: it stops at the first instruction boundary at or past the limit, so it may run a few
+    /// dots over. Returns the dots actually run.
+    /// </summary>
+    long ILinkPort.RunCycles(long cycles)
+    {
+        long start = Bus.ElapsedDots;
+        RunDots(cycles);
+        return Bus.ElapsedDots - start;
+    }
+
+    ILinkCable? ILinkPort.Cable
+    {
+        get => Serial.Link;
+        set => Serial.Link = value;
+    }
+
+    /// <summary>Kept for the cable; the Game Boy's port has no player numbers (the internal clock makes the master).</summary>
+    int ILinkPort.PlayerId { get; set; }
+
+    bool ILinkPort.WaitingForLink => Serial.WaitingForLink;
+    bool ILinkPort.Listening => Serial.WaitingForExternalClock;
+    bool ILinkPort.TransferRequested => Serial.TransferRequested;
+    long ILinkPort.TransferRequests => Serial.TransferRequests;
+
+    /// <summary>
+    /// <see cref="Serial.ReceiveFromMaster"/> with the low 8 bits. Unlike a GBA child, a Game Boy that is not armed
+    /// still answers with SB (the byte sitting in its shift register), not all ones.
+    /// </summary>
+    LinkWord ILinkPort.Receive(LinkWord fromParent) => new(Serial.ReceiveFromMaster((byte)fromParent.Data), 8);
+
+    void ILinkPort.SetReply(LinkWord reply) => Serial.SetReply((byte)reply.Data);
+
+    void ILinkPort.Disconnect(ILinkCable cable) => Serial.Disconnect(cable);
 
     /// <summary>
     /// Writes a header chunk ("GB  ": model, title, global checksum, cartridge type, RAM size), then one chunk per

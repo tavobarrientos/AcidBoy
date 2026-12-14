@@ -1353,7 +1353,7 @@ internal sealed class DesktopApp
     {
         _localLink?.Disconnect();
         _localLink = _session?.Emulator is GameBoy left && _partner?.Emulator is GameBoy right
-            ? new LocalLink(left.Serial, right.Serial)
+            ? new LocalLink(left, right)
             : null;
     }
 
