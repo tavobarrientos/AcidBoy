@@ -1,19 +1,54 @@
 # Link cable
 
-AcidBoy links two Game Boys for trading, battles and versus games in these ways:
+AcidBoy links two Game Boys, or two Game Boy Advances, for trading, battles and versus games in these ways:
 
 | Mode | How | Where |
 |---|---|---|
-| Two games in one window | Desktop: Menu → Link cable → Two games in this window | `LocalLink` (core) |
+| Two games in one window | Desktop: Menu → Link cable → Two games in this window | `LocalLink` (`AcidBoy.GB.Link`) |
 | Two games on one phone | Mobile: Pause → Link cable → Two games on this phone | `LocalLink` in `EmulatorHost` |
 | Direct network | Menu → Link cable → Host / Find / Join (TCP, port 5738); phones and computers mix | `NetworkLink` over TCP |
-| Bluetooth | Mobile: Pause → Link cable → Host / Find a phone over Bluetooth | `NetworkLink` over Bluetooth LE |
-| AcidBoy Online | Desktop: Menu → Online; mobile: Pause → Online. Challenge a player in the lobby | `NetworkLink` over the server's WebSocket relay |
+| Bluetooth | Mobile: Pause → Link cable → Host / Find a phone over Bluetooth (Game Boy games only) | `NetworkLink` over Bluetooth LE |
+| AcidBoy Online | Desktop: Menu → Online; mobile: Pause → Online. Challenge a player in the lobby (Game Boy games only) | `NetworkLink` over the server's WebSocket relay |
+
+Both ends must be the same console family: a Game Boy (or Game Boy Color) game links with a Game Boy game, a Game
+Boy Advance game with a Game Boy Advance game. Two players at most.
 
 The link code is shared by both apps and lives in `src/AcidBoy.Client/Link`: `NetworkLink` (the protocol),
 `LinkStepping` (how a linked frame runs), `LinkDiscovery` (finding hosts on the LAN) and `PacketStream` (a
 stream over small packets, for Bluetooth). Every network kind is the same `NetworkLink` over a different stream,
 so a phone and a computer link exactly as two computers do.
+
+The link code knows no console. It drives any emulator with a link port, Core's `ILinkPort` (`Link.cs`):
+- **Clock:** the port runs in slices of its own cycles (`RunCycles`, `Cycles`) and says how long a frame and a
+  second are (`CyclesPerFrame`, `CyclesPerSecond`: 70224 and 4194304 dots on the Game Boy, 280896 and 16777216 on
+  the GBA). Every slice, lead and timeout below is a fraction of those.
+- **Transfers:** words move as `LinkWord`s (data plus 8, 16 or 32 bits). The console that clocks a transfer calls
+  its cable's `ILinkCable.TransferStarted`; the partner's `Receive` answers with its own word, which comes back
+  through `SetReply`, before or after the transfer's bits run out (`WaitingForLink` until then).
+- **Players:** the cable numbers the ends (`PlayerId`): 0 is the parent (the local link's first console, the
+  network host), 1 the child.
+
+`GameBoy` is an `ILinkPort` through its `Serial` port (8-bit words; a Game Boy that isn't armed still answers with
+the byte in SB). `GameBoyAdvance` is one through its serial port.
+
+## Game Boy Advance link modes
+
+| Mode | Words | Who clocks | Used by |
+|---|---|---|---|
+| Multiplayer | 16 bits, every unit gets every unit's word | The parent (player 0) | Pokémon's Cable Club, most 2-4 player games |
+| Normal 8-bit | 8 bits | Either side, with its internal clock | Some games, Game Boy-style transfers |
+| Normal 32-bit | 32 bits | Either side, with its internal clock | Some games |
+
+UART and JOY Bus modes keep their register values but transfer nothing. Absent players read 0xFFFF, so with two
+consoles a game sees players 2 and 3 as missing.
+
+**What Multiplayer needs:** both consoles must run games that speak the same link code, which in practice means the
+same game (two copies of Pokémon Emerald, say) or games made to link with each other. Each side needs its own
+cartridge: MultiBoot (playing from one cartridge) isn't supported.
+
+**Latency:** a Multiplayer parent waits (`WaitingForLink`) until the child's word is back, so every transfer costs
+a network round trip. On a LAN (about 1 ms per round trip) that is fine. Over the internet it may slow games down,
+which is one reason AcidBoy Online and Bluetooth stay Game Boy-only for now.
 
 ## Two games in one window
 
@@ -22,7 +57,8 @@ Pick a second ROM and both run side by side:
 - **Sound:** you hear the game you control.
 - **Same game twice:** linking a game with itself (for example to trade between two saves) keeps the second save in `<rom>.2.sav`.
 
-The two consoles run in 8 slices per frame, so they are never more than about 2 ms of game time apart.
+The two consoles run in 8 slices per frame, so they are never more than about 2 ms of game time apart. Both games
+must be the same console family; with Game Boy Advance games the window shows two 240x160 screens.
 
 <img src="../../public/screenshots/link-cable-local.png" alt="A Game Boy game and a Game Boy Color game linked side by side; the outlined one is controlled by player 1" width="720">
 
@@ -46,21 +82,24 @@ Online.
 ### Free running
 
 Two Game Boys joined by a cable run on their own clocks: one can be on the title screen while the other plays.
-AcidBoy does the same. A game **uses the cable** while its serial port is requested (SC bit 7), a byte is on its way,
-or it touched the port within the last second (`IdleDots`). Each side tells the other when its use starts and stops
+AcidBoy does the same. A game **uses the cable** while a transfer is requested (`TransferRequested`: SC bit 7 on the
+Game Boy), a word is on its way, or it touched the port within the last second of its own clock (`IdleCycles`). Each side tells the other when its use starts and stops
 (`InUse` message). Until **both** games use the cable, neither waits for the other: each counts the partner's clock
 as level with its own (an offset that follows the partner), so lockstep later starts with nobody behind. A game
 listening alone, like Tetris's title screen waiting for a second player, has nobody to wait for either.
 
-A byte sent while the other game is not listening is lost, as on real hardware: the other game reads it as nobody
+A word sent while the other game is not listening is lost, as on real hardware: the other game reads it as nobody
 answering.
 
 ### Lockstep
 
-While both games use the cable (`Synced`), each side counts the dots it has emulated since the cable was plugged in
+While both games use the cable (`Synced`), each side counts the cycles it has emulated since the cable was plugged in
 (`LocalTime`) and reports it to the partner after every slice (`Time` message). A side may only run while it is less
 than the lead ahead of the partner's last reported time. Each side sends the lead it wants (`MaxLead`, in a `Lead`
 message) and both run with the larger one.
+
+Slices are an eighth of a frame (`SliceCycles`), and `MaxLead` is in the console's cycles; unless set, it is half a
+frame. The apps set it with `LinkStepping.MaxLead(internet, cyclesPerFrame)`.
 
 | Setting | `MaxLead` | Use |
 |---|---|---|
@@ -76,39 +115,46 @@ with 4 frames too. Between two computers over Wi-Fi, choose **Network sync: Inte
 
 Three rules keep games such as Pokémon's Cable Club correct at any lead:
 
-1. **Transfers are timestamped.** The master's byte carries the emulated time its transfer started,
-   and the partner applies it exactly when its own console reaches that time, never earlier. A byte
+1. **Transfers are timestamped.** The master's word carries the emulated time its transfer started,
+   and the partner applies it exactly when its own console reaches that time, never earlier. A word
    applied "early" would find the partner's game not yet listening, and would be lost.
-2. **A listening side stays close.** While a game waits for the partner's clock (serial port armed
-   with the external clock), it may run only `ListeningLead` (half a slice, about 1 ms of game
-   time) ahead of the partner. Games treat a long silence as "nobody is sending" and change roles.
+2. **A listening side stays close.** While a game waits for the partner's clock (`Listening`: the Game
+   Boy's serial port armed with the external clock, a GBA child), it may run only `ListeningLead` (half
+   a slice, about 1 ms of game time) ahead of the partner. Games treat a long silence as "nobody is sending" and change roles.
    Running far ahead, a side would give up on a byte the partner sent in time, both would become
    masters, and the link would hang.
-3. **Answers don't wait for a frame.** Games exchange hundreds of bytes one at a time. The network
-   thread applies transfers and replies itself whenever the console is between frames, so a byte
+3. **Answers don't wait for a frame.** Games exchange hundreds of words one at a time. The network
+   thread applies transfers and replies itself whenever the console is between frames, so a word
    costs a network round trip, not a frame.
 
-If the master's 8 bits finish before the reply arrives, the master pauses (`Serial.WaitingForLink`)
+If the master's bits finish before the reply arrives, the master pauses (`ILinkPort.WaitingForLink`)
 until it does. The other side shows why it is waiting (see [Status](#status-on-screen)).
 
-### Wire protocol (version 5)
+### Wire protocol (version 6)
 
-Each message is a type byte followed by its payload. Integers are little-endian.
+Each message is a type byte followed by its payload. Integers are little-endian. Times and leads are in the
+console's own cycles (Game Boy dots, GBA cycles). A word is `u32` data then `u8` bits (8, 16 or 32).
 
 | Type | Message | Payload | Sent when |
 |---|---|---|---|
-| 1 | `Hello` | `u16 version`, `u8 length`, UTF-8 game title, 20-byte ROM SHA-1 (zeros without a game) | On connect |
-| 2 | `Time` | `i64` dots emulated | After every slice |
-| 3 | `Transfer` | `i64` emulated time the transfer started, `u8` data | The master starts a transfer |
-| 4 | `Reply` | `u8` data | Answer to a `Transfer` |
+| 1 | `Hello` | `u16 version`, `u8` family (0 Game Boy, 1 Game Boy Advance, 0xFF no game yet), `u8 length`, UTF-8 game title, 20-byte ROM SHA-1 (zeros without a game) | On connect |
+| 2 | `Time` | `i64` cycles emulated | After every slice |
+| 3 | `Transfer` | `i64` emulated time the transfer started, word | The master starts a transfer |
+| 4 | `Reply` | word | Answer to a `Transfer` |
 | 5 | `Bye` | — | Unplugging (a clean disconnect) |
 | 6 | `Activity` | `u8`: 0 running, 1 paused, 2 in menu, 3 no game | When it changes |
 | 7 | `Ping` | — | After 1 s without sending anything |
-| 8 | `Lead` | `i64` dots this side wants to be allowed ahead | After `Hello`, and when the setting changes |
+| 8 | `Lead` | `i64` cycles this side wants to be allowed ahead | After `Hello`, when the setting changes, and when a console with another frame length is attached |
 | 9 | `InUse` | `u8`: 1 while this side's game uses the cable, 0 after a second without | When it changes |
 
 The version is checked first, so a different version is refused with a clear message instead of
 misreading the payload. Bump `ProtocolVersion` whenever the format changes.
+
+The family comes from the app (`Host`, `Join` and `Connect` take it), or else from the console attached when the
+connection is made. A side refuses a `Hello` of the other family, and closes with "The other player is playing a
+Game Boy Advance game; the link cable only joins two games of the same console". A side that had no game at the
+handshake checks the partner's family when a game is attached, and closes the same way. The server's relay
+needs no change: `Bye` is still the lone byte 5.
 
 | Version | Change |
 |---|---|
@@ -116,6 +162,7 @@ misreading the payload. Bump `ProtocolVersion` whenever the format changes.
 | 3 | `Activity` and `Ping` |
 | 4 | `Transfer` carries its emulated time |
 | 5 | `Lead`: both sides run with the larger lead. `InUse`: the games run freely until both use the cable |
+| 6 | Any console: `Hello` carries the family; `Transfer` and `Reply` carry a word (`u32` + bits); `Time` and `Lead` count the console's own cycles |
 
 ### Liveness
 
@@ -143,8 +190,10 @@ All public methods are called from one thread: the desktop's main thread, or the
 thread (`EmulatorHost` takes its own lock around every call). The read thread queues messages for `Poll()`,
 which must run every loop iteration, even while paused or in a menu. `EmulatorHost` keeps polling every 16 ms
 while paused, so heartbeats keep flowing and the partner sees "paused". The `_emulation` lock guards the
-console's serial port and the link's clock. The emulating thread holds it while emulating a slice; the read
-thread takes it with `TryEnter` only, to apply transfers between frames.
+console's link port and the link's clock. The emulating thread holds it while emulating a slice; the read
+thread takes it with `TryEnter` only, to apply transfers between frames. So a port's `Receive` and `SetReply` may be
+called from the read thread, always between slices (never during `RunCycles`); `LocalLink` calls `SetReply` from
+inside the starting console's `TransferStarted`.
 
 ## Direct network play
 

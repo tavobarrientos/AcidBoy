@@ -68,9 +68,12 @@ tried in that order; both apps load ROMs through it.
   with a message for the player. A state includes the battery save and is loaded in place, never by replaying IO
   writes. The file around it (`ACBS` header, PNG thumbnail, Brotli) is in `AcidBoy.Client.SaveStates`; page:
   `docs/emulator/save-states.md`.
-- **Game Boy-only for now:** the link cable (`NetworkLink`, `LinkStepping`, `LocalLink`) and the online result trackers
-  take the concrete `AcidBoy.GB.GameBoy`. Apps reach them with `emulator is GameBoy gb` and offer link and online play
-  only for the Game Boy family.
+- **Link cable (`Link.cs`, `ILinkPort`):** an optional capability for any console. A port runs in slices of its own
+  cycles (`RunCycles`, `Cycles`, `CyclesPerFrame`, `CyclesPerSecond`) and moves `LinkWord`s (data plus 8, 16 or 32
+  bits): the clocking side calls its `ILinkCable.TransferStarted`, the partner's `Receive` answers and the answer comes
+  back through `SetReply` (`WaitingForLink` until then). The cable sets `PlayerId` (0 parent, 1 child). `LocalLink`,
+  `NetworkLink` and `LinkStepping` work on it, so both ends must be the same family. The online result trackers still
+  take the concrete `AcidBoy.GB.GameBoy` (the frame hook passes an `IEmulator`; they do nothing for other consoles).
 
 ### Game Boy core (`src/AcidBoy.GB`)
 
@@ -95,11 +98,12 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
 - **Cartridges** (`Cartridges/`):
   - To add a mapper, subclass `Cartridge` and register its type codes in `Cartridge.Load`.
   - Battery state beyond plain RAM goes through `ExportSaveData`/`ImportSaveData`. MBC3's RTC appends the 48-byte VBA-M/BGB footer.
-- **Link cable** (`Link/`, `Serial.cs`):
-  - `ISerialLink.TransferStarted(byte)` is called when the internally clocked side starts a transfer.
-  - The partner answers through `Serial.ReceiveFromMaster(byte)`. That method returns its SB and completes the transfer only if it is armed with the external clock.
+- **Link cable** (`Link/`, `Serial.cs`): `GameBoy` is an `ILinkPort` through `Serial` (explicit members; `RunCycles` is
+  `RunDots`, which may overshoot to the instruction boundary, and returns the dots run).
+  - `Serial.Link` (an `ILinkCable`) gets an 8-bit `LinkWord` when the internally clocked side starts a transfer.
+  - The partner answers through `Serial.ReceiveFromMaster(byte)`. That method returns its SB (even when not armed) and completes the transfer only if it is armed with the external clock.
   - The master gets the answer through `SetReply(byte)`. If no reply has arrived by completion, `WaitingForLink` stalls the console.
-  - `LocalLink` wires two in-process `Serial`s together.
+  - `LocalLink(ILinkPort parent, ILinkPort child)` wires two in-process consoles of any family together.
   - Transfers move whole bytes; individual bits are not clocked.
 - **Save states:** `GameBoy` implements `ISaveStates`. A component's state lives in its Save/Load; adding a field means
   adding it there and bumping that chunk's version. States restore in place, never by replaying IO writes.
@@ -216,12 +220,13 @@ is 2: format 2 added the `l`/`r` inputs, a pack without `format` is format 1, an
 (a loopback command port: frame-exact scripted presses through `EmulatorHost.RunScript`, RAM peeks through `Inspect`, PNG
 pictures; buttons `l`/`r` included; `savestate`/`loadstate SLOT` in the store the app gives through `States`;
 protocol 3), which the mobile app starts only when built with `-p:AcidBoyAutomation=true` (see `docs/development.md`). `Link/` holds the link cable
-both apps use: `NetworkLink`, `LinkStepping` (the local 8-slice interleave and the network frame), `LinkDiscovery` (UDP 5739 LAN
-search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `EmulatorHost` runs a linked second game
-(`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
+both apps use, on any `ILinkPort`: `NetworkLink`, `LinkStepping` (the local 8-slice interleave and the network frame, in the
+console's `CyclesPerFrame`; `MaxLead(internet, cyclesPerFrame)`), `LinkDiscovery` (UDP 5739 LAN
+search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `EmulatorHost` runs a linked second game of the
+same family (`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
 its lock, and keeps polling it every 16 ms while paused. The mobile app offers the
 desktop's settings, except window and remapping ones; a setting added to one app belongs in the other too.
-`AttachNetwork(link, frameDone)` takes an optional per-frame hook, run on the emulation thread after each lockstep frame
+`AttachNetwork(link, frameDone)` takes an optional per-frame hook (`Action<IEmulator>`), run on the emulation thread after each lockstep frame
 while that link is plugged in (the mobile app's online result tracking). Its tests live in
 `tests/AcidBoy.Tests/Client/`. The desktop project has a global `using AcidBoy.Client`.
 
@@ -295,8 +300,11 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
     - Plain `RunFrame`.
 - **`EmulatorSession`** owns one loaded ROM plus its `.sav` file. A local link holds a second session (`_partner`). Linking a ROM with itself uses `.2.sav` for the second save.
 - **`NetworkLink`** (in `AcidBoy.Client/Link`, globally imported) is a BGB-style lockstep over TCP (default port 5738):
-  - Each side runs slices of 1/8 frame and reports `Time`. It may not run more than `MaxLead` dots ahead of its peer.
-  - The message format is versioned by `ProtocolVersion`. Bump it when the wire format changes.
+  - Each side runs slices of 1/8 frame and reports `Time`. It may not run more than `MaxLead` cycles ahead of its peer.
+    Slices, leads and the idle second come from the attached port's `CyclesPerFrame`/`CyclesPerSecond`.
+  - The message format is versioned by `ProtocolVersion` (6: `Hello` carries the console family, mixing families is
+    refused; `Transfer`/`Reply` carry a `LinkWord`). Bump it when the wire format changes. `Host`/`Join`/`Connect`
+    take the game's family; the host is player 0.
   - `Poll()` must run every loop iteration, even while paused or in a menu.
 - **`Input/`** abstracts controllers behind `IInputBackend`/`IGamepad`:
   - `SdlInput` is the primary backend and `RaylibInput` the fallback when SDL3 fails to load.
