@@ -78,6 +78,9 @@ public sealed class IoRegisters
         reader.EndChunk();
     }
 
+    /// <summary>The plain value stored at <paramref name="offset"/>, whether or not a component owns it now (old states).</summary>
+    internal ushort PlainValue(uint offset) => offset < Size ? _plain[offset >> 1] : (ushort)0;
+
     /// <summary>Merges a masked write into a register's current value: the usual body of a write handler.</summary>
     public static ushort Merge(ushort current, ushort value, ushort mask) => (ushort)((current & ~mask) | (value & mask));
 }
