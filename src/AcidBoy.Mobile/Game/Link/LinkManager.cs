@@ -37,6 +37,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
 
     private string Title => host.Session.DisplayName;
     private byte[] RomHash => host.Session.RomSha1;
+    private ConsoleFamily Family => host.Session.Emulator.Family;
 
     /// <summary>Links a second game on this phone (split screen, one player each).</summary>
     public void StartLocal(EmulatorSession partner)
@@ -56,7 +57,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         NetworkLink link;
         try
         {
-            link = NetworkLink.Host(port, Title, romHash: RomHash);
+            link = NetworkLink.Host(port, Title, romHash: RomHash, family: Family);
         }
         catch (SocketException ex)
         {
@@ -90,7 +91,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         }
         Disconnect();
         MobileSettings.LinkAddress = address.Trim();
-        Attach(NetworkLink.Join(address, Title, RomHash));
+        Attach(NetworkLink.Join(address, Title, RomHash, Family));
         return null;
     }
 
@@ -113,7 +114,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     {
         Disconnect();
         string name = BleUuids.AdvertisedName(Title);
-        var link = NetworkLink.Connect(ct => Ble.HostAsync(name, ct), Title, RomHash, isHost: true, HostingBluetooth);
+        var link = NetworkLink.Connect(ct => Ble.HostAsync(name, ct), Title, RomHash, isHost: true, HostingBluetooth, Family);
         Attach(link);
         _hosting = Hosting.Bluetooth;
         _hosted = link;
@@ -127,7 +128,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     {
         Disconnect();
         var match = new OnlineMatch(ready, host.Session.Media is Cartridge cartridge ? GameResultTrackers.For(cartridge.Header, ready.IsHost) : null);
-        Attach(NetworkLink.Connect(ct => client.OpenRelayAsync(ready, ct), Title, RomHash, ready.IsHost, OnlinePrefix + ready.Opponent.DisplayName),
+        Attach(NetworkLink.Connect(ct => client.OpenRelayAsync(ready, ct), Title, RomHash, ready.IsHost, OnlinePrefix + ready.Opponent.DisplayName, Family),
             match.FrameDone);
         _match = match;
     }
@@ -142,7 +143,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     public void JoinBluetooth(BleHost peer)
     {
         Disconnect();
-        Attach(NetworkLink.Connect(ct => Ble.ConnectAsync(peer, ct), Title, RomHash, isHost: false, $"Bluetooth with {peer.Name}"));
+        Attach(NetworkLink.Connect(ct => Ble.ConnectAsync(peer, ct), Title, RomHash, isHost: false, $"Bluetooth with {peer.Name}", Family));
     }
 
     /// <summary>

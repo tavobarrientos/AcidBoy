@@ -57,8 +57,22 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// 2: <c>Hello</c> carries the ROM's SHA-1 after the title.
     /// 3: <c>Activity</c> (why a side stopped) and <c>Ping</c> (heartbeat while nothing else is sent).
     /// 4: <c>Transfer</c> carries the emulated time the transfer started.
+    /// 5: <c>Lead</c> (the lead each side asks for) and <c>InUse</c> (games run freely until both use the cable).
+    /// 6: any console. <c>Hello</c> carries the console family after the version (a side refuses the other family);
+    /// <c>Transfer</c> and <c>Reply</c> carry a <see cref="LinkWord"/> (u32 data, u8 bits: 8, 16 or 32) instead of a
+    /// byte; <c>Time</c> and <c>Lead</c> count the console's own cycles (Game Boy dots as before).
+    /// <para>
+    /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 n][n bytes UTF-8 title][20
+    /// bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
+    /// <c>[2][i64 cycles]</c>; Transfer <c>[3][i64 cycles][u32 data][u8 bits]</c>; Reply <c>[4][u32 data][u8 bits]</c>;
+    /// Bye <c>[5]</c> alone (the server's relay looks for it); Activity <c>[6][u8]</c>; Ping <c>[7]</c>; Lead
+    /// <c>[8][i64 cycles]</c>; InUse <c>[9][u8 0/1]</c>.
+    /// </para>
     /// </summary>
-    public const int ProtocolVersion = 5;
+    public const int ProtocolVersion = 6;
+
+    /// <summary>The family byte of a <c>Hello</c> sent before a game is attached: it links with either family.</summary>
+    private const byte UnknownFamily = 0xFF;
 
     /// <summary>A heartbeat goes out when nothing else was sent for this long.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
@@ -84,8 +98,11 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     // holds it while emulating, the read thread while applying a transfer or reply between frames.
     private readonly Lock _emulation = new();
     // Filled by the read thread without taking the lock, so reading never waits on emulation.
-    private readonly ConcurrentQueue<(long Time, byte Data)> _pendingTransfers = new();
-    private int _pendingReply = -1; // -1: none
+    private readonly ConcurrentQueue<(long Time, LinkWord Word)> _pendingTransfers = new();
+    private long _pendingReply = -1; // -1: none, else Pack(word)
+    private readonly ConsoleFamily? _family;
+    private int _portFamily = -1; // the attached emulator's family, -1 when unknown
+    private volatile int _peerFamily = -1;
     private ILinkPort? _running;
     // The attached console's clock: Game Boy values until one is attached.
     private long _cyclesPerFrame = Ppu.DotsPerFrame, _cyclesPerSecond = GameBoy.CpuClockRate;
@@ -100,8 +117,9 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     private long _lastSent;
     private LinkActivity? _sentActivity;
 
-    private NetworkLink(string title, byte[]? romHash, string description, int port, bool isHost)
+    private NetworkLink(string title, byte[]? romHash, string description, int port, bool isHost, ConsoleFamily? family)
     {
+        _family = family;
         _title = title;
         _romHash = new byte[RomHashSize];
         romHash?.AsSpan(0, Math.Min(romHash.Length, RomHashSize)).CopyTo(_romHash);
@@ -126,6 +144,15 @@ public sealed class NetworkLink : ILinkCable, IDisposable
 
     /// <summary>The partner's game title, once the handshake completed.</summary>
     public string? PeerTitle { get; private set; }
+
+    /// <summary>
+    /// The console family this side announces: the one given when the link was made, else the attached console's
+    /// (null while neither is known; such a side links with either family).
+    /// </summary>
+    public ConsoleFamily? Family => _family ?? (Volatile.Read(ref _portFamily) is >= 0 and var family ? (ConsoleFamily)family : null);
+
+    /// <summary>The partner's console family, once the handshake completed (null if it had no game then).</summary>
+    public ConsoleFamily? PeerFamily => _peerFamily >= 0 ? (ConsoleFamily)_peerFamily : null;
 
     /// <summary>The SHA-1 of the partner's ROM (all zeros if it has none), once the handshake completed.</summary>
     public byte[]? PeerRomHash { get; private set; }
@@ -227,9 +254,10 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     public event Action<NetworkLink>? Closed;
 
     /// <summary>Waits for a player to connect on <paramref name="port"/> (all interfaces, IPv4 and IPv6).</summary>
-    public static NetworkLink Host(int port, string title, IPAddress? bindAddress = null, byte[]? romHash = null)
+    /// <param name="family">The game's console; null takes it from the console attached when the connection is made.</param>
+    public static NetworkLink Host(int port, string title, IPAddress? bindAddress = null, byte[]? romHash = null, ConsoleFamily? family = null)
     {
-        var link = new NetworkLink(title, romHash, $"Hosting on port {port}", port, isHost: true);
+        var link = new NetworkLink(title, romHash, $"Hosting on port {port}", port, isHost: true, family);
         TcpListener listener;
         if (bindAddress is not null)
         {
@@ -260,10 +288,11 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     }
 
     /// <summary>Connects to a host given as "name", "name:port", "1.2.3.4:port" or "[::1]:port".</summary>
-    public static NetworkLink Join(string address, string title, byte[]? romHash = null)
+    /// <param name="family">The game's console; null takes it from the console attached when the connection is made.</param>
+    public static NetworkLink Join(string address, string title, byte[]? romHash = null, ConsoleFamily? family = null)
     {
         var (host, port) = ParseAddress(address);
-        var link = new NetworkLink(title, romHash, $"Joining {host}:{port}", port, isHost: false);
+        var link = new NetworkLink(title, romHash, $"Joining {host}:{port}", port, isHost: false, family);
         link.Start(async ct =>
         {
             var client = new TcpClient(); // picks IPv4 or IPv6 from the resolved address
@@ -285,9 +314,11 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// Links over a stream opened by <paramref name="open"/> (e.g. a WebSocket to the AcidBoy server's
     /// relay). The stream must deliver bytes unchanged and in order; disposing it closes the connection.
     /// </summary>
-    public static NetworkLink Connect(Func<CancellationToken, Task<Stream>> open, string title, byte[]? romHash, bool isHost, string description)
+    /// <param name="family">The game's console; null takes it from the console attached when the connection is made.</param>
+    public static NetworkLink Connect(Func<CancellationToken, Task<Stream>> open, string title, byte[]? romHash, bool isHost, string description,
+        ConsoleFamily? family = null)
     {
-        var link = new NetworkLink(title, romHash, description, 0, isHost);
+        var link = new NetworkLink(title, romHash, description, 0, isHost, family);
         link.Start(open);
         return link;
     }
@@ -403,6 +434,13 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                     if (version != ProtocolVersion)
                         throw new InvalidDataException($"The other player runs an incompatible AcidBoy (link protocol {version}, need {ProtocolVersion})");
                     ReadExactly(stream, buffer[..1]);
+                    int peerFamily = buffer[0] == UnknownFamily ? -1
+                        : Enum.IsDefined((ConsoleFamily)buffer[0]) ? buffer[0]
+                        : throw new InvalidDataException("The other player's game is for a console this AcidBoy doesn't know");
+                    _peerFamily = peerFamily;
+                    if (peerFamily >= 0 && Family is { } own && (int)own != peerFamily)
+                        throw new InvalidDataException(FamilyMismatch((ConsoleFamily)peerFamily));
+                    ReadExactly(stream, buffer[..1]);
                     int length = buffer[0];
                     ReadExactly(stream, buffer[..length]);
                     string title = Encoding.UTF8.GetString(buffer[..length]);
@@ -416,17 +454,17 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                     break;
                 case Message.Transfer:
                 {
-                    ReadExactly(stream, buffer[..9]);
+                    ReadExactly(stream, buffer[..13]);
                     long time = BinaryPrimitives.ReadInt64LittleEndian(buffer);
-                    _pendingTransfers.Enqueue((time, buffer[8]));
+                    _pendingTransfers.Enqueue((time, ReadWord(buffer[8..])));
                     UpdatePeerTime(time);
                     ApplyBetweenFrames();
                     _arrived.Release();
                     break;
                 }
                 case Message.Reply:
-                    ReadExactly(stream, buffer[..1]);
-                    Volatile.Write(ref _pendingReply, buffer[0]);
+                    ReadExactly(stream, buffer[..5]);
+                    Interlocked.Exchange(ref _pendingReply, Pack(ReadWord(buffer)));
                     ApplyBetweenFrames();
                     _arrived.Release();
                     break;
@@ -454,6 +492,30 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             }
         }
     }
+
+    /// <summary>A <see cref="LinkWord"/> on the wire: u32 data, u8 bits.</summary>
+    private static LinkWord ReadWord(ReadOnlySpan<byte> bytes)
+    {
+        byte bits = bytes[4];
+        if (bits is not (8 or 16 or 32)) throw new InvalidDataException($"The other player sent a {bits}-bit transfer");
+        uint mask = bits == 32 ? uint.MaxValue : (1u << bits) - 1;
+        return new LinkWord(BinaryPrimitives.ReadUInt32LittleEndian(bytes) & mask, bits);
+    }
+
+    private static void WriteWord(Span<byte> bytes, LinkWord word)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes, word.Data);
+        bytes[4] = word.Bits;
+    }
+
+    private static long Pack(LinkWord word) => (long)word.Bits << 32 | word.Data;
+    private static LinkWord Unpack(long packed) => new((uint)packed, (byte)(packed >> 32));
+
+    private static string FamilyName(ConsoleFamily family) => family == ConsoleFamily.GameBoyAdvance ? "Game Boy Advance" : "Game Boy";
+
+    private string FamilyMismatch(ConsoleFamily peer) =>
+        $"The other player is playing a {FamilyName(peer)} game; the link cable only joins two games of the same console" +
+        (Family is { } own ? $" (this is a {FamilyName(own)} game)" : "");
 
     private static void ReadExactly(Stream stream, Span<byte> buffer)
     {
@@ -486,13 +548,15 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         {
             _pendingTransfers.TryDequeue(out _);
             _lastUse = _localTime;
-            var word = new LinkWord(transfer.Data, 8);
             // Not attached (no game): an unplugged port reads all ones.
-            LinkWord reply = _port?.Receive(word) ?? LinkWord.Idle(word.Bits);
-            Send(Message.Reply, (byte)reply.Data);
+            LinkWord reply = _port?.Receive(transfer.Word) ?? LinkWord.Idle(transfer.Word.Bits);
+            Span<byte> message = stackalloc byte[6];
+            message[0] = (byte)Message.Reply;
+            WriteWord(message[1..], reply);
+            Write(message);
         }
-        int pendingReply = Interlocked.Exchange(ref _pendingReply, -1);
-        if (pendingReply >= 0) _port?.SetReply(new LinkWord((byte)pendingReply, 8));
+        long pendingReply = Interlocked.Exchange(ref _pendingReply, -1);
+        if (pendingReply >= 0) _port?.SetReply(Unpack(pendingReply));
     }
 
     /// <summary>Raises the partner's clock; it only moves forward.</summary>
@@ -527,6 +591,18 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             _port?.Disconnect(this);
             _port = port;
             if (port is null) return;
+            if (port is IEmulator emulator)
+            {
+                Volatile.Write(ref _portFamily, (int)emulator.Family);
+                if (PeerFamily is { } peer && peer != emulator.Family)
+                {
+                    // The other family's clock and words mean nothing to this console: unplug rather than link them.
+                    _port = null;
+                    _error ??= FamilyMismatch(peer);
+                    Close();
+                    return;
+                }
+            }
             port.PlayerId = IsHost ? 0 : 1;
             leadChanged = Interlocked.Exchange(ref _cyclesPerFrame, port.CyclesPerFrame) != port.CyclesPerFrame && Interlocked.Read(ref _maxLead) < 0;
             Interlocked.Exchange(ref _cyclesPerSecond, port.CyclesPerSecond);
@@ -541,10 +617,10 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     {
         long time = _localTime + (_running is { } port ? port.Cycles - _sliceStart : 0);
         _lastUse = time;
-        Span<byte> message = stackalloc byte[10];
+        Span<byte> message = stackalloc byte[14];
         message[0] = (byte)Message.Transfer;
         BinaryPrimitives.WriteInt64LittleEndian(message[1..], time);
-        message[9] = (byte)data.Data;
+        WriteWord(message[9..], data);
         Write(message);
     }
 
@@ -678,12 +754,13 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     {
         byte[] title = Encoding.UTF8.GetBytes(_title);
         if (title.Length > 255) title = title[..255];
-        var message = new byte[4 + title.Length + RomHashSize];
+        var message = new byte[5 + title.Length + RomHashSize];
         message[0] = (byte)Message.Hello;
         BinaryPrimitives.WriteUInt16LittleEndian(message.AsSpan(1), ProtocolVersion);
-        message[3] = (byte)title.Length;
-        title.CopyTo(message, 4);
-        _romHash.CopyTo(message, 4 + title.Length);
+        message[3] = Family is { } family ? (byte)family : UnknownFamily;
+        message[4] = (byte)title.Length;
+        title.CopyTo(message, 5);
+        _romHash.CopyTo(message, 5 + title.Length);
         Write(message);
     }
 
@@ -697,7 +774,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             BinaryPrimitives.WriteInt64LittleEndian(message[1..], value);
             length = 9;
         }
-        else if (type is Message.Reply or Message.Activity or Message.InUse)
+        else if (type is Message.Activity or Message.InUse)
         {
             message[1] = (byte)value;
             length = 2;
