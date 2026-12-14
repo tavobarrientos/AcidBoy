@@ -60,7 +60,8 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// 5: <c>Lead</c> (the lead each side asks for) and <c>InUse</c> (games run freely until both use the cable).
     /// 6: any console. <c>Hello</c> carries the console family after the version (a side refuses the other family);
     /// <c>Transfer</c> and <c>Reply</c> carry a <see cref="LinkWord"/> (u32 data, u8 bits: 8, 16 or 32) instead of a
-    /// byte; <c>Time</c> and <c>Lead</c> count the console's own cycles (Game Boy dots as before).
+    /// byte; <c>Time</c> and <c>Lead</c> count the console's own cycles (Game Boy dots as before). <c>Hello</c> is sent
+    /// again when a console of a family not announced yet is attached.
     /// <para>
     /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 n][n bytes UTF-8 title][20
     /// bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
@@ -103,6 +104,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     private readonly ConsoleFamily? _family;
     private int _portFamily = -1; // the attached emulator's family, -1 when unknown
     private volatile int _peerFamily = -1;
+    private int _announcedFamily = -2; // the family byte of the last Hello sent, -2 before the first
     private ILinkPort? _running;
     // The attached console's clock: Game Boy values until one is attached.
     private long _cyclesPerFrame = Ppu.DotsPerFrame, _cyclesPerSecond = GameBoy.CpuClockRate;
@@ -146,10 +148,10 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     public string? PeerTitle { get; private set; }
 
     /// <summary>
-    /// The console family this side announces: the one given when the link was made, else the attached console's
+    /// The console family this side announces: the attached console's, else the one given when the link was made
     /// (null while neither is known; such a side links with either family).
     /// </summary>
-    public ConsoleFamily? Family => _family ?? (Volatile.Read(ref _portFamily) is >= 0 and var family ? (ConsoleFamily)family : null);
+    public ConsoleFamily? Family => Volatile.Read(ref _portFamily) is >= 0 and var family ? (ConsoleFamily)family : _family;
 
     /// <summary>The partner's console family, once the handshake completed (null if it had no game then).</summary>
     public ConsoleFamily? PeerFamily => _peerFamily >= 0 ? (ConsoleFamily)_peerFamily : null;
@@ -590,6 +592,9 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             if (port is IEmulator emulator)
             {
                 Volatile.Write(ref _portFamily, (int)emulator.Family);
+                // A Hello may go out again: the partner learns a family it didn't know (or a changed one) and refuses
+                // it if it is the other one, so neither side links two families even when both connected with no game.
+                if (_state == LinkState.Connected && Volatile.Read(ref _announcedFamily) != (int)emulator.Family) SendHello();
                 if (PeerFamily is { } peer && peer != emulator.Family)
                 {
                     // The other family's clock and words mean nothing to this console: unplug rather than link them.
@@ -754,6 +759,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         message[0] = (byte)Message.Hello;
         BinaryPrimitives.WriteUInt16LittleEndian(message.AsSpan(1), ProtocolVersion);
         message[3] = Family is { } family ? (byte)family : UnknownFamily;
+        Volatile.Write(ref _announcedFamily, message[3] == UnknownFamily ? -1 : message[3]);
         message[4] = (byte)title.Length;
         title.CopyTo(message, 5);
         _romHash.CopyTo(message, 5 + title.Length);

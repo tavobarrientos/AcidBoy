@@ -152,8 +152,10 @@ misreading the payload. Bump `ProtocolVersion` whenever the format changes.
 
 The family comes from the app (`Host`, `Join` and `Connect` take it), or else from the console attached when the
 connection is made. A side refuses a `Hello` of the other family, and closes with "The other player is playing a
-Game Boy Advance game; the link cable only joins two games of the same console". A side that had no game at the
-handshake checks the partner's family when a game is attached, and closes the same way. The server's relay
+Game Boy Advance game; the link cable only joins two games of the same console". When a game of a family this side
+hasn't announced yet is attached (both sides may have connected with no game), it sends `Hello` again: the partner
+checks the family again and refuses the other one, and this side checks the partner's, so neither links two
+families. The server's relay
 needs no change: `Bye` is still the lone byte 5.
 
 | Version | Change |
