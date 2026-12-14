@@ -1148,7 +1148,7 @@ internal sealed class DesktopApp
         link.Items.Add(new MenuItem
         {
             Label = "Two games in this window...",
-            Hint = "Pick the second game; both run side by side (the same ROM uses a second save, .2.sav)",
+            Hint = "Pick the second game, for the same console; both run side by side (the same ROM uses a second save, .2.sav)",
             Enabled = () => Idle() && _session is not null,
             Activate = () =>
             {
@@ -1555,7 +1555,7 @@ internal sealed class DesktopApp
         {
             CloseLinks();
             ShowMessage("Link cable unplugged");
-        });
+        }, () => LinkRules.OnlineAllowed(CurrentFamily) ? null : LinkRules.OnlineGameBoyOnly);
         _chat = new ChatOverlay(_online, () => KeyName(InputAction.Chat));
         _online.Message += message => _toasts.Show(message);
         _online.RefreshTokenChanged += (server, token) =>

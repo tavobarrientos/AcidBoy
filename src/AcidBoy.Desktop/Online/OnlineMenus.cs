@@ -4,10 +4,15 @@ using AcidBoy.Online;
 
 namespace AcidBoy.Desktop.Online;
 
-/// <summary>The "Online" menu screens: sign-in, channels, private rooms, friends and match history.</summary>
+/// <summary>
+/// The "Online" menu screens: sign-in, channels, private rooms, friends and match history. <paramref name="linkBlocked"/>
+/// says why the running game can't play online (a Game Boy Advance game), or null when it can.
+/// </summary>
 internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings settings, bool serverOverridden, Action<string> showMessage,
-    Action openChat, Func<string?> currentLink, Action unplug)
+    Action openChat, Func<string?> currentLink, Action unplug, Func<string?>? linkBlocked = null)
 {
+    private string? LinkBlocked => linkBlocked?.Invoke();
+
     private Guid? Me => client.Account?.Id;
 
     public MenuScreen CreateRoot() => new LiveMenuScreen("Online", () => client.Version, BuildRoot)
@@ -541,9 +546,10 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             items.Add(new MenuItem
             {
                 Label = "Challenge to link",
-                Hint = currentLink() is null ? "Ask to connect your link cables (for trades, battles, versus games)"
-                    : "Unplug your current link first (Online > Unplug link cable)",
-                Enabled = () => client.IsOnline && status != PresenceStatus.InMatch && client.OutgoingChallenge is null && currentLink() is null,
+                Hint = LinkBlocked ?? (currentLink() is null ? "Ask to connect your link cables (for trades, battles, versus games)"
+                    : "Unplug your current link first (Online > Unplug link cable)"),
+                Enabled = () => client.IsOnline && status != PresenceStatus.InMatch && client.OutgoingChallenge is null && currentLink() is null
+                    && LinkBlocked is null,
                 Activate = () =>
                 {
                     client.Challenge(player);
@@ -798,7 +804,8 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             items.Add(new MenuItem
             {
                 Label = "Accept",
-                Hint = "Connect your link cables",
+                Hint = LinkBlocked ?? "Connect your link cables",
+                Enabled = () => LinkBlocked is null,
                 Activate = () => client.RespondToChallenge(challenge, accept: true),
             });
             items.Add(new MenuItem
