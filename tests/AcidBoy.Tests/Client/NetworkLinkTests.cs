@@ -56,7 +56,7 @@ public class NetworkLinkTests
         Assert.True((master.Interrupts.Flags & 0x08) != 0);
         Assert.True((slave.Interrupts.Flags & 0x08) != 0);
         Assert.True(host.LocalTime > 70224 * 5, "both sides kept running");
-        Assert.True(maxGap <= host.MaxLead + NetworkLink.SliceDots, $"gap {maxGap}");
+        Assert.True(maxGap <= host.MaxLead + host.SliceCycles, $"gap {maxGap}");
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public class NetworkLinkTests
         long ran = host.Run(gb, 70224 * 4, 20); // partner never runs again
         Assert.True(host.Stalled);
         Assert.True(host.Synced);
-        Assert.InRange(ran, host.MaxLead, host.MaxLead + NetworkLink.SliceDots);
+        Assert.InRange(ran, host.MaxLead, host.MaxLead + host.SliceCycles);
     }
 
     /// <summary>Lets <paramref name="link"/>'s game touch the cable for one slice, and waits until its partner knows.</summary>
@@ -306,7 +306,7 @@ public class NetworkLinkTests
     {
         GameBoy gb = LinkTests.Create(UsesTheCable);
         link.Attach(gb);
-        link.Run(gb, NetworkLink.SliceDots, 20);
+        link.Run(gb, link.SliceCycles, 20);
         WaitFor(() => partner.PeerInUse, link, partner);
     }
 
@@ -325,11 +325,11 @@ public class NetworkLinkTests
         Assert.True(host.InUse);
         Assert.False(host.Synced);
         Assert.False(host.Stalled);
-        Assert.InRange(ran, 70224 * 4, 70224 * 4 + NetworkLink.SliceDots);
+        Assert.InRange(ran, 70224 * 4, 70224 * 4 + host.SliceCycles);
     }
 
     /// <summary>
-    /// Requests a transfer and cancels it at once, then loops: the cable counts as in use for <see cref="NetworkLink.IdleDots"/>,
+    /// Requests a transfer and cancels it at once, then loops: the cable counts as in use for <see cref="NetworkLink.IdleCycles"/>,
     /// with no byte moving and no game listening.
     /// </summary>
     // LD A,0x80 ; LDH (SC),A ; LD A,0 ; LDH (SC),A ; JR -2
@@ -348,7 +348,7 @@ public class NetworkLinkTests
         long ran = host.Run(gb, 70224 * 8, 20); // the partner never runs, and that does not matter
         Assert.False(host.Stalled);
         Assert.False(host.InUse);
-        Assert.InRange(ran, 70224 * 8, 70224 * 8 + NetworkLink.SliceDots);
+        Assert.InRange(ran, 70224 * 8, 70224 * 8 + host.SliceCycles);
     }
 
     [Fact]
@@ -367,7 +367,7 @@ public class NetworkLinkTests
         GameBoy gb = LinkTests.Create(UsesTheCable);
         desktop.Attach(gb);
         long ran = desktop.Run(gb, 70224 * 8, 20); // the partner never runs
-        Assert.InRange(ran, 70224 * 4, 70224 * 4 + NetworkLink.SliceDots);
+        Assert.InRange(ran, 70224 * 4, 70224 * 4 + desktop.SliceCycles);
     }
 
     [Fact]

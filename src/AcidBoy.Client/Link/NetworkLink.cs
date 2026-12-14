@@ -20,27 +20,32 @@ public enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame = 
 /// internet with a forwarded port) or a server relay (<see cref="Connect"/>).
 /// <para>
 /// <b>Free running:</b> each game runs at its own pace until both use the cable (<see cref="Synced"/>), as two
-/// Game Boys would. A game uses the cable when it touched its serial port within <see cref="IdleDots"/>; each side
+/// Game Boys would. A game uses the cable when it touched its serial port within <see cref="IdleCycles"/>; each side
 /// tells the other when that starts and stops.
 /// </para>
 /// <para>
-/// <b>Lockstep:</b> each side counts the dots it has emulated since the cable was plugged in
+/// <b>Lockstep:</b> each side counts the cycles (Game Boy dots) it has emulated since the cable was plugged in
 /// (<see cref="LocalTime"/>) and reports it to the partner after every slice. While both games use the cable, a side
 /// may only run while it is less than <see cref="Lead"/> ahead of the partner. Until then the partner's clock is
 /// taken as level with ours (an offset that follows it), so lockstep starts with nobody behind.
 /// </para>
 /// <para>
-/// <b>Transfers:</b> the master's byte is sent with the emulated time its transfer started. The
-/// partner applies it (<see cref="Serial.ReceiveFromMaster"/>) when its own console reaches that
+/// <b>Transfers:</b> the master's word is sent with the emulated time its transfer started. The
+/// partner applies it (<see cref="ILinkPort.Receive"/>) when its own console reaches that
 /// time, never earlier: a byte that arrived "early" would find the partner's game not yet waiting
 /// for it and be lost, which hangs games such as Pokemon in the Cable Club. If the partner is
 /// already past that time it applies the byte at once and answers with its own; if the answer is
-/// not back when the master's 8 bits are done, the master pauses (<see cref="Serial.WaitingForLink"/>).
+/// not back when the master's bits are done, the master pauses (<see cref="ILinkPort.WaitingForLink"/>).
+/// </para>
+/// <para>
+/// <b>Any console:</b> the link drives an <see cref="ILinkPort"/>. Times, leads and slices are in that console's own
+/// cycles, taken from its <see cref="ILinkPort.CyclesPerFrame"/> and <see cref="ILinkPort.CyclesPerSecond"/> (Game Boy
+/// values until a console is attached), so both ends must be the same console family.
 /// </para>
 /// <para>
 /// <b>Latency:</b> games exchange hundreds of bytes one at a time, each needing an answer. So that
 /// answers do not wait for the next frame, the network thread applies transfers and replies itself
-/// whenever the console is not emulating (<see cref="_emulation"/> guards the console's serial port
+/// whenever the console is not emulating (<see cref="_emulation"/> guards the console's link port
 /// and the link's clock).
 /// </para>
 /// Public methods are called from one thread: the desktop's main thread, or <c>EmulatorHost</c>'s emulation thread.
@@ -61,8 +66,6 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// <summary>Size of the ROM hash in <c>Hello</c>; all zeros when no game is loaded.</summary>
     public const int RomHashSize = 20;
 
-    /// <summary>Emulated time between sync messages.</summary>
-    public const int SliceDots = 70224 / 8;
 
     private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9 }
 
@@ -73,17 +76,19 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     private readonly byte[] _romHash;
     private TcpListener? _listener;
     private Stream? _stream;
-    private Serial? _serial;
+    private ILinkPort? _port;
     private volatile LinkState _state = LinkState.Connecting;
     private volatile string? _error;
     private bool _closedHandled;
-    // Guards the attached serial port, the link clock and the pending transfers: the main thread
+    // Guards the attached link port, the link clock and the pending transfers: the main thread
     // holds it while emulating, the read thread while applying a transfer or reply between frames.
     private readonly Lock _emulation = new();
     // Filled by the read thread without taking the lock, so reading never waits on emulation.
     private readonly ConcurrentQueue<(long Time, byte Data)> _pendingTransfers = new();
     private int _pendingReply = -1; // -1: none
-    private GameBoy? _running;
+    private ILinkPort? _running;
+    // The attached console's clock: Game Boy values until one is attached.
+    private long _cyclesPerFrame = Ppu.DotsPerFrame, _cyclesPerSecond = GameBoy.CpuClockRate;
     private long _sliceStart;
     private long _localTime;
     private long _peerTime;
@@ -129,13 +134,14 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     public bool SameRom => PeerRomHash is not null && PeerRomHash.AsSpan().SequenceEqual(_romHash) && _romHash.AsSpan().ContainsAnyExcept((byte)0);
 
     /// <summary>
-    /// How far ahead of the partner this side would like to run, in dots. Both sides tell each other theirs and run with
+    /// How far ahead of the partner this side would like to run, in cycles. Unless set, half a frame of the attached
+    /// console. Both sides tell each other theirs and run with
     /// the larger (<see cref="Lead"/>): a lead shorter than a round trip makes both games wait on every frame, and a
     /// side that needs more (a phone on Wi-Fi) must not be held back by a partner that asked for less.
     /// </summary>
     public long MaxLead
     {
-        get => Interlocked.Read(ref _maxLead);
+        get => Interlocked.Read(ref _maxLead) is >= 0 and var lead ? lead : Interlocked.Read(ref _cyclesPerFrame) / 2;
         set
         {
             Interlocked.Exchange(ref _maxLead, value);
@@ -143,7 +149,10 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         }
     }
 
-    private long _maxLead = 70224 / 2, _peerLead;
+    private long _maxLead = -1, _peerLead; // -1: not set
+
+    /// <summary>Emulated time between sync messages: an eighth of the attached console's frame.</summary>
+    public long SliceCycles => Interlocked.Read(ref _cyclesPerFrame) / 8;
 
     /// <summary>The lead the partner asked for (0 until it said).</summary>
     public long PeerMaxLead => Interlocked.Read(ref _peerLead);
@@ -156,16 +165,23 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// clock (armed with the external clock). Games treat a long silence as "nobody is sending" and
     /// change roles (Pokemon's Cable Club handshake does), so a listening side must not get ahead
     /// of what the partner may still send: running ahead, it would give up on a byte the partner
-    /// sent "in time". A little lead is kept so two listening sides can still take turns.
+    /// sent "in time". A little lead is kept so two listening sides can still take turns. Unless set, half of <see cref="SliceCycles"/>.
     /// </summary>
-    public long ListeningLead { get; set; } = SliceDots / 2;
+    public long ListeningLead
+    {
+        get => _listeningLead >= 0 ? _listeningLead : SliceCycles / 2;
+        set => _listeningLead = value;
+    }
+
+    private long _listeningLead = -1;
 
     /// <summary>
-    /// How long after the games last used the cable the two consoles stop being kept in step: one second.
+    /// How long after the games last used the cable the two consoles stop being kept in step: one second of the
+    /// attached console.
     /// </summary>
-    public const long IdleDots = 4194304;
+    public long IdleCycles => Interlocked.Read(ref _cyclesPerSecond);
 
-    /// <summary>True while this side's game uses the cable, or did within <see cref="IdleDots"/>.</summary>
+    /// <summary>True while this side's game uses the cable, or did within <see cref="IdleCycles"/>.</summary>
     public bool InUse { get; private set; }
 
     /// <summary>True while the partner's game uses the cable, as it last said.</summary>
@@ -180,7 +196,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// </summary>
     public bool Synced => InUse && PeerInUse;
 
-    /// <summary>Dots emulated by this side since the connection was made.</summary>
+    /// <summary>Cycles emulated by this side since the connection was made.</summary>
     public long LocalTime
     {
         get
@@ -466,16 +482,17 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     private void ApplyDue()
     {
         if (_state != LinkState.Connected) return;
-        while (_pendingTransfers.TryPeek(out var transfer) && (_serial is null || transfer.Time - _offset <= _localTime))
+        while (_pendingTransfers.TryPeek(out var transfer) && (_port is null || transfer.Time - _offset <= _localTime))
         {
             _pendingTransfers.TryDequeue(out _);
             _lastUse = _localTime;
-            // Not attached (no game): an unplugged port reads 0xFF.
-            byte reply = _serial?.ReceiveFromMaster(transfer.Data) ?? 0xFF;
-            Send(Message.Reply, reply);
+            var word = new LinkWord(transfer.Data, 8);
+            // Not attached (no game): an unplugged port reads all ones.
+            LinkWord reply = _port?.Receive(word) ?? LinkWord.Idle(word.Bits);
+            Send(Message.Reply, (byte)reply.Data);
         }
         int pendingReply = Interlocked.Exchange(ref _pendingReply, -1);
-        if (pendingReply >= 0) _serial?.SetReply((byte)pendingReply);
+        if (pendingReply >= 0) _port?.SetReply(new LinkWord((byte)pendingReply, 8));
     }
 
     /// <summary>Raises the partner's clock; it only moves forward.</summary>
@@ -498,22 +515,31 @@ public sealed class NetworkLink : ILinkCable, IDisposable
 
     // ------------------------------------------------------------------ main thread
 
-    /// <summary>Plugs the cable into a console (call again after a reset or a new game).</summary>
-    public void Attach(GameBoy? gb)
+    /// <summary>
+    /// Plugs the cable into a console (call again after a reset or a new game); null unplugs it. The host is player 0
+    /// (the parent), the guest player 1.
+    /// </summary>
+    public void Attach(ILinkPort? port)
     {
+        bool leadChanged = false;
         lock (_emulation)
         {
-            if (_serial is not null) _serial.Disconnect(this);
-            _serial = gb?.Serial;
+            _port?.Disconnect(this);
+            _port = port;
+            if (port is null) return;
+            port.PlayerId = IsHost ? 0 : 1;
+            leadChanged = Interlocked.Exchange(ref _cyclesPerFrame, port.CyclesPerFrame) != port.CyclesPerFrame && Interlocked.Read(ref _maxLead) < 0;
+            Interlocked.Exchange(ref _cyclesPerSecond, port.CyclesPerSecond);
             // Only plugged in once connected: while connecting, the game runs as if unplugged.
-            if (_serial is not null && _state == LinkState.Connected) _serial.Link = this;
+            if (_state == LinkState.Connected) port.Cable = this;
         }
+        if (leadChanged && _state == LinkState.Connected) Send(Message.Lead, MaxLead); // the default lead follows the console
     }
 
     /// <summary>Called from inside <see cref="Run"/>'s emulation: stamps the byte with the exact emulated time.</summary>
     void ILinkCable.TransferStarted(LinkWord data)
     {
-        long time = _localTime + (_running is { } gb ? gb.Bus.ElapsedDots - _sliceStart : 0);
+        long time = _localTime + (_running is { } port ? port.Cycles - _sliceStart : 0);
         _lastUse = time;
         Span<byte> message = stackalloc byte[10];
         message[0] = (byte)Message.Transfer;
@@ -555,13 +581,13 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         }
 
         lock (_emulation)
-            if (_state == LinkState.Connected && _serial is not null && _serial.Link != this)
-                _serial.Link = this;
+            if (_state == LinkState.Connected && _port is not null && _port.Cable != this)
+                _port.Cable = this;
 
         if (_state == LinkState.Closed && !_closedHandled)
         {
             _closedHandled = true;
-            lock (_emulation) _serial?.Disconnect(this);
+            lock (_emulation) _port?.Disconnect(this);
             Closed?.Invoke(this);
         }
     }
@@ -575,15 +601,15 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     }
 
     /// <summary>
-    /// Emulates up to <paramref name="dots"/> in lockstep with the partner, waiting at most
-    /// <paramref name="waitMs"/> for it. Returns the dots actually run.
+    /// Emulates up to <paramref name="cycles"/> in lockstep with the partner, waiting at most
+    /// <paramref name="waitMs"/> for it. Returns the cycles actually run.
     /// </summary>
-    public long Run(GameBoy gb, long dots, int waitMs)
+    public long Run(ILinkPort port, long cycles, int waitMs)
     {
         var clock = Stopwatch.StartNew();
         long done = 0;
         Stalled = false;
-        while (done < dots)
+        while (done < cycles)
         {
             Poll();
             if (_state != LinkState.Connected) break;
@@ -593,7 +619,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             {
                 ApplyDue();
                 long peer = Interlocked.Read(ref _peerTime);
-                bool inUse = UpdateInUse(gb);
+                bool inUse = UpdateInUse(port);
                 if (inUse != InUse)
                 {
                     InUse = inUse;
@@ -601,12 +627,12 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                 }
                 if (!Synced) _offset = peer - _localTime; // the cable is idle on a side: the partner counts as level with us
                 long full = Lead;
-                long lead = gb.Serial.WaitingForExternalClock ? Math.Min(full, ListeningLead) : full;
+                long lead = port.Listening ? Math.Min(full, ListeningLead) : full;
                 allowed = peer - _offset + lead - _localTime;
                 // Stop exactly where the partner's next byte is due, so it is applied on time.
                 untilTransfer = _pendingTransfers.TryPeek(out var next) ? next.Time - _offset - _localTime : long.MaxValue;
             }
-            if (gb.Serial.WaitingForLink || allowed <= 0)
+            if (port.WaitingForLink || allowed <= 0)
             {
                 int left = waitMs - (int)clock.ElapsedMilliseconds;
                 if (left <= 0)
@@ -619,14 +645,13 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             }
 
             // Short slices: a game that starts listening mid-slice must not run far past that point.
-            long slice = Math.Min(Math.Min(ListeningLead, dots - done), Math.Min(allowed, Math.Max(1, untilTransfer)));
+            long slice = Math.Min(Math.Min(ListeningLead, cycles - done), Math.Min(allowed, Math.Max(1, untilTransfer)));
             long ran, now;
             lock (_emulation)
             {
-                _running = gb;
-                _sliceStart = gb.Bus.ElapsedDots;
-                gb.RunDots(slice);
-                ran = gb.Bus.ElapsedDots - _sliceStart;
+                _running = port;
+                _sliceStart = port.Cycles;
+                ran = port.RunCycles(slice);
                 _running = null;
                 _localTime += ran;
                 now = _localTime;
@@ -638,16 +663,15 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         return done;
     }
 
-    /// <summary>Whether the game uses the cable now or did within <see cref="IdleDots"/>. Holds <see cref="_emulation"/>.</summary>
-    private bool UpdateInUse(GameBoy gb)
+    /// <summary>Whether the game uses the cable now or did within <see cref="IdleCycles"/>. Holds <see cref="_emulation"/>.</summary>
+    private bool UpdateInUse(ILinkPort port)
     {
-        Serial serial = gb.Serial;
-        if (serial.TransferRequested || serial.WaitingForLink || !_pendingTransfers.IsEmpty || serial.TransferRequests != _seenRequests)
+        if (port.TransferRequested || port.WaitingForLink || !_pendingTransfers.IsEmpty || port.TransferRequests != _seenRequests)
         {
-            _seenRequests = serial.TransferRequests;
+            _seenRequests = port.TransferRequests;
             _lastUse = _localTime;
         }
-        return _localTime - _lastUse < IdleDots;
+        return _localTime - _lastUse < IdleCycles;
     }
 
     private void SendHello()
@@ -725,7 +749,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             _cancel.Cancel(); // a normal close is not an error
         }
         Close();
-        _serial?.Disconnect(this);
-        _serial = null;
+        _port?.Disconnect(this);
+        _port = null;
     }
 }

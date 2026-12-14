@@ -31,7 +31,7 @@ public class LinkSteppingTests
         var (a, b) = DuplexStream.CreatePair();
         using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "test");
         using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "B", null, isHost: false, "test");
-        host.MaxLead = LinkStepping.MaxLead(internet: false);
+        host.MaxLead = LinkStepping.MaxLead(internet: false, Ppu.DotsPerFrame);
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (host.State != LinkState.Connected || host.PeerTitle is null)
         {
@@ -52,7 +52,7 @@ public class LinkSteppingTests
     [Fact]
     public void The_Internet_Lead_Is_Looser_Than_The_Lan_Lead()
     {
-        Assert.Equal(Ppu.DotsPerFrame / 2, LinkStepping.MaxLead(internet: false));
-        Assert.Equal(Ppu.DotsPerFrame * 4, LinkStepping.MaxLead(internet: true));
+        Assert.Equal(Ppu.DotsPerFrame / 2, LinkStepping.MaxLead(internet: false, Ppu.DotsPerFrame));
+        Assert.Equal(Ppu.DotsPerFrame * 4, LinkStepping.MaxLead(internet: true, Ppu.DotsPerFrame));
     }
 }
