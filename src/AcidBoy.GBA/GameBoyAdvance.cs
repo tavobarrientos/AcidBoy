@@ -109,6 +109,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, I
     public void RunFrame()
     {
         _shown = null;
+        _runOver = 0;
         Lcd.FrameCompleted = false;
         long end = Scheduler.Now + CyclesPerFrame;
         Sio sio = Sio;
@@ -121,6 +122,12 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, I
     // ---- Link port (ILinkPort) ----
 
     private bool _runLimitReached;
+
+    /// <summary>
+    /// How far the last <see cref="RunCycles"/> ran past its limit (the instruction under way finishes); the next
+    /// call runs that much less, so slices add up to exactly the cycles asked for and two linked consoles don't drift.
+    /// </summary>
+    private long _runOver;
 
     /// <summary>
     /// The last completed frame while the console runs in slices: the LCD draws into its buffer line by line, so a
@@ -138,7 +145,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, I
     /// <summary>
     /// Runs <paramref name="cycles"/> cycles, stopping at the <see cref="EventId.RunLimit"/> event, so neither a
     /// halt nor a skipped idle loop runs past it; the instruction under way when it falls due still finishes, so the
-    /// result can be a few cycles more. Stops early while <see cref="WaitingForLink"/>. Frames complete at VBlank
+    /// result can be a few cycles more, which the next call runs less (slices add up to what was asked). Stops early while <see cref="WaitingForLink"/>. Frames complete at VBlank
     /// as with <see cref="RunFrame"/>, and <see cref="FrameBuffer"/> shows the last completed one.
     /// </summary>
     public long RunCycles(long cycles)
@@ -146,9 +153,15 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, I
         long start = Scheduler.Now;
         Sio sio = Sio;
         if (cycles <= 0 || sio.WaitingForLink) return 0;
+        long goal = start + cycles - _runOver;
+        if (goal <= start)
+        {
+            _runOver = start - goal;
+            return 0;
+        }
         _shown ??= (uint[])Lcd.FrameBuffer.Clone();
         _runLimitReached = false;
-        Scheduler.Schedule(EventId.RunLimit, start + cycles);
+        Scheduler.Schedule(EventId.RunLimit, goal);
         while (!_runLimitReached && !sio.WaitingForLink)
         {
             Cpu.Step();
@@ -159,6 +172,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, I
             }
         }
         Scheduler.Cancel(EventId.RunLimit);
+        _runOver = Math.Max(0, Scheduler.Now - goal); // an early stop for the link is not carried: the caller sees it
         _audio.Produce();
         return Scheduler.Now - start;
     }
@@ -248,6 +262,7 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, I
         Interrupts.LoadState(reader);
         Timers.LoadState(reader);
         Scheduler.Cancel(EventId.RunLimit); // never saved while scheduled; a damaged state mustn't stop RunFrame
+        _runOver = 0;
         Sio.LoadState(reader); // after the scheduler and IO: it checks its event and, in older states, the plain IO
         Dma.LoadState(reader);
         Lcd.LoadState(reader);
