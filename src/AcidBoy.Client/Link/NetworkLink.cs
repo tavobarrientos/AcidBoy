@@ -549,11 +549,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             _pendingTransfers.TryDequeue(out _);
             _lastUse = _localTime;
             // Not attached (no game): an unplugged port reads all ones.
-            LinkWord reply = _port?.Receive(transfer.Word) ?? LinkWord.Idle(transfer.Word.Bits);
-            Span<byte> message = stackalloc byte[6];
-            message[0] = (byte)Message.Reply;
-            WriteWord(message[1..], reply);
-            Write(message);
+            SendReply(_port?.Receive(transfer.Word) ?? LinkWord.Idle(transfer.Word.Bits));
         }
         long pendingReply = Interlocked.Exchange(ref _pendingReply, -1);
         if (pendingReply >= 0) _port?.SetReply(Unpack(pendingReply));
@@ -780,6 +776,14 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             length = 2;
         }
         Write(message[..length]);
+    }
+
+    private void SendReply(LinkWord reply)
+    {
+        Span<byte> message = stackalloc byte[6];
+        message[0] = (byte)Message.Reply;
+        WriteWord(message[1..], reply);
+        Write(message);
     }
 
     private void Write(ReadOnlySpan<byte> message)
