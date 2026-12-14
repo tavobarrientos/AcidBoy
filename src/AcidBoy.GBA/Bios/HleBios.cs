@@ -114,7 +114,7 @@ public sealed partial class HleBios : ISwiHandler
                 Report(function, "is the BIOS sound driver, which games replace with their own; it does nothing");
                 break;
             case 0x1F: r[0] = MidiKey2Freq(r[0], (byte)r[1], (byte)r[2]); break;
-            case 0x25: r[0] = 1; break; // MultiBoot: there is no link cable to boot a slave over, so it fails
+            case 0x25: r[0] = 1; break; // MultiBoot: booting a slave over the cable isn't emulated, so it fails
             default: Report(function, "is not emulated yet; it does nothing"); break;
         }
         _bus.BiosLatch = LatchAfterSwi;
