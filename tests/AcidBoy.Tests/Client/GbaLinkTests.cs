@@ -88,6 +88,23 @@ public class GbaLinkTests
     }
 
     [Fact]
+    public void A_Child_Past_The_Parent_Gets_The_Next_Word_At_The_Parents_Spacing()
+    {
+        GameBoyAdvance parent = Console(), child = Console();
+        _ = new LocalLink(parent, child);
+        child.RunCycles(7_700); // as when an immediate DMA carries the child past its slice
+
+        Start(parent, child, 0); // reaches the child 7,700 cycles late
+        long first = child.Cycles;
+        parent.RunCycles(18_720);
+        Start(parent, child, 1);
+        Assert.InRange(child.Cycles - first, 18_720, 18_720 + 32); // not 11,020: the game has the whole gap to read word 0
+
+        LinkStepping.RunLocalFrame(parent, child);
+        AssertWords(parent, child, 1);
+    }
+
+    [Fact]
     public void Two_Consoles_Over_A_Stream_Swap_Words_In_Lockstep()
     {
         var (a, b) = DuplexStream.CreatePair();

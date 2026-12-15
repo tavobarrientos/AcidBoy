@@ -17,8 +17,13 @@ public sealed class LocalLink
 {
     private readonly End _parent, _child;
 
-    /// <summary>The child's <see cref="ILinkPort.Cycles"/> minus the parent's at the same moment.</summary>
-    private readonly long _offset;
+    /// <summary>
+    /// The child's <see cref="ILinkPort.Cycles"/> minus the parent's at the same moment. It grows when a word finds the
+    /// child already past the parent's cycle (an immediate DMA runs in one go and can carry it ~8,000 cycles over a
+    /// slice): the child's clock is then taken to be that much later, so the next word keeps the parent's spacing
+    /// instead of arriving early and overwriting the last one before the game reads it.
+    /// </summary>
+    private long _offset;
 
     /// <summary>True while one console runs inside the other's transfer: it must not be caught up in turn.</summary>
     private bool _catchingUp;
@@ -98,7 +103,18 @@ public sealed class LocalLink
     private void Deliver(End from, ILinkPort partner, LinkWord data)
     {
         if (KeepsTime)
-            CatchUp(partner, ReferenceEquals(from, _parent) ? from.Self.Cycles + _offset : from.Self.Cycles - _offset);
+        {
+            if (ReferenceEquals(from, _parent))
+            {
+                long due = from.Self.Cycles + _offset;
+                CatchUp(partner, due);
+                if (partner.Cycles > due) _offset += partner.Cycles - due; // the child ran past it: it arrives late
+            }
+            else
+            {
+                CatchUp(partner, from.Self.Cycles - _offset); // the parent runs first, so it is rarely behind
+            }
+        }
         from.Self.SetReply(partner.Receive(data));
     }
 
