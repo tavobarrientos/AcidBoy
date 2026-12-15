@@ -60,6 +60,13 @@ Pick a second ROM and both run side by side:
 The two consoles run in 8 slices per frame, so they are never more than about 2 ms of game time apart. Both games
 must be the same console family; with Game Boy Advance games the window shows two 240x160 screens.
 
+With Game Boy Advance games `LocalLink` also keeps the two clocks in step (`KeepsTime`): the parent runs each slice
+and the child follows its clock, and a word reaches the child at the cycle the parent sent it, not wherever the child
+happens to be. Emerald's Cable Club sends several Multiplayer words per frame and checks each one, so two words
+landing in the same child slice break the link. When the child is already past that cycle (a long DMA copy, say),
+the word arrives at once and the child's clock is counted that much ahead from then on, so the next word keeps the
+parent's spacing instead of coming early. Game Boy links keep the plain slice interleave.
+
 <img src="../../public/screenshots/link-cable-local.png" alt="A Game Boy game and a Game Boy Color game linked side by side; the outlined one is controlled by player 1" width="720">
 
 ## Two games on one phone
@@ -117,7 +124,9 @@ Three rules keep games such as Pokémon's Cable Club correct at any lead:
 
 1. **Transfers are timestamped.** The master's word carries the emulated time its transfer started,
    and the partner applies it exactly when its own console reaches that time, never earlier. A word
-   applied "early" would find the partner's game not yet listening, and would be lost.
+   applied "early" would find the partner's game not yet listening, and would be lost. On the Game Boy Advance a
+   word that arrives late (the console is already past its time) moves the partner's clock offset by that much, so
+   the next word keeps the sender's spacing.
 2. **A listening side stays close.** While a game waits for the partner's clock (`Listening`: the Game
    Boy's serial port armed with the external clock, a GBA child), it may run only `ListeningLead` (half
    a slice, about 1 ms of game time) ahead of the partner. Games treat a long silence as "nobody is sending" and change roles.

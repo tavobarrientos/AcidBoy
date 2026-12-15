@@ -103,7 +103,9 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
   - `Serial.Link` (an `ILinkCable`) gets an 8-bit `LinkWord` when the internally clocked side starts a transfer.
   - The partner answers through `Serial.ReceiveFromMaster(byte)`. That method returns its SB (even when not armed) and completes the transfer only if it is armed with the external clock.
   - The master gets the answer through `SetReply(byte)`. If no reply has arrived by completion, `WaitingForLink` stalls the console.
-  - `LocalLink(ILinkPort parent, ILinkPort child)` wires two in-process consoles of any family together.
+  - `LocalLink(ILinkPort parent, ILinkPort child)` wires two in-process consoles of any family together. For non-Game Boy ports
+    it keeps time (`KeepsTime`): the child follows the parent's clock and gets each word at the cycle it was sent;
+    a word that finds the child past that cycle grows the child's offset (`NetworkLink.ApplyDue` does the same).
   - Transfers move whole bytes; individual bits are not clocked.
 - **Save states:** `GameBoy` implements `ISaveStates`. A component's state lives in its Save/Load; adding a field means
   adding it there and bumping that chunk's version. States restore in place, never by replaying IO writes.
