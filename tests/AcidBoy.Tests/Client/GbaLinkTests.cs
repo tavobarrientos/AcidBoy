@@ -63,6 +63,31 @@ public class GbaLinkTests
     }
 
     [Fact]
+    public void A_Word_Reaches_The_Child_At_The_Cycle_The_Parent_Sent_It()
+    {
+        GameBoyAdvance parent = Console(), child = Console();
+        child.RunCycles(1_000); // the clocks need not match: the cable counts from where each was when plugged
+        var link = new LocalLink(parent, child);
+        Assert.True(link.KeepsTime);
+        long offset = child.Cycles - parent.Cycles;
+
+        // Two words 18,720 cycles apart (Emerald's spacing), both inside one 35,112-cycle slice of the parent.
+        Start(parent, child, 0);
+        Assert.InRange(child.Cycles - parent.Cycles - offset, 0, 32); // the child ran up to the parent first
+        parent.RunCycles(18_720);
+        child.Io.Write16(0x202, 0xFFFF); // acknowledge everything in IF
+        Start(parent, child, 1);
+        Assert.InRange(child.Cycles - parent.Cycles - offset, 0, 32);
+        // The first word completed on the child, with its IRQ, before the second one arrived.
+        Assert.NotEqual(0, child.Interrupts.Flags & (ushort)GbaInterrupt.Serial);
+
+        LinkStepping.RunLocalFrame(parent, child);
+        Assert.True(Done(parent, child, 1));
+        AssertWords(parent, child, 1);
+        Assert.InRange(child.Cycles - parent.Cycles - offset, 0, 32); // the frame keeps the child at the parent's time
+    }
+
+    [Fact]
     public void Two_Consoles_Over_A_Stream_Swap_Words_In_Lockstep()
     {
         var (a, b) = DuplexStream.CreatePair();
