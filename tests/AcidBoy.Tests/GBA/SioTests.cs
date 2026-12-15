@@ -463,14 +463,13 @@ public class SioTests
         {
             long ran = skipped.RunCycles(7_777);
             Assert.Equal(stepped.RunCycles(7_777), ran);
-            Assert.InRange(ran, 7_777 - 32, 7_777 + 32); // the last b . finishes; the next slice takes that back
+            Assert.InRange(ran, 7_777, 7_777 + 32); // the last b . in the game pak finishes
             Assert.Equal(stepped.Cycles, skipped.Cycles);
             Assert.Equal(stepped.Cpu.R, skipped.Cpu.R);
             total += ran;
         }
         Assert.True(skipped.Cpu.IdleCyclesSkipped > 0);
         Assert.Equal(start + total, skipped.Cycles); // what it returns is what ran
-        Assert.InRange(total, 40 * 7_777L, 40 * 7_777L + 32); // and the slices add up to what was asked
     }
 
     [Fact]
@@ -483,8 +482,8 @@ public class SioTests
         for (int frame = 0; frame < 30; frame++)
         {
             frames.RunFrame();
-            for (int i = 0; i < 8; i++) // as LinkStepping.RunLocalFrame does: each slice takes back the last one's overshoot
-                slices.RunCycles(GameBoyAdvance.CyclesPerFrame / 8);
+            for (int i = 1; i <= 8; i++) // to absolute times, as a link does: the overshoot is caught up
+                slices.RunCycles(frame * (long)GameBoyAdvance.CyclesPerFrame + i * GameBoyAdvance.CyclesPerFrame / 8 - slices.Cycles);
             // A new backdrop color for the next frame, written in VBlank on both.
             foreach (var gba in new[] { frames, slices })
             {
@@ -493,17 +492,5 @@ public class SioTests
             }
             Assert.True(MemoryMarshal.AsBytes(frames.FrameBuffer).SequenceEqual(MemoryMarshal.AsBytes(slices.FrameBuffer)), $"frame {frame}: {frames.FrameBuffer[0]:X8} {slices.FrameBuffer[0]:X8} {frames.FrameBuffer[^1]:X8} {slices.FrameBuffer[^1]:X8} {frames.Cycles} {slices.Cycles} {frames.Lcd.VCount}");
         }
-    }
-
-    [Fact]
-    public void Slices_Add_Up_To_The_Cycles_Asked_For()
-    {
-        GameBoyAdvance gba = new(GbaCartridge.Load(IdleLoopTests.Rom()), new EmulatorOptions());
-        long start = gba.Cycles;
-        for (int i = 0; i < 8 * 50; i++)
-            gba.RunCycles(GameBoyAdvance.CyclesPerFrame / 8 + 1); // an odd length, so instructions straddle the limits
-
-        long over = gba.Cycles - start - 8 * 50 * (GameBoyAdvance.CyclesPerFrame / 8 + 1);
-        Assert.InRange(over, 0, 64); // only the last slice's overshoot, not 400 of them
     }
 }
