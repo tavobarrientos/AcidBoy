@@ -1,4 +1,5 @@
 using AcidBoy.Core;
+using AcidBoy.GB.Link;
 
 namespace AcidBoy.Client.Link;
 
@@ -18,6 +19,12 @@ public static class LinkStepping
     /// </summary>
     public static void RunLocalFrame(ILinkPort a, ILinkPort b, int slices = LocalSlicesPerFrame)
     {
+        // A cable that keeps time (every console but the Game Boy) runs the child to the parent's cycle itself.
+        if (LocalLink.Of(a) is { } link && ReferenceEquals(LocalLink.Of(b), link))
+        {
+            link.RunFrame(a, slices);
+            return;
+        }
         long slice = a.CyclesPerFrame / slices;
         for (int i = 0; i < slices; i++)
         {
