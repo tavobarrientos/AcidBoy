@@ -550,6 +550,12 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         {
             _pendingTransfers.TryDequeue(out _);
             _lastUse = _localTime;
+            // A word that finds this console past its time (a long DMA or BIOS call is one step, and a listening side
+            // may run a little ahead) arrives late. On every console but the Game Boy the partner's clock is then taken
+            // to be that much later, as LocalLink does, so the next word keeps the sender's spacing instead of landing
+            // before the game read this one (Emerald's Multiplayer words are ~18,700 cycles apart).
+            long late = _localTime - (transfer.Time - _offset);
+            if (late > 0 && _port is not null and not GameBoy) _offset -= late;
             // Not attached (no game): an unplugged port reads all ones.
             SendReply(_port?.Receive(transfer.Word) ?? LinkWord.Idle(transfer.Word.Bits));
         }
