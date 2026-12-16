@@ -125,8 +125,10 @@ Three rules keep games such as Pokémon's Cable Club correct at any lead:
 1. **Transfers are timestamped.** The master's word carries the emulated time its transfer started,
    and the partner applies it exactly when its own console reaches that time, never earlier. A word
    applied "early" would find the partner's game not yet listening, and would be lost. On the Game Boy Advance a
-   word that arrives late (the console is already past its time) moves the partner's clock offset by that much, so
-   the next word keeps the sender's spacing.
+   word that arrives late at a listening console (a Multiplayer child, an armed external clock) moves the partner's
+   clock offset by that much, so the next word keeps the sender's spacing. A master waiting for its own reply keeps
+   its clock: its word is late only because it stopped, and moving its clock could leave the next word due where it
+   can never run.
 2. **A listening side stays close.** While a game waits for the partner's clock (`Listening`: the Game
    Boy's serial port armed with the external clock, a GBA child), it may run only `ListeningLead` (half
    a slice, about 1 ms of game time) ahead of the partner. Games treat a long silence as "nobody is sending" and change roles.
