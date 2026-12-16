@@ -141,4 +141,38 @@ public class GbaLinkTests
             AssertWords(parent, child, k);
         }
     }
+
+    /// <summary>Emerald's boot probe: identical consoles both start Normal 32-bit transfers as masters; both finish.</summary>
+    [Fact]
+    public void Two_Masters_Starting_Together_Over_A_Stream_Do_Not_Lock_Up()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "HOST", null, isHost: true, "test", ConsoleFamily.GameBoyAdvance);
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "JOIN", null, isHost: false, "test", ConsoleFamily.GameBoyAdvance);
+        GameBoyAdvance first = Console(), second = Console();
+        host.Attach(first);
+        join.Attach(second);
+
+        var clock = Stopwatch.StartNew();
+        while (first.Cable is null || second.Cable is null)
+        {
+            Assert.True(clock.ElapsedMilliseconds < 5_000, "the link never connected");
+            host.Poll();
+            join.Poll();
+            Thread.Sleep(5);
+        }
+        foreach (var gba in new[] { first, second }) gba.Io.Write16(SioCnt, 0x1001); // Normal 32-bit, internal 256 KHz
+        clock.Restart();
+        for (int k = 0; k < 10; k++)
+        {
+            foreach (var gba in new[] { first, second }) gba.Io.Write16(SioCnt, 0x1081);
+            while (Busy(first) || Busy(second))
+            {
+                Assert.True(clock.ElapsedMilliseconds < 20_000, $"transfer {k} never finished: waiting {first.WaitingForLink}/{second.WaitingForLink}; " +
+                    $"host {host.LocalTime}/{host.PeerTime}, join {join.LocalTime}/{join.PeerTime}");
+                LinkStepping.RunNetworkFrame(host, first, 5, out _);
+                LinkStepping.RunNetworkFrame(join, second, 5, out _);
+            }
+        }
+    }
 }
