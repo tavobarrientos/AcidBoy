@@ -12,6 +12,13 @@ namespace AcidBoy.Client.Link;
 
 public enum LinkState { Connecting, Connected, Closed }
 
+/// <summary>
+/// How a network link runs. <see cref="Classic"/>: each side runs its own console and the link carries the cable's
+/// words in lockstep (every word waits for a round trip). <see cref="Mirrored"/>: each side runs both consoles on a
+/// local link and the network carries only buttons, a few frames ahead (<see cref="NetworkLink.InputDelay"/>).
+/// </summary>
+public enum LinkMode { Classic, Mirrored }
+
 /// <summary>Why a side is not emulating, so its partner can say more than "waiting".</summary>
 public enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame = 3 }
 
@@ -172,6 +179,34 @@ public sealed class NetworkLink : ILinkCable, IDisposable
 
     /// <summary>The SHA-1 of the partner's ROM (all zeros if it has none), once the handshake completed.</summary>
     public byte[]? PeerRomHash { get; private set; }
+
+    /// <summary>How this link runs; <see cref="LinkMode.Classic"/> until a mirrored session has started.</summary>
+    public LinkMode Mode => LinkMode.Classic;
+
+    /// <summary>In a mirrored link, how many frames ahead each side sends its buttons (0 in a classic link).</summary>
+    public int InputDelay => 0;
+
+    /// <summary>
+    /// Whether this side offers a mirrored link (the apps' "Network link" setting). Set it before the handshake; a
+    /// link is mirrored only when both sides offer it and run the same GBA game.
+    /// </summary>
+    public bool AllowMirroring { get; set; } = true;
+
+    /// <summary>
+    /// Makes the hidden copy of the partner's console for a mirrored link: a fresh console of this side's game that
+    /// never writes a file. Null: this side can't mirror.
+    /// </summary>
+    public Func<IEmulator>? MirrorPartnerFactory { get; set; }
+
+    /// <summary>
+    /// In a mirrored link, runs one frame of both consoles once both players' buttons for it are known, with
+    /// <paramref name="ownButtons"/> (one bit per <see cref="Button"/>) taking effect <see cref="InputDelay"/> frames
+    /// later. Returns false when it had to wait for the partner (nothing ran); <paramref name="complete"/> is true when
+    /// a whole frame ran.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The link isn't mirrored.</exception>
+    public bool RunMirroredFrame(int ownButtons, out bool complete) =>
+        throw new InvalidOperationException("The link isn't mirrored");
 
     /// <summary>True once the handshake completed and both sides run the exact same ROM.</summary>
     public bool SameRom => PeerRomHash is not null && PeerRomHash.AsSpan().SequenceEqual(_romHash) && _romHash.AsSpan().ContainsAnyExcept((byte)0);
