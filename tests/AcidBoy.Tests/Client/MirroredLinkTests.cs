@@ -73,4 +73,62 @@ public class MirroredLinkTests
             Assert.False(host.OffersMirroring);
         }
     }
+
+    /// <summary>Records the size of every write, to check that no message is larger than a packet transport takes.</summary>
+    private sealed class WriteSizes(Stream inner) : Stream
+    {
+        public int Largest;
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override int Read(Span<byte> buffer) => inner.Read(buffer);
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Largest = Math.Max(Largest, buffer.Length);
+            inner.Write(buffer);
+        }
+
+        public override void Flush() => inner.Flush();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
+    public void A_State_Travels_In_Small_Chunks_And_Arrives_Whole()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        var sizes = new WriteSizes(a);
+        var (host, join) = Pair(sizes, b);
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.PeerTitle is not null && join.PeerTitle is not null, host, join);
+            var payload = new byte[100_000];
+            new Random(5).NextBytes(payload);
+            byte[] small = [1, 2, 3];
+
+            host.SendState(payload);
+            host.SendState(small);
+            byte[]? first = null;
+            WaitFor(() => (first ??= join.TakeState()) is not null, host, join);
+            Assert.Equal(payload, first);
+            byte[]? second = null;
+            WaitFor(() => (second ??= join.TakeState()) is not null, host, join);
+            Assert.Equal(small, second);
+            Assert.Null(join.TakeState());
+            Assert.InRange(sizes.Largest, 1, NetworkLink.MaxStateMessage);
+            Assert.Equal(LinkState.Connected, join.State);
+        }
+    }
 }

@@ -70,13 +70,14 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// byte; <c>Time</c> and <c>Lead</c> count the console's own cycles (Game Boy dots as before). <c>Hello</c> is sent
     /// again when a console of a family not announced yet is attached.
     /// 7: mirrored links. <c>Hello</c> carries a flags byte after the family (bit 0: this side offers a mirrored link)
-    /// and is sent again whenever the flags change.
+    /// and is sent again whenever the flags change. <c>State</c> carries a mirrored link's start in chunks.
     /// <para>
     /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 flags][u8 n][n bytes UTF-8
     /// title][20 bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
     /// <c>[2][i64 cycles]</c>; Transfer <c>[3][i64 cycles][u32 data][u8 bits]</c>; Reply <c>[4][u32 data][u8 bits]</c>;
     /// Bye <c>[5]</c> alone (the server's relay looks for it); Activity <c>[6][u8]</c>; Ping <c>[7]</c>; Lead
-    /// <c>[8][i64 cycles]</c>; InUse <c>[9][u8 0/1]</c>.
+    /// <c>[8][i64 cycles]</c>; InUse <c>[9][u8 0/1]</c>; State <c>[10][u32 total][u32 offset][u16 n][n bytes]</c>, the
+    /// chunks of one payload in order, each message at most <see cref="MaxStateMessage"/> bytes.
     /// </para>
     /// </summary>
     public const int ProtocolVersion = 7;
@@ -94,7 +95,23 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     public const int RomHashSize = 20;
 
 
-    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9 }
+    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9, State = 10 }
+
+    /// <summary>
+    /// The largest <c>State</c> message, header included: small enough for a packet transport (Bluetooth LE through
+    /// <see cref="PacketStream"/>, a relay) to carry, and for heartbeats and buttons to slip in between chunks.
+    /// </summary>
+    internal const int MaxStateMessage = 16 * 1024;
+
+    private const int StateHeader = 11;
+
+    /// <summary>The largest payload <c>State</c> messages may carry (a compressed GBA state is far smaller).</summary>
+    internal const int MaxStatePayload = 32 << 20;
+
+    // A State payload arriving (read thread only), and those complete (taken by the main thread).
+    private byte[]? _stateIncoming;
+    private int _stateReceived;
+    private readonly ConcurrentQueue<byte[]> _statesComplete = new();
 
     private readonly ConcurrentQueue<(Message Type, long Value, string? Text, byte[]? Hash)> _inbox = new();
     private readonly SemaphoreSlim _arrived = new(0);
@@ -581,6 +598,9 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                 case Message.Ping:
                     _arrived.Release(); // nothing to apply; it only proves the partner is alive
                     break;
+                case Message.State:
+                    ReadStateChunk(stream, buffer);
+                    break;
                 case Message.Bye:
                     return;
                 default:
@@ -917,6 +937,50 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             length = 2;
         }
         Write(message[..length]);
+    }
+
+    /// <summary>On the read thread: one chunk of a <c>State</c> payload; a complete payload waits in <see cref="TakeState"/>.</summary>
+    private void ReadStateChunk(Stream stream, Span<byte> buffer)
+    {
+        ReadExactly(stream, buffer[..10]);
+        uint total = BinaryPrimitives.ReadUInt32LittleEndian(buffer);
+        uint offset = BinaryPrimitives.ReadUInt32LittleEndian(buffer[4..]);
+        int length = BinaryPrimitives.ReadUInt16LittleEndian(buffer[8..]);
+        if (total is 0 or > MaxStatePayload || length > MaxStateMessage - StateHeader)
+            throw new InvalidDataException("The other player sent a state that is too large");
+        if (offset == 0) (_stateIncoming, _stateReceived) = (new byte[total], 0);
+        if (_stateIncoming is null || _stateIncoming.Length != total || offset != _stateReceived || length > total - offset)
+            throw new InvalidDataException("The other player's state arrived out of order");
+        ReadExactly(stream, _stateIncoming.AsSpan(_stateReceived, length));
+        _stateReceived += length;
+        if (_stateReceived < total) return;
+        _statesComplete.Enqueue(_stateIncoming);
+        _stateIncoming = null;
+        _arrived.Release();
+    }
+
+    /// <summary>The next <c>State</c> payload that arrived whole, in order (null if none).</summary>
+    internal byte[]? TakeState() => _statesComplete.TryDequeue(out var state) ? state : null;
+
+    /// <summary>
+    /// Sends <paramref name="payload"/> as <c>State</c> chunks. Call it from the main thread, never the read thread: a
+    /// large write could wait for the partner's read thread while it waits on ours.
+    /// </summary>
+    internal void SendState(ReadOnlySpan<byte> payload)
+    {
+        if (payload.Length is 0 or > MaxStatePayload) throw new ArgumentOutOfRangeException(nameof(payload));
+        var message = new byte[MaxStateMessage];
+        message[0] = (byte)Message.State;
+        BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(1), (uint)payload.Length);
+        for (int offset = 0; offset < payload.Length && _state == LinkState.Connected;)
+        {
+            int length = Math.Min(payload.Length - offset, MaxStateMessage - StateHeader);
+            BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(5), (uint)offset);
+            BinaryPrimitives.WriteUInt16LittleEndian(message.AsSpan(9), (ushort)length);
+            payload.Slice(offset, length).CopyTo(message.AsSpan(StateHeader));
+            Write(message.AsSpan(0, StateHeader + length));
+            offset += length;
+        }
     }
 
     private void SendReply(LinkWord reply)
