@@ -46,12 +46,13 @@ consoles a game sees players 2 and 3 as missing.
 same game (two copies of Pokémon Emerald, say) or games made to link with each other. Each side needs its own
 cartridge: MultiBoot (playing from one cartridge) isn't supported.
 
-**Latency:** a Multiplayer parent waits (`WaitingForLink`) until the child's word is back, so every transfer costs
-a network round trip. Pokémon Emerald sends about 9 words a frame once linked, so full speed needs round trips of
-about 2 ms or less. A wired LAN, or a phone and a computer on the same Wi-Fi access point, is fast enough: a phone
-linked to a desktop through USB (`adb reverse`) measured 2 ms per word and ran at full speed. A phone on Wi-Fi reaching
-the desktop through a router measured about 18 ms per word, and the Cable Club crawled at 3 frames a second (it still
-worked). Over the internet it is slower still, which is one reason AcidBoy Online and Bluetooth stay Game Boy-only for now.
+**Latency:** a Multiplayer parent waits (`WaitingForLink`) until the child's word is back, so on a classic network
+link every transfer costs a network round trip. Pokémon Emerald sends about 9 words a frame once linked, so full
+speed needs round trips of about 2 ms or less: a phone linked to a desktop through USB (`adb reverse`) measured 2 ms
+per word and ran at full speed, while a phone on Wi-Fi reaching the desktop through a router measured about 18 ms per
+word, and the Cable Club crawled at 3 frames a second. That is why two copies of the same GBA game link
+[mirrored](#mirrored-links-the-same-gba-game): latency then costs input lag, not speed. Different GBA games still
+link classic. AcidBoy Online and Bluetooth stay Game Boy-only for now.
 
 ## Two games in one window
 
@@ -146,14 +147,73 @@ Three rules keep games such as Pokémon's Cable Club correct at any lead:
 If the master's bits finish before the reply arrives, the master pauses (`ILinkPort.WaitingForLink`)
 until it does. The other side shows why it is waiting (see [Status](#status-on-screen)).
 
-### Wire protocol (version 6)
+### Mirrored links (the same GBA game)
+
+When both sides run the same Game Boy Advance ROM (`SameRom`) and both offer it, a network link runs **mirrored**
+(`NetworkLink.Mode == LinkMode.Mirrored`): each device runs **both** consoles on a `LocalLink`, which is
+deterministic, and the network carries only the players' buttons. Each player sees and hears their own console; the
+partner's runs hidden. The code is in `NetworkLink.Mirror.cs`.
+
+A side offers it (bit 0 of `Hello`'s flags, sent again whenever it changes) when `AllowMirroring` is on (the apps'
+"Network link" setting), it has a `MirrorPartnerFactory`, and its console can save states (`ISaveStates`). Otherwise
+the link is **classic**: the per-word lockstep above, unchanged. Game Boy links are always classic.
+
+**Start.** As soon as both offer it and both have their game attached:
+1. Each side waits for the answer to a word its console sent on the classic link, if any (the partner answers every
+   word it got before its own state; one it never got reads as unplugged), unplugs its console from the classic
+   cable and stops running it.
+2. It switches its console to a `SessionClock` (Core) that starts at its local time and moves with the console's
+   cycles, then takes the console's state (in that order: the cartridge clock's offset is saved relative to the clock
+   it follows), and sends it Brotli-compressed with the clock's base in `State` messages of at most 16 KB.
+3. Each side builds the partner's console with `MirrorPartnerFactory` (the apps use
+   `EmulatorSession.CreateCopy`), puts it on the partner's session clock and only then loads the state. Both
+   devices join the two consoles on a fresh `LocalLink`, the host's console as the parent (player 0).
+4. The host measures three round trips (`Probe`/`ProbeReply`, one after another), chooses the **input delay** D and
+   sends it (`Delay`); the joiner uses the host's value. D is the frames a message takes one way, rounded up, plus
+   one, between 1 and 8: 2 frames at an 18 ms round trip, 3 at 20 ms one way, 6 at 80 ms, 8 at 150 ms. Probe answers
+   wait for the joiner's next `Poll`, so D can come out a frame above the formula (7 at 80 ms in the tests).
+5. Each side sends empty buttons for frames 0 to D-1, which says it is ready.
+
+A side that can't load the partner's state (one device uses Nintendo's BIOS and the other the built-in one, say), or
+no longer offers mirroring, answers `Decline` instead. No mirrored frame runs before the partner's first buttons
+arrive, so both sides go back to the classic link and stay classic on that connection.
+
+**Frames.** `RunMirroredFrame(ownButtons, out complete)` sends this player's buttons for frame F + D (once per
+frame; a retry keeps them), waits up to 8 ms for the partner's buttons for frame F, then runs both consoles one
+frame with `LinkStepping.RunLocalFrame`, each with its player's buttons, and drops the hidden console's sound. It
+returns false when it had to wait: nothing ran (`Stalled`). The buttons for a frame must arrive within D frames of
+being sent, so a link keeps full speed while the one-way latency is under D frames: with D at most 8, up to about
+130 ms one way. Unpaced, in-memory tests of a Multiplayer program run 120 frames at about 175 frames a second with
+20 ms each way and 97 with 80 ms, but only 56 with 150 ms, below the GBA's 59.7 (classic: 5, 1.3 and 0.7).
+
+**Time sync.** Each `Input` also says how far ahead of its partner the sender seems (its frame minus the frame the
+partner ran when it sent its last buttons). Both sides see the same value when in step; a side ahead by a frame or
+more holds back 8 ms, at most once every 10 frames, so the two don't take turns stalling.
+
+**Out of step.** After every 60th frame each side hashes both consoles (`StateHash`, which leaves out host-only
+audio state) and sends the hashes (`Hash`). Different hashes for a frame end the session and the link with "The two
+games went out of step". Each player keeps playing their own console, as if the cable were pulled.
+
+**Ending.** A desync, a `Bye`, a lost connection or attaching another console (a reset, another game: the partner's
+copy of this console would no longer match) ends the session: the partner's copy is dropped, and this side's console
+goes back to the host's clock without its cartridge clock jumping, and runs on alone. Resetting or loading another
+game while mirrored therefore closes the link.
+
+**Privacy.** The partner's copy is an in-memory console with a cartridge of its own and no save path: it never writes
+a `.sav`, a state, a screenshot or a cover. Save states stay off while linked, as before.
+
+**Same settings.** Both devices must emulate the partner's console the same way: the same BIOS (checked when the
+state loads) and the same core options. The apps both use 48,000 Hz sound, and `StateHash` leaves the audio
+resampler out anyway.
+
+### Wire protocol (version 7)
 
 Each message is a type byte followed by its payload. Integers are little-endian. Times and leads are in the
 console's own cycles (Game Boy dots, GBA cycles). A word is `u32` data then `u8` bits (8, 16 or 32).
 
 | Type | Message | Payload | Sent when |
 |---|---|---|---|
-| 1 | `Hello` | `u16 version`, `u8` family (0 Game Boy, 1 Game Boy Advance, 0xFF no game yet), `u8 length`, UTF-8 game title, 20-byte ROM SHA-1 (zeros without a game) | On connect |
+| 1 | `Hello` | `u16 version`, `u8` family (0 Game Boy, 1 Game Boy Advance, 0xFF no game yet), `u8` flags (bit 0: offers a mirrored link), `u8 length`, UTF-8 game title, 20-byte ROM SHA-1 (zeros without a game) | On connect, and again when the family or flags change |
 | 2 | `Time` | `i64` cycles emulated | After every slice |
 | 3 | `Transfer` | `i64` emulated time the transfer started, word | The master starts a transfer |
 | 4 | `Reply` | word | Answer to a `Transfer` |
@@ -162,6 +222,13 @@ console's own cycles (Game Boy dots, GBA cycles). A word is `u32` data then `u8`
 | 7 | `Ping` | — | After 1 s without sending anything |
 | 8 | `Lead` | `i64` cycles this side wants to be allowed ahead | After `Hello`, when the setting changes, and when a console with another frame length is attached |
 | 9 | `InUse` | `u8`: 1 while this side's game uses the cable, 0 after a second without | When it changes |
+| 10 | `State` | `u32` total, `u32` offset, `u16 n`, n bytes: one chunk of the payload, in order. Payload: `u8` version (1), `i64` start (UTC ticks), `i16` UTC offset (minutes), `i64` start cycles, then the console's state (Brotli) | Starting a mirrored session |
+| 11 | `Input` | `i32` frame, `u16` buttons (one bit per `Button`), `i8` how many frames the sender seems ahead | Every mirrored frame (for frame + D) |
+| 12 | `Hash` | `i32` frame, `u64` player 0's state hash, `u64` player 1's | After every 60th mirrored frame |
+| 13 | `Probe` | `i64` stamp | The host, measuring round trips at the start |
+| 14 | `ProbeReply` | the `Probe`'s stamp | Answer to a `Probe` (from `Poll`, never the read thread) |
+| 15 | `Delay` | `u8` input delay in frames | The host, once it has chosen it |
+| 16 | `Decline` | — | A side that won't or can't run the mirrored session |
 
 The version is checked first, so a different version is refused with a clear message instead of
 misreading the payload. Bump `ProtocolVersion` whenever the format changes.
@@ -181,6 +248,7 @@ needs no change: `Bye` is still the lone byte 5.
 | 4 | `Transfer` carries its emulated time |
 | 5 | `Lead`: both sides run with the larger lead. `InUse`: the games run freely until both use the cable |
 | 6 | Any console: `Hello` carries the family; `Transfer` and `Reply` carry a word (`u32` + bits); `Time` and `Lead` count the console's own cycles |
+| 7 | Mirrored links: `Hello` carries flags; `State`, `Input`, `Hash`, `Probe`, `ProbeReply`, `Delay` and `Decline` |
 
 ### Liveness
 
@@ -205,7 +273,8 @@ waits for the server's answer.
 ### Threading
 
 All public methods are called from one thread: the desktop's main thread, or the mobile app's emulation
-thread (`EmulatorHost` takes its own lock around every call). The read thread queues messages for `Poll()`,
+thread (`EmulatorHost` takes its own lock around every call). Large messages (`State`) and probe answers are
+written from that thread only: two read threads each blocked writing to a full pipe would wait for each other. The read thread queues messages for `Poll()`,
 which must run every loop iteration, even while paused or in a menu. `EmulatorHost` keeps polling every 16 ms
 while paused, so heartbeats keep flowing and the partner sees "paused". The `_emulation` lock guards the
 console's link port and the link's clock. The emulating thread holds it while emulating a slice; the read
@@ -272,5 +341,5 @@ On a phone, leaving the app pauses the game, and the partner sees "paused". iOS 
 so after 20 s away the partner's link closes, the same as for Wi-Fi.
 
 Fast forward is off while linked. Opening the menu or pausing freezes both games (the partner is
-told why); the online chat does not pause anything. Reloading or resetting a game keeps the cable
-plugged in, but the other game will usually lose track of the link, as on real hardware.
+told why); the online chat does not pause anything. Reloading or resetting a game keeps a classic cable
+plugged in, but the other game will usually lose track of the link, as on real hardware; it ends a mirrored link.
