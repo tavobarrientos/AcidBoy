@@ -9,11 +9,14 @@ public static class StateHash
     private const ulong Offset = 14695981039346656037; // FNV-1a 64-bit
     private const ulong Prime = 1099511628211;
 
-    /// <summary>Hashes the state <see cref="ISaveStates.SaveState"/> writes. Call it between frames.</summary>
+    /// <summary>
+    /// Hashes the state <see cref="ISaveStates.SaveState"/> writes, without the host's sound output
+    /// (<see cref="StateWriter.ForHash"/>), so the same game hashes the same at any sample rate. Call it between frames.
+    /// </summary>
     public static ulong Of(ISaveStates console)
     {
         ArgumentNullException.ThrowIfNull(console);
-        var writer = new StateWriter();
+        var writer = new StateWriter { ForHash = true };
         console.SaveState(writer);
         return Of(writer.Written);
     }
