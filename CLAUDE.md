@@ -337,7 +337,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
     the "Network link" setting, plus a `MirrorPartnerFactory`, which `EmulatorSession.CreateCopy` supplies) and run the
     same GBA ROM, each side sends its console's state (Brotli, `State` chunks of 16 KB at most) and runs both consoles
     on a fresh `LocalLink` (host = parent), exchanging only buttons `InputDelay` frames ahead (the host picks it from
-    probed round trips, 1-8). `StateHash`es every 60 frames; a mismatch closes the link with `OutOfStep`. A partner
+    the slowest of ten probed round trips, 1-8). `StateHash`es every 60 frames; a mismatch closes the link with `OutOfStep`. A partner
     whose `LoadState` fails sends `Decline` and both stay classic. A reset or another game ends a mirrored link.
     Otherwise the link is classic (the per-word lockstep above). `LinkModeText` gives the status text for both apps.
   - `Poll()` must run every loop iteration, even while paused or in a menu.
