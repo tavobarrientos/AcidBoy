@@ -274,6 +274,20 @@ public class NetworkLinkTests
     }
 
     [Fact]
+    public void A_Partner_With_An_Older_Protocol_Is_Refused()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "relay");
+        // A protocol 6 Hello: no flags byte after the family.
+        byte[] hello = [1, 6, 0, 0, 1, (byte)'B', .. new byte[NetworkLink.RomHashSize]];
+        b.Write(hello);
+        WaitFor(() => host.State == LinkState.Closed, host, host);
+        Assert.Contains("incompatible", host.Error);
+        Assert.Contains("protocol 6", host.Error);
+        b.Dispose();
+    }
+
+    [Fact]
     public void Same_Rom_Is_Detected()
     {
         var (a, b) = DuplexStream.CreatePair();

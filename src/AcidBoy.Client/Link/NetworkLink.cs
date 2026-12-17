@@ -69,18 +69,23 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// <c>Transfer</c> and <c>Reply</c> carry a <see cref="LinkWord"/> (u32 data, u8 bits: 8, 16 or 32) instead of a
     /// byte; <c>Time</c> and <c>Lead</c> count the console's own cycles (Game Boy dots as before). <c>Hello</c> is sent
     /// again when a console of a family not announced yet is attached.
+    /// 7: mirrored links. <c>Hello</c> carries a flags byte after the family (bit 0: this side offers a mirrored link)
+    /// and is sent again whenever the flags change.
     /// <para>
-    /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 n][n bytes UTF-8 title][20
-    /// bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
+    /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 flags][u8 n][n bytes UTF-8
+    /// title][20 bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
     /// <c>[2][i64 cycles]</c>; Transfer <c>[3][i64 cycles][u32 data][u8 bits]</c>; Reply <c>[4][u32 data][u8 bits]</c>;
     /// Bye <c>[5]</c> alone (the server's relay looks for it); Activity <c>[6][u8]</c>; Ping <c>[7]</c>; Lead
     /// <c>[8][i64 cycles]</c>; InUse <c>[9][u8 0/1]</c>.
     /// </para>
     /// </summary>
-    public const int ProtocolVersion = 6;
+    public const int ProtocolVersion = 7;
 
     /// <summary>The family byte of a <c>Hello</c> sent before a game is attached: it links with either family.</summary>
     private const byte UnknownFamily = 0xFF;
+
+    /// <summary>Bit 0 of <c>Hello</c>'s flags: the side offers a mirrored link (<see cref="OffersMirroring"/>).</summary>
+    private const byte OffersMirroringFlag = 1;
 
     /// <summary>A heartbeat goes out when nothing else was sent for this long.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
@@ -112,6 +117,8 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     private int _portFamily = -1; // the attached emulator's family, -1 when unknown
     private volatile int _peerFamily = -1;
     private int _announcedFamily = -2; // the family byte of the last Hello sent, -2 before the first
+    private int _announcedFlags = -1;  // the flags byte of the last Hello sent, -1 before the first
+    private volatile int _peerFlags;   // the flags of the partner's last Hello
     private ILinkPort? _running;
     // The attached console's clock: Game Boy values until one is attached.
     private long _cyclesPerFrame = Ppu.DotsPerFrame, _cyclesPerSecond = GameBoy.CpuClockRate;
@@ -190,13 +197,50 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// Whether this side offers a mirrored link (the apps' "Network link" setting). Set it before the handshake; a
     /// link is mirrored only when both sides offer it and run the same GBA game.
     /// </summary>
-    public bool AllowMirroring { get; set; } = true;
+    public bool AllowMirroring
+    {
+        get => _allowMirroring;
+        set
+        {
+            _allowMirroring = value;
+            AnnounceFlags();
+        }
+    }
+
+    private volatile bool _allowMirroring = true;
 
     /// <summary>
     /// Makes the hidden copy of the partner's console for a mirrored link: a fresh console of this side's game that
     /// never writes a file. Null: this side can't mirror.
     /// </summary>
-    public Func<IEmulator>? MirrorPartnerFactory { get; set; }
+    public Func<IEmulator>? MirrorPartnerFactory
+    {
+        get => _mirrorPartnerFactory;
+        set
+        {
+            _mirrorPartnerFactory = value;
+            AnnounceFlags();
+        }
+    }
+
+    private volatile Func<IEmulator>? _mirrorPartnerFactory;
+
+    /// <summary>
+    /// This side offers a mirrored link now: <see cref="AllowMirroring"/>, a <see cref="MirrorPartnerFactory"/>, and an
+    /// attached console that can save states. The partner learns it from <c>Hello</c>, sent again when it changes.
+    /// </summary>
+    internal bool OffersMirroring => _allowMirroring && _mirrorPartnerFactory is not null && Volatile.Read(ref _port) is ISaveStates;
+
+    /// <summary>The partner offered a mirrored link in its last <c>Hello</c>.</summary>
+    internal bool PeerOffersMirroring => (_peerFlags & OffersMirroringFlag) != 0;
+
+    /// <summary>Sends <c>Hello</c> again if the flags it would carry changed since the last one.</summary>
+    private void AnnounceFlags()
+    {
+        if (_state == LinkState.Connected && Volatile.Read(ref _announcedFlags) != Flags()) SendHello();
+    }
+
+    private byte Flags() => OffersMirroring ? OffersMirroringFlag : (byte)0;
 
     /// <summary>
     /// In a mirrored link, runs one frame of both consoles once both players' buttons for it are known, with
@@ -491,8 +535,9 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                     _peerFamily = peerFamily;
                     if (peerFamily >= 0 && Family is { } own && (int)own != peerFamily)
                         throw new InvalidDataException(FamilyMismatch((ConsoleFamily)peerFamily));
-                    ReadExactly(stream, buffer[..1]);
-                    int length = buffer[0];
+                    ReadExactly(stream, buffer[..2]);
+                    _peerFlags = buffer[0];
+                    int length = buffer[1];
                     ReadExactly(stream, buffer[..length]);
                     string title = Encoding.UTF8.GetString(buffer[..length]);
                     ReadExactly(stream, buffer[..RomHashSize]);
@@ -658,13 +703,18 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         {
             _port?.Disconnect(this);
             _port = port;
-            if (port is null) return;
+            if (port is null)
+            {
+                AnnounceFlags(); // no console: no longer offers a mirrored link
+                return;
+            }
             if (port is IEmulator emulator)
             {
                 Volatile.Write(ref _portFamily, (int)emulator.Family);
                 // A Hello may go out again: the partner learns a family it didn't know (or a changed one) and refuses
                 // it if it is the other one, so neither side links two families even when both connected with no game.
-                if (_state == LinkState.Connected && Volatile.Read(ref _announcedFamily) != (int)emulator.Family) SendHello();
+                if (_state == LinkState.Connected && (Volatile.Read(ref _announcedFamily) != (int)emulator.Family ||
+                                                      Volatile.Read(ref _announcedFlags) != Flags())) SendHello();
                 if (PeerFamily is { } peer && peer != emulator.Family)
                 {
                     // The other family's clock and words mean nothing to this console: unplug rather than link them.
@@ -838,14 +888,16 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     {
         byte[] title = Encoding.UTF8.GetBytes(_title);
         if (title.Length > 255) title = title[..255];
-        var message = new byte[5 + title.Length + RomHashSize];
+        var message = new byte[6 + title.Length + RomHashSize];
         message[0] = (byte)Message.Hello;
         BinaryPrimitives.WriteUInt16LittleEndian(message.AsSpan(1), ProtocolVersion);
         message[3] = Family is { } family ? (byte)family : UnknownFamily;
         Volatile.Write(ref _announcedFamily, message[3] == UnknownFamily ? -1 : message[3]);
-        message[4] = (byte)title.Length;
-        title.CopyTo(message, 5);
-        _romHash.CopyTo(message, 5 + title.Length);
+        message[4] = Flags();
+        Volatile.Write(ref _announcedFlags, message[4]);
+        message[5] = (byte)title.Length;
+        title.CopyTo(message, 6);
+        _romHash.CopyTo(message, 6 + title.Length);
         Write(message);
     }
 
