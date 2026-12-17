@@ -444,6 +444,12 @@ Emerald put a Seiko S-3511 real-time clock on it.
   clear when read; reset clears the register.
 - **Time:** the host's local time from `GbaCartridge.Time.GetLocalNow()`. A date or time the game writes is kept as an
   offset from it, and the chip's reset command clears the offset (the real chip goes back to 2000-01-01 instead).
+- **Session clock:** `GameBoyAdvance` is an `ISessionClock`. `UseSessionClock(clock)` makes the clock follow a
+  `SessionClock` (a start time plus the console's emulated cycles, in a fixed time zone) instead of the host, so a
+  mirrored link's two copies of a console read the same time on two devices; `UseSessionClock(null)` goes back to the
+  host. Either way `RtcClock.Follow` rebases the offset, so the time the game reads doesn't jump, and the save isn't
+  marked dirty. The `.sav` footer's timestamp stays the host's (`RtcClock.HostTime`), so a file written during a
+  session goes on from real time.
 - **Battery (`RtcClock`, `Cartridge/RtcClock.cs`):** the offset and the control register belong to the cartridge
   (`GbaCartridge.Clock`), not the console, so they survive Reset; `Rtc` keeps only the serial transfer. A change marks
   the save dirty, and a game pak with a clock `HasBattery` even without a save chip.
@@ -524,9 +530,39 @@ and refuses a state made with another game or another BIOS.
 - States are restored in place, into a console built from the same game and options. They never replay IO writes,
   which could start DMA or timers. Scheduled events are saved with their due cycles ("SCHD" v2; a v1 state, from
   before the serial events, loads with them unscheduled).
-- The serial port's "SIO " chunk holds its registers and the transfer under way, but not the partner's reply: a
-  state loads with no cable, so such a transfer ends as with nothing plugged in. A state without the chunk (phases 7
-  and 8) takes the registers from the plain IO values the game wrote there.
+- The serial port's "SIO " chunk holds its registers and the transfer under way and, from version 2, the partner's
+  reply to a master's word under way (a local cable answers as the word starts), so a copy of a parent saved
+  mid-word ends it with the child's word, as the original does. A master still waiting for a reply ends its word as
+  with nothing plugged in, and a v1 chunk loads without a reply. A state without the chunk (phases 7 and 8) takes the
+  registers from the plain IO values the game wrote there.
+- The keypad's "KEYS" chunk holds KEYCNT and, from version 2, the buttons held: a press raises the keypad IRQ only
+  when it changes what is held, so a loaded console must start from the same buttons. The apps set every button
+  before each frame anyway. A v1 chunk keeps the host's buttons.
+
+### Restoring a state exactly
+
+A mirrored link builds each partner's console from its state on the other device, so a console loaded from a state
+(the same ROM, BIOS and options) must run exactly as the original: given the same buttons, the same pictures, sound
+and state after every frame, whether it runs by frames or in a link's slices, and whether the state was taken at a
+frame's end or between slices.
+
+- **The clock's offset is from the clock it followed when saved.** The owner switches its console to the session
+  clock, then saves; the device building the copy switches the new console to the same session clock (the same start
+  and start cycles, its own `Cycles`), then loads. Loading first and switching afterwards would bring that device's
+  host time into the offset.
+- **`StateHash`** (`AcidBoy.Core`) is FNV-1a over the state written with `StateWriter.ForHash`, which leaves out the
+  host's sound output: the mixer's resampling phase and high-pass capacitors, which depend on the host's sample rate
+  (the Game Boy APU's mixer likewise). The same game hashes the same on a desktop at 44100 Hz and a phone at 48000 Hz.
+  A real state keeps them, so sound resumes without a click.
+- **What a state doesn't hold:** the samples the host hasn't read (a load drops them), the link cable and its
+  `LocalLink` offset (a mirrored link plugs the two copies into a new cable), and, while running in slices, the copy
+  of the last frame `FrameBuffer` shows: right after a load between slices it shows the frame being drawn until the
+  next VBlank. None of these is game state.
+- `RestoreEquivalenceTests` compare an original and a copy frame by frame (pictures, sound and `StateHash`), halted,
+  in a skipped idle loop, with the prefetch buffer, mid-transfer, with timers, DMA and sound, and with the clock on a
+  session clock, by frames and in slices. `MirroredPairTests` (in `Client/`) check that two linked pairs built from
+  the same states stay identical, also from states taken while a Multiplayer word is under way. Pokémon Emerald was checked locally the same way: after 3000 frames, the copy and
+  the original matched for 10,000 frames, by frames and in slices, restored once and every 500 frames.
 
 ## What is missing
 
@@ -632,7 +668,10 @@ dotnet test tests/AcidBoy.Tests --filter "FullyQualifiedName~AcidBoy.Tests.GBA."
   length, noise and wave banks, the FIFOs and their DMAs, and the mixer's volumes, bias, clamp and resampling.
 - **GPIO and clock tests** (`GpioTests`, `RtcTests`) drive the port through the bus addresses and the clock the way
   games do (MSB-first commands, LSB-first data) with a fake `TimeProvider`: reset, control, BCD date and time in 12-
-  and 24-hour modes, setting the time, invalid dates, detection and `Peek`.
+  and 24-hour modes, setting the time, invalid dates, detection and `Peek`. `RtcClockTests` and `SessionClockTests`
+  switch the clock to a session clock and back, and check a copy on a host in another time zone reads the same time.
+- **State tests** (`SaveStateTests`, `RestoreEquivalenceTests`, `StateHashTests`): see
+  [Save states](#save-states).
 - **Serial tests** (`SioTests`) link two consoles through a small in-test cable that answers like the local link
   (or holds the word, like a slow network): Normal 8/32 with both clocks, Multiplayer words, IDs and time per baud
   rate, IRQs, no cable, `WaitingForLink` with a late reply and unplugging, and `RunCycles` stopping at its limit
