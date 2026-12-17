@@ -168,10 +168,12 @@ the link is **classic**: the per-word lockstep above, unchanged. Game Boy links 
 3. Each side builds the partner's console with `MirrorPartnerFactory` (the apps use
    `EmulatorSession.CreateCopy`), puts it on the partner's session clock and only then loads the state. Both
    devices join the two consoles on a fresh `LocalLink`, the host's console as the parent (player 0).
-4. The host measures three round trips (`Probe`/`ProbeReply`, one after another), chooses the **input delay** D and
-   sends it (`Delay`); the joiner uses the host's value. D is the frames a message takes one way, rounded up, plus
-   one, between 1 and 8: 2 frames at an 18 ms round trip, 3 at 20 ms one way, 6 at 80 ms, 8 at 150 ms. Probe answers
-   wait for the joiner's next `Poll`, so D can come out a frame above the formula (7 at 80 ms in the tests).
+4. The host measures ten round trips (`Probe`/`ProbeReply`, one after another), chooses the **input delay** D from
+   the slowest and sends it (`Delay`); the joiner uses the host's value. D is the frames a message takes one way,
+   rounded up, plus one, between 1 and 8: 3 at 20 ms one way, 6 at 80 ms, 8 at 150 ms. The slowest, not the fastest:
+   a phone on Wi-Fi measured 3 ms round trips at best but spikes to 77 ms, and with D from the fastest (2 frames)
+   every spike stalled the game (a Cable Club battle ran at 55.8 fps). Probe answers wait for the joiner's next
+   `Poll`, so D can come out a frame above the formula (7 at 80 ms in the tests).
 5. Each side sends empty buttons for frames 0 to D-1, which says it is ready.
 
 A side that can't load the partner's state (one device uses Nintendo's BIOS and the other the built-in one, say), or
