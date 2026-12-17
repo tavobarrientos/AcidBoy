@@ -201,6 +201,16 @@ public static class MobileSettings
         set => Preferences.Default.Set(nameof(LinkPort), value is >= 1 and <= 65535 ? value : AcidBoy.Client.Link.NetworkLink.DefaultPort);
     }
 
+    /// <summary>
+    /// Offer a fast (mirrored) network link, used when both players run the same Game Boy Advance game; off means
+    /// classic links only (the desktop's "Network link" setting).
+    /// </summary>
+    public static bool FastNetworkLink
+    {
+        get => Preferences.Default.Get(nameof(FastNetworkLink), true);
+        set => Preferences.Default.Set(nameof(FastNetworkLink), value);
+    }
+
     /// <summary>The last address joined over Wi-Fi.</summary>
     public static string LinkAddress
     {
