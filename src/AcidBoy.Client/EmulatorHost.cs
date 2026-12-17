@@ -23,6 +23,9 @@ public enum InputSource { Touch, Gamepad }
 /// <b>Link cable</b>, like the desktop: a second game in the same host (<see cref="AttachPartner"/>; console 1,
 /// played by player 1) or a partner across a <see cref="NetworkLink"/> (<see cref="AttachNetwork"/>), for any console
 /// with a link port (<see cref="ILinkPort"/>), both ends the same family. The link's methods are only called on the emulation thread, under the same lock as the frames.
+/// A network link that turns mirrored (<see cref="LinkMode.Mirrored"/>) runs both consoles here: the partner's is a
+/// hidden copy made with <see cref="EmulatorSession.CreateCopy"/>, which never writes a file, and only this player's
+/// console is shown and heard. Resetting while mirrored ends the link (the partner's copy of this console would differ).
 /// </para>
 /// </summary>
 public sealed class EmulatorHost : IDisposable
@@ -555,7 +558,7 @@ public sealed class EmulatorHost : IDisposable
     /// </summary>
     /// <param name="frameDone">
     /// Called on the emulation thread, under the host's lock, after every frame (or part of one) that ran in lockstep
-    /// with the partner, for as long as this link is plugged in. AcidBoy Online reads the game's memory there to
+    /// with the partner, or every mirrored frame, for as long as this link is plugged in. AcidBoy Online reads the game's memory there to
     /// track results.
     /// </param>
     /// <exception cref="InvalidOperationException">The game's console has no link port.</exception>
@@ -569,6 +572,7 @@ public sealed class EmulatorHost : IDisposable
             _net = link;
             _netFrameDone = frameDone;
             _netCycles = 0;
+            link.MirrorPartnerFactory ??= _session.CreateCopy; // the hidden copy of the partner's console, if it mirrors
             link.Closed += OnNetworkClosed;
             link.Attach(LinkConsole(_session, "network link"));
         }
@@ -730,12 +734,24 @@ public sealed class EmulatorHost : IDisposable
         EmulatorSession? partner = _partner;
         IEmulator? second = partner?.Emulator;
         int buttons = PlayerButtons(0);
-        ApplyButtons(emulator, buttons | ScriptButtons());
-        if (second is not null) ApplyButtons(second, PlayerButtons(1));
-
-        if (_net is { State: LinkState.Connected } net)
+        // The link may close inside (its Closed handler clears _net), so keep our own reference.
+        NetworkLink? net = _net is { State: LinkState.Connected } connected ? connected : null;
+        bool mirrored = net is { Mode: LinkMode.Mirrored };
+        if (!mirrored)
         {
-            // The link may close inside (its Closed handler clears _net), so keep our own reference.
+            ApplyButtons(emulator, buttons | ScriptButtons());
+            if (second is not null) ApplyButtons(second, PlayerButtons(1));
+        }
+
+        if (mirrored)
+        {
+            // Both consoles run here; this player's buttons go to the partner too and take effect a few frames later.
+            if (!net!.RunMirroredFrame(buttons | ScriptButtons(), out complete)) return false;
+            _netFrameDone?.Invoke(emulator);
+            ScriptFrameDone();
+        }
+        else if (net is not null)
+        {
             var port = (ILinkPort)emulator; // AttachNetwork and Relink made sure of it
             long cycles = LinkStepping.RunNetworkFrame(net, port, NetworkWaitMs, out complete);
             if (cycles == 0) return false;
