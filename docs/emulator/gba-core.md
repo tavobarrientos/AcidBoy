@@ -230,6 +230,15 @@ CpuSet, do nothing when the source is in the BIOS. The "WRAM" variants write byt
 since byte writes to VRAM are doubled or dropped (an LZ77 copy from one byte back reads VRAM before the halfword is
 written, as on hardware). Every other SWI prints a line to the error output the first time and does nothing.
 
+**IRQs during a SWI.** The real BIOS runs a SWI in System mode (GBATEK "How BIOS Processes SWIs") with the caller's
+CPSR I bit (as mGBA's BIOS replacement does too), so an IRQ is taken in the middle of a long copy. CpuSet (after any
+unit) and CpuFastSet (after a block of 8 words) do the same: when the CPU would take an IRQ (IME, IE and IF, and the
+caller's CPSR I clear), they keep their progress, move PC back onto the SWI and return; the IRQ returns to the SWI,
+which goes on from there, and the caller's registers are as without the IRQ. A link cable needs it: Emerald's child
+clears 20 KB with a 30,000-cycle CpuFastSet while the parent sends a word every ~18,700 cycles, and a serial IRQ held
+until the end of the copy reads the next word's 0xFFFF and ends in "Communication error". The decompression functions
+still run in one go, holding IRQs until they end.
+
 **With a file (a real BIOS).** The file must be exactly 16 KB, or `GameBoyAdvance` throws `InvalidDataException`.
 The image is mapped at 0, the CPU starts at 0 in Supervisor mode with IRQs and FIQs disabled, no SWI handler is
 installed, and the BIOS boots the game itself, showing its intro. jsmolka's `bios.gba` has been run only with the HLE BIOS.

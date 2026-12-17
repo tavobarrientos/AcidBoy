@@ -26,6 +26,29 @@ public sealed partial class HleBios : ISwiHandler
     private readonly bool[] _reported = new bool[256];
     private uint _waitAddress = NoWait;
 
+    /// <summary>The CPU running the SWI being handled (set by <see cref="HandleSwi"/>).</summary>
+    private Arm7Tdmi? _caller;
+
+    /// <summary>
+    /// A long SWI that stopped for an IRQ. The BIOS runs SWIs in System mode (GBATEK "How BIOS Processes SWIs"),
+    /// copying the caller's CPSR I bit (as mGBA's BIOS replacement, hle-bios.s, does too), so an IRQ is taken in the
+    /// middle of a copy or decompression, and the BIOS carries on when the handler returns. CpuSet and CpuFastSet do
+    /// the same: when the CPU would take an IRQ, they keep their progress here and move PC back onto the SWI, so the
+    /// IRQ returns to it and it goes on from there. The call is recognized by its address, arguments and stack pointer,
+    /// which the IRQ handler preserves. Only one SWI is suspended at a time; a SWI called by the IRQ handler meanwhile
+    /// runs to its end. Source, Destination and Size are for the decompression functions.
+    /// </summary>
+    private struct Suspended
+    {
+        public bool Active;
+        public byte Function;
+        public uint Address, R0, R1, R2, Sp;
+        public uint Source, Destination, Value;
+        public int Done, Size;
+    }
+
+    private Suspended _suspended;
+
     public HleBios(GbaBus bus, InterruptController interrupts, IoRegisters io)
     {
         _bus = bus;
@@ -39,15 +62,39 @@ public sealed partial class HleBios : ISwiHandler
     /// <summary>The address of the IntrWait SWI the CPU is halted in, if any (the IRQ flags live in IWRAM).</summary>
     internal void SaveState(StateWriter writer)
     {
-        writer.BeginChunk("HLE ", 1);
+        writer.BeginChunk("HLE ", 2);
         writer.Write(_waitAddress);
+        // Version 2: a SWI suspended for an IRQ.
+        writer.Write(_suspended.Active);
+        writer.Write(_suspended.Function);
+        foreach (uint value in (ReadOnlySpan<uint>)[_suspended.Address, _suspended.R0, _suspended.R1, _suspended.R2,
+                     _suspended.Sp, _suspended.Source, _suspended.Destination, _suspended.Value])
+            writer.Write(value);
+        writer.Write(_suspended.Done);
+        writer.Write(_suspended.Size);
         writer.EndChunk();
     }
 
     internal void LoadState(StateReader reader)
     {
-        reader.OpenChunk("HLE ", 1);
+        ushort version = reader.OpenChunk("HLE ", 2);
         _waitAddress = reader.ReadUInt32();
+        _suspended = default;
+        if (version >= 2)
+        {
+            _suspended.Active = reader.ReadBool();
+            _suspended.Function = reader.ReadByte();
+            _suspended.Address = reader.ReadUInt32();
+            _suspended.R0 = reader.ReadUInt32();
+            _suspended.R1 = reader.ReadUInt32();
+            _suspended.R2 = reader.ReadUInt32();
+            _suspended.Sp = reader.ReadUInt32();
+            _suspended.Source = reader.ReadUInt32();
+            _suspended.Destination = reader.ReadUInt32();
+            _suspended.Value = reader.ReadUInt32();
+            _suspended.Done = reader.ReadInt32();
+            _suspended.Size = reader.ReadInt32();
+        }
         reader.EndChunk();
     }
 
@@ -61,6 +108,7 @@ public sealed partial class HleBios : ISwiHandler
     public bool HandleSwi(Arm7Tdmi cpu, int function)
     {
         uint[] r = cpu.R;
+        _caller = cpu;
         switch (function)
         {
             case 0x00: SoftReset(cpu); return true;
@@ -91,7 +139,7 @@ public sealed partial class HleBios : ISwiHandler
                 r[3] = 0x170;
                 break;
             }
-            case 0x0B: CpuSet(r[0], r[1], r[2]); break;
+            case 0x0B: CpuSet(r[0], r[1], r[2], 1); break;
             case 0x0C: CpuFastSet(r[0], r[1], r[2]); break;
             case 0x0D:
                 r[0] = Checksum;
@@ -221,6 +269,7 @@ public sealed partial class HleBios : ISwiHandler
         bool toRam = _bus.Iwram[0x7FFA] != 0;
         _bus.Iwram.AsSpan(0x7E00, 0x200).Clear();
         _waitAddress = NoWait;
+        _suspended = default;
         GbaBios.ResetRegisters(cpu);
         _bus.BiosLatch = LatchAfterSwi;
         cpu.Branch(toRam ? 0x02000000u : 0x08000000u, false);
@@ -272,49 +321,76 @@ public sealed partial class HleBios : ISwiHandler
 
     /// <summary>
     /// SWI 0Bh: copies or fills (r2 bit 24) r2's bits 0-20 halfwords, or words with bit 26, from r0 to r1.
-    /// Like the BIOS, it does nothing when the source is in the BIOS area.
+    /// Like the BIOS, it does nothing when the source is in the BIOS area. It stops for an IRQ every
+    /// <paramref name="step"/> units (<see cref="Suspended"/>); a fill keeps the value it read first, as the BIOS
+    /// keeps it in a register.
     /// </summary>
-    private void CpuSet(uint source, uint destination, uint control)
+    private void CpuSet(uint source, uint destination, uint control, int step)
     {
         if ((source & 0x0E000000) == 0) return;
         int count = (int)(control & 0x1FFFFF);
         bool fill = (control & (1u << 24)) != 0;
-        if ((control & (1u << 26)) != 0)
+        bool words = (control & (1u << 26)) != 0;
+        uint unit = words ? 4u : 2u;
+        source &= ~(unit - 1);
+        destination &= ~(unit - 1);
+        byte function = step == 1 ? (byte)0x0B : (byte)0x0C;
+        int start = 0;
+        uint value = 0;
+        if (TryResume(function, out var progress))
         {
-            source &= ~3u;
-            destination &= ~3u;
-            uint value = 0;
-            for (int i = 0; i < count; i++)
-            {
-                var access = i == 0 ? Access.NonSequential : Access.Sequential;
-                if (i == 0 || !fill) value = _bus.Read32(source, access);
-                _bus.Write32(destination, value, access);
-                if (!fill) source += 4;
-                destination += 4;
-            }
+            start = progress.Done;
+            value = progress.Value;
         }
-        else
+        for (int i = start; i < count; i++)
         {
-            source &= ~1u;
-            destination &= ~1u;
-            ushort value = 0;
-            for (int i = 0; i < count; i++)
+            var access = i == start ? Access.NonSequential : Access.Sequential;
+            uint from = fill ? source : source + (uint)i * unit, to = destination + (uint)i * unit;
+            if (i == 0 || !fill) value = words ? _bus.Read32(from, access) : _bus.Read16(from, access);
+            if (words) _bus.Write32(to, value, access);
+            else _bus.Write16(to, (ushort)value, access);
+            if ((i + 1) % step == 0 && i + 1 < count && IrqWaiting)
             {
-                var access = i == 0 ? Access.NonSequential : Access.Sequential;
-                if (i == 0 || !fill) value = _bus.Read16(source, access);
-                _bus.Write16(destination, value, access);
-                if (!fill) source += 2;
-                destination += 2;
+                Suspend(function, new Suspended { Done = i + 1, Value = value });
+                return;
             }
         }
     }
 
-    /// <summary>SWI 0Ch: like CpuSet with words, in blocks of 8 (the count is rounded up).</summary>
+    /// <summary>SWI 0Ch: CpuSet in words, in blocks of 8 (the BIOS's LDM/STM), which an IRQ doesn't split.</summary>
     private void CpuFastSet(uint source, uint destination, uint control)
     {
         if ((source & 0x0E000000) == 0) return;
         int count = (int)((control & 0x1FFFFF) + 7) & ~7;
-        CpuSet(source, destination, (control & (1u << 24)) | (1u << 26) | (uint)count);
+        CpuSet(source, destination, (control & (1u << 24)) | (1u << 26) | (uint)count, 8);
+    }
+
+    /// <summary>True when the CPU would take an IRQ now (IME, IE and IF, and the caller's CPSR I clear) and no SWI is suspended.</summary>
+    private bool IrqWaiting => _interrupts.IrqLine && (_caller!.Cpsr & 0x80) == 0 && !_suspended.Active;
+
+    /// <summary>Keeps <paramref name="progress"/> and moves PC back onto the SWI, so the IRQ returns to it.</summary>
+    private void Suspend(byte function, Suspended progress)
+    {
+        Arm7Tdmi cpu = _caller!;
+        uint[] r = cpu.R;
+        progress.Active = true;
+        progress.Function = function;
+        progress.Address = cpu.ExecutingAddress;
+        (progress.R0, progress.R1, progress.R2, progress.Sp) = (r[0], r[1], r[2], r[13]);
+        _suspended = progress;
+        cpu.Branch(progress.Address, cpu.Thumb);
+    }
+
+    /// <summary>True, with its progress, when this SWI is the one <see cref="Suspend"/> left; that ends the suspension.</summary>
+    private bool TryResume(byte function, out Suspended progress)
+    {
+        progress = _suspended;
+        uint[] r = _caller!.R;
+        if (!progress.Active || progress.Function != function || progress.Address != _caller.ExecutingAddress
+            || progress.R0 != r[0] || progress.R1 != r[1] || progress.R2 != r[2] || progress.Sp != r[13])
+            return false;
+        _suspended = default;
+        return true;
     }
 
     /// <summary>
