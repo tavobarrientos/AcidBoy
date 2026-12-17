@@ -1222,6 +1222,15 @@ internal sealed class DesktopApp
         });
         link.Items.Add(new MenuItem
         {
+            Label = "Network link",
+            Value = () => _settings.FastNetworkLink ? "Fast when possible" : "Classic only",
+            Hint = "Fast: two copies of the same GBA game run on each side and only buttons travel, with a little input delay. "
+                + "Applies to the next link",
+            Enabled = Idle,
+            Adjust = _ => _settings.FastNetworkLink = !_settings.FastNetworkLink,
+        });
+        link.Items.Add(new MenuItem
+        {
             Label = "Disconnect",
             Enabled = () => !Idle(),
             Activate = () =>
@@ -1414,6 +1423,7 @@ internal sealed class DesktopApp
     {
         _net = link;
         _netAnnounced = false;
+        link.AllowMirroring = _settings.FastNetworkLink;
         link.MaxLead = LinkMaxLead;
         LogLink($"starting: {link.Description}");
         link.Closed += closed =>
