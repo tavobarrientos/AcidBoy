@@ -13,7 +13,7 @@ public class GbaLinkTests
     private const uint SioMulti0 = 0x120, SioMulti1 = 0x122, SioCnt = 0x128, SioMltSend = 0x12A, Rcnt = 0x134;
 
     /// <summary>A console idling in <c>b .</c> (or running <paramref name="program"/>) with IRQs off, in Multiplayer mode at 115200 bps.</summary>
-    private static GameBoyAdvance Console(uint[]? program = null)
+    internal static GameBoyAdvance Console(uint[]? program = null)
     {
         const uint Nop = 0xE1A00000;
         var gba = new GameBoyAdvance(GbaCartridge.Load(GbaTestRoms.Create(program ?? [Nop, Nop, Nop, GbaTestRoms.ArmBranchToSelf])), new EmulatorOptions());
@@ -23,20 +23,20 @@ public class GbaLinkTests
         return gba;
     }
 
-    private static bool Busy(GameBoyAdvance gba) => (gba.Io.Read16(SioCnt) & 0x80) != 0;
+    internal static bool Busy(GameBoyAdvance gba) => (gba.Io.Read16(SioCnt) & 0x80) != 0;
 
     /// <summary>Starts transfer <paramref name="k"/>: the child's word goes in first, then the parent's start bit.</summary>
-    private static void Start(GameBoyAdvance parent, GameBoyAdvance child, int k)
+    internal static void Start(GameBoyAdvance parent, GameBoyAdvance child, int k)
     {
         child.Io.Write16(SioMltSend, (ushort)(0x2000 + k));
         parent.Io.Write16(SioMltSend, (ushort)(0x1000 + k));
         parent.Io.Write16(SioCnt, 0x6083);
     }
 
-    private static bool Done(GameBoyAdvance parent, GameBoyAdvance child, int k) =>
+    internal static bool Done(GameBoyAdvance parent, GameBoyAdvance child, int k) =>
         !Busy(parent) && !Busy(child) && child.Io.Read16(SioMulti0) == 0x1000 + k;
 
-    private static void AssertWords(GameBoyAdvance parent, GameBoyAdvance child, int k)
+    internal static void AssertWords(GameBoyAdvance parent, GameBoyAdvance child, int k)
     {
         foreach (var gba in new[] { parent, child })
         {

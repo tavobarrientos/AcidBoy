@@ -104,6 +104,17 @@ public class MirroredLinkTests
         }
     }
 
+    /// <summary>Waits for <paramref name="condition"/> without polling the links (a poll takes what arrived).</summary>
+    private static void Until(Func<bool> condition)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (clock.ElapsedMilliseconds > 5000) throw new TimeoutException("nothing arrived");
+            Thread.Sleep(1);
+        }
+    }
+
     [Fact]
     public void A_State_Travels_In_Small_Chunks_And_Arrives_Whole()
     {
@@ -121,10 +132,11 @@ public class MirroredLinkTests
             host.SendState(payload);
             host.SendState(small);
             byte[]? first = null;
-            WaitFor(() => (first ??= join.TakeState()) is not null, host, join);
+            // No Poll here: it would take the states (and decline them, as no session started).
+            Until(() => (first ??= join.TakeState()) is not null);
             Assert.Equal(payload, first);
             byte[]? second = null;
-            WaitFor(() => (second ??= join.TakeState()) is not null, host, join);
+            Until(() => (second ??= join.TakeState()) is not null);
             Assert.Equal(small, second);
             Assert.Null(join.TakeState());
             Assert.InRange(sizes.Largest, 1, NetworkLink.MaxStateMessage);
@@ -156,6 +168,104 @@ public class MirroredLinkTests
             WaitFor(() => host.TakeHash(out hash), host, join);
             Assert.Equal((59, 0x0123456789ABCDEFUL, ulong.MaxValue), hash);
             Assert.False(host.TakeHash(out _));
+        }
+    }
+
+    /// <summary>Two links over <paramref name="a"/>/<paramref name="b"/> with a GBA each, mirroring allowed on both.</summary>
+    internal static (NetworkLink Host, NetworkLink Join, GameBoyAdvance Parent, GameBoyAdvance Child) Linked(Stream a, Stream b,
+        uint[]? parentProgram = null, uint[]? childProgram = null, Func<IEmulator>? joinFactory = null)
+    {
+        // Both sides run the same ROM: the programs differ only in what is written to IO (the test ROM is the same).
+        var (host, join) = Pair(a, b);
+        host.MirroringEnabled = join.MirroringEnabled = true;
+        GameBoyAdvance parent = GbaLinkTests.Console(parentProgram), child = GbaLinkTests.Console(childProgram);
+        host.MirrorPartnerFactory = () => GbaLinkTests.Console(parentProgram);
+        join.MirrorPartnerFactory = joinFactory ?? (() => GbaLinkTests.Console(childProgram));
+        host.Attach(parent);
+        join.Attach(child);
+        return (host, join, parent, child);
+    }
+
+    [Fact]
+    public void Both_Sides_Start_A_Session_With_The_Same_Two_Consoles()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join, parent, child) = Linked(a, b);
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join);
+            Assert.Equal(LinkMode.Mirrored, host.Mode);
+            Assert.Equal(LinkMode.Mirrored, join.Mode);
+            Assert.Equal(host.InputDelay, join.InputDelay); // the joiner takes the host's
+            Assert.Equal(2, host.InputDelay);
+            // Each side's copy of the partner's console is the partner's console.
+            Assert.Equal(StateHash.Of(child), StateHash.Of((ISaveStates)host.MirrorPartner!));
+            Assert.Equal(StateHash.Of(parent), StateHash.Of((ISaveStates)join.MirrorPartner!));
+            Assert.Equal((0, 1), (parent.PlayerId, child.PlayerId));
+            Assert.Equal(1, host.MirrorPartner!.PlayerId);
+            Assert.Equal(0, join.MirrorPartner!.PlayerId);
+        }
+    }
+
+    [Fact]
+    public void A_State_That_Will_Not_Load_Leaves_Both_Sides_On_The_Classic_Link()
+    {
+        // The joiner's copy of the host's console refuses its state (as a console on the HLE BIOS refuses a state from
+        // one on Nintendo's BIOS): both sides go back to classic and still swap Multiplayer words.
+        var (a, b) = DuplexStream.CreatePair();
+        var other = GbaTestRoms.Create([0xE1A00000, 0xE1A00000, GbaTestRoms.ArmBranchToSelf], title: "OTHER");
+        var (host, join, parent, child) = Linked(a, b, joinFactory: () => Gba(other));
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.PeerOffersMirroring && join.PeerOffersMirroring && host.SameRom && join.SameRom, host, join);
+            WaitFor(() => host.Mode == LinkMode.Classic && join.Mode == LinkMode.Classic && parent.Cable == host && child.Cable == join,
+                host, join);
+            Assert.Equal(LinkState.Connected, host.State);
+            Assert.Equal((0, 1), (parent.PlayerId, child.PlayerId));
+            for (int i = 0; i < 20; i++) // nothing starts again on this connection
+            {
+                host.Poll();
+                join.Poll();
+                Thread.Sleep(2);
+            }
+            Assert.Equal(LinkMode.Classic, host.Mode);
+            Assert.Equal(LinkMode.Classic, join.Mode);
+
+            var clock = Stopwatch.StartNew();
+            for (int k = 0; k < 5; k++)
+            {
+                GbaLinkTests.Start(parent, child, k);
+                while (!GbaLinkTests.Done(parent, child, k))
+                {
+                    Assert.True(clock.ElapsedMilliseconds < 20_000, $"transfer {k} never finished");
+                    LinkStepping.RunNetworkFrame(host, parent, 5, out _);
+                    LinkStepping.RunNetworkFrame(join, child, 5, out _);
+                }
+                GbaLinkTests.AssertWords(parent, child, k);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_Side_That_Does_Not_Allow_Mirroring_Keeps_The_Link_Classic()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join, _, _) = Linked(a, b);
+        join.AllowMirroring = false;
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.PeerRomHash is not null && join.PeerRomHash is not null && host.Family is not null, host, join);
+            for (int i = 0; i < 50; i++)
+            {
+                host.Poll();
+                join.Poll();
+                Thread.Sleep(2);
+            }
+            Assert.Equal(LinkMode.Classic, host.Mode);
+            Assert.Equal(LinkMode.Classic, join.Mode);
         }
     }
 }
