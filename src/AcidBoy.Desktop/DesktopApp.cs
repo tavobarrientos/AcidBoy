@@ -264,6 +264,13 @@ internal sealed class DesktopApp
     private bool StepFrame(IEmulator emulator, out bool complete)
     {
         complete = true;
+        if (_net is { Mode: LinkMode.Mirrored } mirrored)
+        {
+            // Both consoles run here and only buttons cross the network; this player sees and hears their own console.
+            if (!mirrored.RunMirroredFrame(ButtonMask(inputPlayer: 0, out _), out complete)) return false;
+            _view.PushFrame(emulator, _settings.FrameBlending);
+            return true;
+        }
         // Consoles without a link port run alone.
         if (NetLinked && emulator is ILinkPort port)
         {
@@ -333,7 +340,11 @@ internal sealed class DesktopApp
         // While typing in the chat the game keeps running with every button released.
         if (_chat.IsOpen) _waitForInputRelease = true;
         bool anyHeld = false;
-        if (_partner is { } partner)
+        if (_net is { Mode: LinkMode.Mirrored })
+        {
+            ButtonMask(inputPlayer: 0, out anyHeld); // the mirrored link sets the buttons, a few frames later
+        }
+        else if (_partner is { } partner)
         {
             anyHeld |= SetButtons(_focusOnPartner ? partner.Emulator : emulator, inputPlayer: 0);
             anyHeld |= SetButtons(_focusOnPartner ? emulator : partner.Emulator, inputPlayer: 1);
@@ -360,6 +371,19 @@ internal sealed class DesktopApp
         if (_waitForInputRelease) state.Clear();
         for (int b = 0; b < state.Length; b++) emulator.SetButton(gamePlayer, (Button)b, state[b]);
         return anyHeld;
+    }
+
+    /// <summary>
+    /// One input player's controls as a mask (one bit per <see cref="Button"/>), the buttons a mirrored link sends;
+    /// empty while waiting for every button to be released.
+    /// </summary>
+    private int ButtonMask(int inputPlayer, out bool anyHeld)
+    {
+        int mask = 0;
+        for (int b = 0; b < Buttons.Count; b++)
+            if (_input.ActionDown(InputActions.ForButton((Button)b), inputPlayer)) mask |= 1 << b;
+        anyHeld = mask != 0;
+        return _waitForInputRelease ? 0 : mask;
     }
 
     private bool ActionDown(InputAction action) => _input.ActionDown(action);
@@ -1425,6 +1449,8 @@ internal sealed class DesktopApp
         _net = link;
         _netAnnounced = false;
         link.AllowMirroring = _settings.FastNetworkLink;
+        // The hidden copy of the partner's console in a mirrored link: this game again, never writing a file.
+        link.MirrorPartnerFactory = () => _session?.CreateCopy() ?? throw new StateException("No game is loaded");
         link.MaxLead = LinkMaxLead;
         LogLink($"starting: {link.Description}");
         link.Closed += closed =>
