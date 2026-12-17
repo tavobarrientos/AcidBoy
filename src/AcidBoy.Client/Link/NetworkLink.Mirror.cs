@@ -78,11 +78,6 @@ public sealed partial class NetworkLink
     private bool _peerStateStarted;
     private bool _peerDeclined;  // the partner sent Decline
 
-    /// <summary>
-    /// Whether this link may start mirrored sessions. Off until the mirrored mode is complete: tests turn it on.
-    /// </summary>
-    internal bool MirroringEnabled { get; set; }
-
     /// <summary>The hidden copy of the partner's console once the session's states are loaded (tests).</summary>
     internal ILinkPort? MirrorPartner => _mirror?.Partner;
 
@@ -269,7 +264,7 @@ public sealed partial class NetworkLink
     /// <summary>Starts a session when both sides offer one for the same GBA game.</summary>
     private void TryStartMirror()
     {
-        if (!MirroringEnabled || _mirrorDeclined || Volatile.Read(ref _peerDeclined)) return;
+        if (_mirrorDeclined || Volatile.Read(ref _peerDeclined)) return;
         if (!OffersMirroring || !PeerOffersMirroring || !SameRom) return;
         if (Family != ConsoleFamily.GameBoyAdvance || PeerFamily != ConsoleFamily.GameBoyAdvance) return;
         if (_port is not (ILinkPort own and ISaveStates states and IEmulator)) return;

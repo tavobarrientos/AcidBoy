@@ -14,11 +14,11 @@ public class MirroredLinkTests(ITestOutputHelper output)
     private static GameBoyAdvance Gba(byte[]? rom = null) =>
         new(GbaCartridge.Load(rom ?? GbaTestRoms.Create([0xE1A00000, GbaTestRoms.ArmBranchToSelf])), new EmulatorOptions());
 
-    private static (NetworkLink Host, NetworkLink Join) Pair(Stream a, Stream b, byte[]? hash = null)
+    private static (NetworkLink Host, NetworkLink Join) Pair(Stream a, Stream b, byte[]? hash = null, byte[]? joinHash = null)
     {
         hash ??= Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
         var host = NetworkLink.Connect(_ => Task.FromResult(a), "HOST", hash, isHost: true, "test", ConsoleFamily.GameBoyAdvance);
-        var join = NetworkLink.Connect(_ => Task.FromResult(b), "JOIN", hash, isHost: false, "test", ConsoleFamily.GameBoyAdvance);
+        var join = NetworkLink.Connect(_ => Task.FromResult(b), "JOIN", joinHash ?? hash, isHost: false, "test", ConsoleFamily.GameBoyAdvance);
         return (host, join);
     }
 
@@ -175,11 +175,10 @@ public class MirroredLinkTests(ITestOutputHelper output)
 
     /// <summary>Two links over <paramref name="a"/>/<paramref name="b"/> with a GBA each, mirroring allowed on both.</summary>
     internal static (NetworkLink Host, NetworkLink Join, GameBoyAdvance Parent, GameBoyAdvance Child) Linked(Stream a, Stream b,
-        uint[]? program = null, Func<IEmulator>? joinFactory = null)
+        uint[]? program = null, Func<IEmulator>? joinFactory = null, byte[]? joinHash = null)
     {
         // Both sides run the same ROM (a mirrored link needs it); the parent's is told to send (SetSender).
-        var (host, join) = Pair(a, b);
-        host.MirroringEnabled = join.MirroringEnabled = true;
+        var (host, join) = Pair(a, b, joinHash: joinHash);
         GameBoyAdvance parent = GbaLinkTests.Console(program), child = GbaLinkTests.Console(program);
         if (program is not null) SetSender(parent);
         host.MirrorPartnerFactory = () => GbaLinkTests.Console(program);
@@ -264,6 +263,45 @@ public class MirroredLinkTests(ITestOutputHelper output)
             Assert.True(parent.TransferRequests - words > 60 * 3, $"only {parent.TransferRequests - words} words: waiting {parent.WaitingForLink}");
             Assert.Equal(StateHash.Of(parent), StateHash.Of((ISaveStates)join.MirrorPartner!));
             Assert.Equal(StateHash.Of(child), StateHash.Of((ISaveStates)host.MirrorPartner!));
+        }
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.CreateCustomTimeZone("test", now.Offset, "test", "test");
+    }
+
+    [Fact]
+    public void Each_Cartridge_Clock_Reads_The_Same_On_Both_Devices()
+    {
+        // A game with the cartridge clock (Seiko's library ID in the ROM). The devices' clocks and time zones differ, and
+        // each game set its own time: each console's copy on the other device must read exactly what the console reads.
+        byte[] rom = GbaTestRoms.Create([0xE1A00000, GbaTestRoms.ArmBranchToSelf]);
+        "SIIRTC_V"u8.CopyTo(rom.AsSpan(0x200));
+        GameBoyAdvance Make(TimeProvider time) => new(GbaCartridge.Load(rom, time), new EmulatorOptions());
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join) = Pair(a, b);
+        using (host)
+        using (join)
+        {
+            GameBoyAdvance parent = Make(new FixedTime(new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.FromHours(-6))));
+            GameBoyAdvance child = Make(new FixedTime(new DateTimeOffset(2026, 12, 17, 4, 30, 0, TimeSpan.FromHours(9))));
+            Assert.True(parent.Cartridge.HasRtc);
+            parent.Cartridge.Clock!.Set(new DateTime(2004, 5, 1, 10, 0, 0));
+            child.Cartridge.Clock!.Set(new DateTime(2005, 9, 15, 22, 45, 0));
+            host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => Make(TimeProvider.System); // a third clock
+            host.Attach(parent);
+            join.Attach(child);
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join);
+
+            var parentCopy = (GameBoyAdvance)join.MirrorPartner!;
+            var childCopy = (GameBoyAdvance)host.MirrorPartner!;
+            Assert.Equal(StateHash.Of(parent), StateHash.Of(parentCopy));
+            Assert.Equal(StateHash.Of(child), StateHash.Of(childCopy));
+            Assert.Equal(parent.Cartridge.Clock.Now, parentCopy.Cartridge.Clock!.Now);
+            Assert.Equal(child.Cartridge.Clock.Now, childCopy.Cartridge.Clock!.Now);
+            Assert.InRange(parent.Cartridge.Clock.Now, new DateTime(2004, 5, 1, 9, 59, 59), new DateTime(2004, 5, 1, 10, 0, 1)); // no jump
         }
     }
 
@@ -488,6 +526,30 @@ public class MirroredLinkTests(ITestOutputHelper output)
             child.RunFrame();
             parent.RunFrame();
             Assert.True(child.Cycles > before);
+        }
+    }
+
+    [Fact]
+    public void Different_Games_Link_Classic()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join, parent, child) = Linked(a, b, joinHash: Enumerable.Repeat((byte)0xEE, NetworkLink.RomHashSize).ToArray());
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.PeerOffersMirroring && join.PeerOffersMirroring && host.PeerRomHash is not null && join.PeerRomHash is not null
+                          && parent.Cable == host && child.Cable == join, host, join);
+            Assert.False(host.SameRom);
+            for (int i = 0; i < 20; i++)
+            {
+                host.Poll();
+                join.Poll();
+                Thread.Sleep(2);
+            }
+            Assert.Equal(LinkMode.Classic, host.Mode);
+            Assert.Equal(LinkMode.Classic, join.Mode);
+            Assert.Equal(0, host.InputDelay);
+            Assert.Throws<InvalidOperationException>(() => host.RunMirroredFrame(0, out _));
         }
     }
 }
