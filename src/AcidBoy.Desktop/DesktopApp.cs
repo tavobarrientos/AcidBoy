@@ -1128,7 +1128,8 @@ internal sealed class DesktopApp
         if (_net is not { } net) return "Not connected";
         return net.State switch
         {
-            LinkState.Connected => $"Linked with {net.PeerTitle ?? "the other player"} ({net.Description.ToLowerInvariant()})",
+            LinkState.Connected => $"Linked with {net.PeerTitle ?? "the other player"} ({net.Description.ToLowerInvariant()})"
+                + (LinkModeText.For(net) is { } mode ? $"; {mode}" : ""),
             LinkState.Connecting when net.IsHost =>
                 $"Waiting for a player on port {net.Port}" + (_localAddresses is { Count: > 0 } ips ? $"  (this PC: {string.Join(", ", ips)})" : ""),
             LinkState.Connecting => net.Description + "...",
@@ -1503,7 +1504,8 @@ internal sealed class DesktopApp
         (string text, Color dot) = net.State switch
         {
             LinkState.Connected when net.PeerLagging => ($"{PartnerName}: no answer", new Color(240, 90, 80, 255)),
-            LinkState.Connected when net.PeerTitle is not null => ($"Linked: {PartnerName}", new Color(90, 220, 120, 255)),
+            LinkState.Connected when net.PeerTitle is not null =>
+                ($"Linked: {PartnerName}" + (LinkModeText.For(net) is { } mode ? $" ({mode})" : ""), new Color(90, 220, 120, 255)),
             _ => ("Connecting link...", new Color(240, 200, 80, 255)),
         };
         int width = UiText.Measure(text, 14) + 30;
