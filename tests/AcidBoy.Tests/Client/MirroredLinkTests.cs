@@ -131,4 +131,31 @@ public class MirroredLinkTests
             Assert.Equal(LinkState.Connected, join.State);
         }
     }
+
+    [Fact]
+    public void Buttons_And_Hashes_Arrive_In_Order()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join) = Pair(a, b);
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.PeerTitle is not null && join.PeerTitle is not null, host, join);
+            for (int frame = 0; frame < 100; frame++) host.SendInput(frame, (ushort)(frame * 7 & 0x3FF));
+            join.SendHash(59, 0x0123456789ABCDEF, ulong.MaxValue);
+
+            var inputs = new List<(int, ushort)>();
+            WaitFor(() =>
+            {
+                while (join.TakeInput(out var input)) inputs.Add(input);
+                return inputs.Count == 100;
+            }, host, join);
+            Assert.Equal(Enumerable.Range(0, 100).Select(f => (f, (ushort)(f * 7 & 0x3FF))), inputs);
+
+            (int, ulong, ulong) hash = default;
+            WaitFor(() => host.TakeHash(out hash), host, join);
+            Assert.Equal((59, 0x0123456789ABCDEFUL, ulong.MaxValue), hash);
+            Assert.False(host.TakeHash(out _));
+        }
+    }
 }

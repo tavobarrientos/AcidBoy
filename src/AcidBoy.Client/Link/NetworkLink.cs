@@ -70,14 +70,16 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// byte; <c>Time</c> and <c>Lead</c> count the console's own cycles (Game Boy dots as before). <c>Hello</c> is sent
     /// again when a console of a family not announced yet is attached.
     /// 7: mirrored links. <c>Hello</c> carries a flags byte after the family (bit 0: this side offers a mirrored link)
-    /// and is sent again whenever the flags change. <c>State</c> carries a mirrored link's start in chunks.
+    /// and is sent again whenever the flags change. <c>State</c> carries a mirrored link's start in chunks, <c>Input</c>
+    /// a player's buttons for a frame and <c>Hash</c> both consoles' state hashes after a frame.
     /// <para>
     /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 flags][u8 n][n bytes UTF-8
     /// title][20 bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
     /// <c>[2][i64 cycles]</c>; Transfer <c>[3][i64 cycles][u32 data][u8 bits]</c>; Reply <c>[4][u32 data][u8 bits]</c>;
     /// Bye <c>[5]</c> alone (the server's relay looks for it); Activity <c>[6][u8]</c>; Ping <c>[7]</c>; Lead
     /// <c>[8][i64 cycles]</c>; InUse <c>[9][u8 0/1]</c>; State <c>[10][u32 total][u32 offset][u16 n][n bytes]</c>, the
-    /// chunks of one payload in order, each message at most <see cref="MaxStateMessage"/> bytes.
+    /// chunks of one payload in order, each message at most <see cref="MaxStateMessage"/> bytes; Input <c>[11][i32
+    /// frame][u16 buttons]</c>, one bit per <see cref="Button"/>; Hash <c>[12][i32 frame][u64 player 0][u64 player 1]</c>.
     /// </para>
     /// </summary>
     public const int ProtocolVersion = 7;
@@ -95,7 +97,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     public const int RomHashSize = 20;
 
 
-    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9, State = 10 }
+    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9, State = 10, Input = 11, Hash = 12 }
 
     /// <summary>
     /// The largest <c>State</c> message, header included: small enough for a packet transport (Bluetooth LE through
@@ -112,6 +114,9 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     private byte[]? _stateIncoming;
     private int _stateReceived;
     private readonly ConcurrentQueue<byte[]> _statesComplete = new();
+    // The partner's buttons and hashes, as they arrive (read thread), for the main thread.
+    private readonly ConcurrentQueue<(int Frame, ushort Buttons)> _peerInputs = new();
+    private readonly ConcurrentQueue<(int Frame, ulong Player0, ulong Player1)> _peerHashes = new();
 
     private readonly ConcurrentQueue<(Message Type, long Value, string? Text, byte[]? Hash)> _inbox = new();
     private readonly SemaphoreSlim _arrived = new(0);
@@ -601,6 +606,16 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                 case Message.State:
                     ReadStateChunk(stream, buffer);
                     break;
+                case Message.Input:
+                    ReadExactly(stream, buffer[..6]);
+                    _peerInputs.Enqueue((BinaryPrimitives.ReadInt32LittleEndian(buffer), BinaryPrimitives.ReadUInt16LittleEndian(buffer[4..])));
+                    _arrived.Release(); // a side waiting for these buttons may run
+                    break;
+                case Message.Hash:
+                    ReadExactly(stream, buffer[..20]);
+                    _peerHashes.Enqueue((BinaryPrimitives.ReadInt32LittleEndian(buffer), BinaryPrimitives.ReadUInt64LittleEndian(buffer[4..]),
+                        BinaryPrimitives.ReadUInt64LittleEndian(buffer[12..])));
+                    break;
                 case Message.Bye:
                     return;
                 default:
@@ -982,6 +997,33 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             offset += length;
         }
     }
+
+    /// <summary>Sends this player's buttons for <paramref name="frame"/>.</summary>
+    internal void SendInput(int frame, ushort buttons)
+    {
+        Span<byte> message = stackalloc byte[7];
+        message[0] = (byte)Message.Input;
+        BinaryPrimitives.WriteInt32LittleEndian(message[1..], frame);
+        BinaryPrimitives.WriteUInt16LittleEndian(message[5..], buttons);
+        Write(message);
+    }
+
+    /// <summary>Sends the state hashes of both consoles after <paramref name="frame"/>.</summary>
+    internal void SendHash(int frame, ulong player0, ulong player1)
+    {
+        Span<byte> message = stackalloc byte[21];
+        message[0] = (byte)Message.Hash;
+        BinaryPrimitives.WriteInt32LittleEndian(message[1..], frame);
+        BinaryPrimitives.WriteUInt64LittleEndian(message[5..], player0);
+        BinaryPrimitives.WriteUInt64LittleEndian(message[13..], player1);
+        Write(message);
+    }
+
+    /// <summary>The partner's next <c>Input</c>, in the order sent.</summary>
+    internal bool TakeInput(out (int Frame, ushort Buttons) input) => _peerInputs.TryDequeue(out input);
+
+    /// <summary>The partner's next <c>Hash</c>, in the order sent.</summary>
+    internal bool TakeHash(out (int Frame, ulong Player0, ulong Player1) hash) => _peerHashes.TryDequeue(out hash);
 
     private void SendReply(LinkWord reply)
     {
