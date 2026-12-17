@@ -6,6 +6,8 @@ namespace AcidBoy.Client;
 public sealed class EmulatorSession
 {
     private EmulatorOptions _options;
+    private readonly byte[] _rom;
+    private readonly EmulatorFactory _factory;
 
     /// <summary>Loads a ROM file; the save sits next to it with <paramref name="saveExtension"/>.</summary>
     /// <param name="saveExtension">Save file extension; the second copy of a game in a two-game link uses ".2.sav".</param>
@@ -30,9 +32,11 @@ public sealed class EmulatorSession
     private EmulatorSession(byte[] rom, string savePath, EmulatorOptions options, EmulatorFactory? factory, string? romPath)
     {
         _options = options;
+        _rom = rom;
+        _factory = factory ?? Emulators.Default;
         RomPath = romPath;
         SavePath = savePath;
-        (Core, Media) = (factory ?? Emulators.Default).Load(rom);
+        (Core, Media) = _factory.Load(rom);
         RomSha1 = System.Security.Cryptography.SHA1.HashData(rom);
 
         if (Media.HasBattery && File.Exists(SavePath))
@@ -70,6 +74,17 @@ public sealed class EmulatorSession
     }
 
     private IEmulator CreateEmulator() => Core.Create(Media, _options);
+
+    /// <summary>
+    /// A new console of the same game and options with a cartridge of its own, empty and never written to a file: the
+    /// hidden copy of a partner's console in a mirrored network link, which loads the partner's state (battery save
+    /// included) without touching this session's save.
+    /// </summary>
+    public IEmulator CreateCopy()
+    {
+        var (core, media) = _factory.Load(_rom);
+        return core.Create(media, _options);
+    }
 
     /// <summary>
     /// Writes battery-backed state to disk if it changed since the last save. <paramref name="force"/>

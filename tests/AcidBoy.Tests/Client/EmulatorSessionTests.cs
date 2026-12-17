@@ -207,4 +207,24 @@ public sealed class EmulatorSessionTests : IDisposable
     }
 
     private const int Eeprom512 = 0x200;
+
+    [Fact]
+    public void A_Copy_Has_A_Cartridge_Of_Its_Own_And_Writes_No_File()
+    {
+        string romPath = Path.Combine(_folder, "game.gb");
+        File.WriteAllBytes(romPath, BatteryRom());
+        var session = new EmulatorSession(romPath, new EmulatorOptions());
+        WriteRam(session, 0x42);
+
+        IEmulator copy = session.CreateCopy();
+        Assert.NotSame(session.Emulator, copy);
+        var copyCart = ((GameBoy)copy).Cartridge;
+        Assert.NotSame(session.Media, copyCart);
+        copyCart.Write(0x0000, 0x0A);
+        Assert.NotEqual(0x42, copyCart.Read(0xA010)); // the copy doesn't share the session's battery RAM
+        copyCart.Write(0xA010, 0x99);
+        Assert.Equal(0x42, ReadRam(session));         // nor does the session see the copy's
+
+        Assert.Equal(["game.gb"], Directory.GetFiles(_folder).Select(Path.GetFileName));
+    }
 }
