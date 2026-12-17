@@ -397,6 +397,29 @@ public class SaveStateTests
     }
 
     [Fact]
+    public void A_Version_1_Serial_Chunk_Loads_Without_A_Reply()
+    {
+        var rom = IdleLoopTests.SerialRom();
+        var gba = Console(rom);
+        Run(gba, 0, 3, null);
+        Assert.True(gba.Scheduler.IsScheduled(EventId.Serial));
+        byte[] state = Save(gba);
+
+        // A v1 "SIO " chunk is the v2 one without the reply (a bool and a word) at its end.
+        var sio = FindChunk(state, "SIO ");
+        Assert.Equal(2, BinaryPrimitives.ReadUInt16LittleEndian(state.AsSpan(sio.At + 4)));
+        byte[] v1 = state.AsSpan(sio.At, sio.Length - 5).ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(v1.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(v1.AsSpan(6), (uint)(v1.Length - 10));
+
+        var loaded = Console(rom);
+        Load(loaded, Replace(state, sio, v1));
+
+        Assert.Equal(state, Save(loaded)); // no cable: the transfer under way had no reply to keep
+        Assert.Equal(Run(gba, 3, 6, null).Frames, Run(loaded, 3, 6, null).Frames);
+    }
+
+    [Fact]
     public void A_Version_1_Bus_Chunk_Loads_With_The_Prefetch_Buffer_Empty()
     {
         var rom = IdleLoopTests.Rom(prefetch: true);

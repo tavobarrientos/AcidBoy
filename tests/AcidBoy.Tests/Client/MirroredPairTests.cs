@@ -105,7 +105,7 @@ public class MirroredPairTests
         var pair = new Pair(Console(ParentRom), Console(ChildRom));
         _ = new LocalLink(pair.Parent, pair.Child);
         for (int f = 0; f < frames; f++) pair.RunFrame(f);
-        Assert.True(pair.Parent.TransferRequests > frames * 3, "the parent sends words");
+        Assert.True(pair.Parent.TransferRequests >= frames, "the parent sends words");
         return (pair, Save(pair.Parent), Save(pair.Child));
     }
 
@@ -136,6 +136,31 @@ public class MirroredPairTests
             Assert.True(original.Hash == first.Hash, $"frame {f}: the original pair differs from the mirrored ones");
         }
         Assert.NotEqual(sum, BitConverter.ToUInt32(first.Parent.Bus.Iwram, 0)); // the words kept flowing
+    }
+
+    [Fact]
+    public void States_Taken_While_A_Word_Is_Under_Way_Resume_Identically()
+    {
+        // States taken at 40 frame ends in a row, at a different point of the transfers each time. Each device keeps
+        // its own console as it was (with the partner's answer to a word under way) and loads the other.
+        int busy = 0;
+        for (int at = 1; at <= 40; at++)
+        {
+            var (original, parent, child) = Started(at);
+            if ((original.Parent.Io.Read16(SioCnt) & 0x80) != 0) busy++;
+            var deviceA = new Pair(original.Parent, Restore(ChildRom, child));
+            var deviceB = new Pair(Restore(ParentRom, parent), original.Child);
+            _ = new LocalLink(deviceA.Parent, deviceA.Child);
+            _ = new LocalLink(deviceB.Parent, deviceB.Child);
+            Assert.True(deviceA.Hash == deviceB.Hash, $"state after {at} frames: the devices differ at once");
+            for (int f = at; f < at + 3; f++)
+            {
+                deviceA.RunFrame(f);
+                deviceB.RunFrame(f);
+                Assert.True(deviceA.Hash == deviceB.Hash, $"state after {at} frames, frame {f}: the devices differ");
+            }
+        }
+        Assert.True(busy > 0, "no state was taken during a transfer");
     }
 
     [Fact]

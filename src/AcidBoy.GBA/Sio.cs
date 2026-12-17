@@ -369,12 +369,14 @@ public sealed class Sio
     }
 
     /// <summary>
-    /// The registers and the transfer in progress; its end is in the scheduler's state. The partner's reply and a wait
-    /// for it aren't saved: states are used without a cable, so such a transfer ends as with nothing plugged in.
+    /// The registers and the transfer in progress; its end is in the scheduler's state. Version 2 adds the partner's
+    /// reply to a master's word under way: a local cable answers as the word starts, so a mirrored link's copy of a
+    /// master needs it to end the word as the original does. A wait for a reply not there yet isn't saved: such a
+    /// transfer ends as with nothing plugged in.
     /// </summary>
     internal void SaveState(StateWriter writer)
     {
-        writer.BeginChunk("SIO ", 1);
+        writer.BeginChunk("SIO ", 2);
         writer.Write(_multi);
         writer.Write(_send);
         writer.Write(_control);
@@ -385,6 +387,8 @@ public sealed class Sio
         writer.Write(_outgoing);
         writer.Write(_incoming);
         writer.Write(TransferRequests);
+        writer.Write(_hasReply);
+        writer.Write(_hasReply ? _reply : 0u);
         writer.EndChunk();
     }
 
@@ -396,7 +400,8 @@ public sealed class Sio
     {
         _hasReply = false;
         WaitingForLink = false;
-        if (reader.TryOpenChunk("SIO ", 1) is null)
+        ushort? version = reader.TryOpenChunk("SIO ", 2);
+        if (version is null)
         {
             for (int i = 0; i < 4; i++) _multi[i] = _io.PlainValue(MultiOffset + (uint)(2 * i));
             _control = (ushort)(_io.PlainValue(ControlOffset) & StoredMask);
@@ -423,6 +428,11 @@ public sealed class Sio
         _outgoing = reader.ReadUInt32();
         _incoming = reader.ReadUInt32();
         TransferRequests = reader.ReadInt64();
+        if (version >= 2)
+        {
+            _hasReply = reader.ReadBool() && _transfer == Transfer.Master;
+            _reply = reader.ReadUInt32();
+        }
         reader.EndChunk();
         // A master saved while it waited for the partner has no event left: it ends at once, as with no cable.
         if (_transfer != Transfer.None && !_scheduler.IsScheduled(EventId.Serial))
