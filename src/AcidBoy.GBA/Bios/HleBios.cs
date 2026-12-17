@@ -32,11 +32,11 @@ public sealed partial class HleBios : ISwiHandler
     /// <summary>
     /// A long SWI that stopped for an IRQ. The BIOS runs SWIs in System mode (GBATEK "How BIOS Processes SWIs"),
     /// copying the caller's CPSR I bit (as mGBA's BIOS replacement, hle-bios.s, does too), so an IRQ is taken in the
-    /// middle of a copy or decompression, and the BIOS carries on when the handler returns. CpuSet and CpuFastSet do
-    /// the same: when the CPU would take an IRQ, they keep their progress here and move PC back onto the SWI, so the
-    /// IRQ returns to it and it goes on from there. The call is recognized by its address, arguments and stack pointer,
-    /// which the IRQ handler preserves. Only one SWI is suspended at a time; a SWI called by the IRQ handler meanwhile
-    /// runs to its end. Source, Destination and Size are for the decompression functions.
+    /// middle of a copy or decompression, and the BIOS carries on when the handler returns. CpuSet, CpuFastSet and
+    /// LZ77UnComp do the same: when the CPU would take an IRQ, they keep their progress here and move PC back onto the
+    /// SWI, so the IRQ returns to it and it goes on from there. The call is recognized by its address, arguments and
+    /// stack pointer, which the IRQ handler preserves. Only one SWI is suspended at a time; a SWI called by the IRQ
+    /// handler meanwhile runs to its end.
     /// </summary>
     private struct Suspended
     {

@@ -7,9 +7,9 @@ namespace AcidBoy.Tests.GBA;
 
 /// <summary>
 /// The real BIOS runs SWIs in System mode with the caller's CPSR I bit (GBATEK "How BIOS Processes SWIs"), so an IRQ
-/// is taken in the middle of a long copy or decompression. The HLE BIOS does the same for CpuSet and CpuFastSet. Emerald
-/// needs it on a link cable: a child in a 30,000-cycle CpuFastSet must still answer the serial IRQ before the
-/// parent's next word, or it reads 0xFFFF and reports a communication error.
+/// is taken in the middle of a long copy or decompression. The HLE BIOS does the same for CpuSet, CpuFastSet and
+/// LZ77UnComp. Emerald needs it on a link cable: a child in a 30,000-cycle CpuFastSet must still answer the serial
+/// IRQ before the parent's next word, or it reads 0xFFFF and reports a communication error.
 /// </summary>
 public class BiosIrqTests
 {
@@ -17,10 +17,12 @@ public class BiosIrqTests
     private const uint Results = 0x03000000;
     private const int OutputBytes = 0x4000;
 
-    // r2 for each SWI: CpuSet copies 0x2000 halfwords, CpuFastSet fills 0x1000 words.
+    // r2 for each SWI: CpuSet copies 0x2000 halfwords, CpuFastSet fills 0x1000 words; LZ77 takes no control word.
     [Theory]
     [InlineData(0x0B, 0x0200_0000u, 0x0000_2000u)]
     [InlineData(0x0C, 0x0200_0000u, 0x0100_1000u)]
+    [InlineData(0x11, 0x0200_0000u, 0u)]
+    [InlineData(0x12, 0x0600_0000u, 0u)]
     public void A_Timer_Irq_Runs_In_The_Middle_Of_A_Long_Swi_Which_Then_Finishes_Its_Work(int swi, uint destination, uint control)
     {
         var interrupted = Run(swi, destination, control, irq: true);
@@ -213,7 +215,10 @@ public class BiosIrqTests
         return rom;
     }
 
-    /// <summary>The source: a 0x5A5A5A5A word for the fill, or nonzero halfwords for the copy.</summary>
+    /// <summary>
+    /// The source: a 0x5A5A5A5A word for the fill, nonzero halfwords for the copy, or an LZ77 stream of groups of 7
+    /// literals and a 4-byte copy, 11 bytes each, so a group can end on an odd address (a VRAM halfword half written).
+    /// </summary>
     private static void WriteData(Span<byte> data, int swi)
     {
         if (swi == 0x0C)
@@ -221,7 +226,23 @@ public class BiosIrqTests
             data[..4].Fill(0x5A);
             return;
         }
-        for (int i = 0; i < OutputBytes; i++) data[i] = (byte)(i * 7 + 1 | 1);
+        if (swi == 0x0B)
+        {
+            for (int i = 0; i < OutputBytes; i++) data[i] = (byte)(i * 7 + 1 | 1);
+            return;
+        }
+        data[0] = 0x10;
+        data[1] = unchecked((byte)OutputBytes);
+        data[2] = (byte)(OutputBytes >> 8);
+        data[3] = (byte)(OutputBytes >> 16);
+        int at = 4;
+        for (int group = 0; group * 11 < OutputBytes; group++)
+        {
+            data[at++] = 0x01; // the 8th token is a copy
+            for (int i = 0; i < 7; i++) data[at++] = (byte)((group * 7 + i) * 13 | 1);
+            data[at++] = 0x10; // length 1 + 3 = 4, distance ((0 << 8) | 6) + 1 = 7
+            data[at++] = 0x06;
+        }
     }
 
     /// <summary>MOV and ADDs that put <paramref name="value"/> in <paramref name="rd"/>.</summary>

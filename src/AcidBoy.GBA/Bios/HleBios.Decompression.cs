@@ -10,11 +10,14 @@ public sealed partial class HleBios
     private static bool InBios(uint source) => (source & 0x0E000000) == 0;
 
     /// <summary>Where decompressed bytes go: byte writes, or pairs of them as halfwords for VRAM.</summary>
-    private struct ByteSink(GbaBus bus, uint destination, bool halfwords)
+    private struct ByteSink(GbaBus bus, uint destination, bool halfwords, uint pending = 0)
     {
-        private uint _pending;
+        private uint _pending = pending;
 
         public uint Address { get; private set; } = destination;
+
+        /// <summary>The even byte of a halfword not written yet.</summary>
+        public readonly uint Pending => _pending;
 
         public void Put(byte value)
         {
@@ -59,16 +62,38 @@ public sealed partial class HleBios
         }
     }
 
-    /// <summary>SWI 11h/12h: LZ77, flag bytes (MSB first) for literals and (length 3-18, distance 1-4096) copies.</summary>
+    /// <summary>
+    /// SWI 11h/12h: LZ77, flag bytes (MSB first) for literals and (length 3-18, distance 1-4096) copies. It stops
+    /// for an IRQ after a flag byte's group (<see cref="Suspended"/>).
+    /// </summary>
     private void Lz77UnComp(uint source, uint destination, bool vram)
     {
         if (InBios(source)) return;
-        int size = (int)(_bus.Read32(source & ~3u, Access.NonSequential) >> 8);
-        source += 4;
-        var sink = new ByteSink(_bus, destination, vram);
-        int written = 0;
+        byte function = vram ? (byte)0x12 : (byte)0x11;
+        int size, written;
+        ByteSink sink;
+        if (TryResume(function, out var progress))
+        {
+            (size, written, source) = (progress.Size, progress.Done, progress.Source);
+            sink = new ByteSink(_bus, progress.Destination, vram, progress.Value);
+        }
+        else
+        {
+            size = (int)(_bus.Read32(source & ~3u, Access.NonSequential) >> 8);
+            source += 4;
+            sink = new ByteSink(_bus, destination, vram);
+            written = 0;
+        }
         while (written < size)
         {
+            if (written > 0 && IrqWaiting)
+            {
+                Suspend(function, new Suspended
+                {
+                    Source = source, Destination = sink.Address, Value = sink.Pending, Done = written, Size = size,
+                });
+                return;
+            }
             byte flags = _bus.Read8(source++, Access.Sequential);
             for (int i = 7; i >= 0 && written < size; i--)
             {
