@@ -34,14 +34,26 @@ public sealed partial class NetworkLink
     /// <summary>The input delay's bounds, in frames.</summary>
     internal const int MinInputDelay = 1, MaxInputDelay = 8;
 
+    /// <summary>Frames of buttons kept per player: more than the partner can be ahead (twice the largest delay).</summary>
+    private const int InputRing = 64;
+
+    /// <summary>A side found ahead of its partner holds back at most once in this many frames (time sync).</summary>
+    private const int SyncInterval = 10;
+
     private sealed class Mirror(ILinkPort own)
     {
         public readonly ILinkPort Own = own;
         public ILinkPort? Partner;
         public LocalLink? Cable;
         public volatile int Delay;
+        /// <summary>The next frame to run.</summary>
+        public int Frame;
+        /// <summary>The buttons of player 0 (the host) and player 1 by frame, modulo <see cref="InputRing"/>.</summary>
+        public readonly ushort[][] Inputs = [new ushort[InputRing], new ushort[InputRing]];
         /// <summary>The last frame whose buttons are known, per player.</summary>
         public readonly int[] KnownThrough = [-1, -1];
+        /// <summary>The last frame this side held back to let the partner catch up.</summary>
+        public int LastHold = int.MinValue / 2;
         // The host's round trip measurements.
         public long ProbeSentAt;
         public int ProbesDone;
@@ -79,14 +91,78 @@ public sealed partial class NetworkLink
     {
         complete = false;
         if (_mirror is null) throw new InvalidOperationException("The link isn't mirrored");
+        Stalled = true; // until a frame runs
         Poll();
-        if (_mirror is not { Partner: not null, Delay: > 0 } && _state == LinkState.Connected)
+        if (_mirror is not { Partner: not null, Delay: > 0 } mirror)
         {
-            _arrived.Wait(MirrorWaitMs); // the session is still starting
-            Poll();
+            if (_mirror is not null && _state == LinkState.Connected)
+            {
+                _arrived.Wait(MirrorWaitMs); // the session is still starting
+                Poll();
+            }
+            return false; // starting, or the session ended (the app sees Mode go back to classic)
         }
-        return false;
+
+        int own = OwnPlayer, peer = 1 - own;
+        // This side's buttons for frame + delay go out once, on the first try of each frame: a retry after waiting
+        // keeps them, whatever is held now.
+        int ahead = mirror.Frame + mirror.Delay;
+        if (mirror.KnownThrough[own] < ahead)
+        {
+            mirror.Inputs[own][ahead % InputRing] = (ushort)ownButtons;
+            mirror.KnownThrough[own] = ahead;
+            SendInput(ahead, (ushort)ownButtons, Advantage(mirror));
+        }
+
+        // Time sync: each side tells the other how far ahead of it it seems (Advantage); both see the same when in
+        // step. A side ahead by a frame or more holds back a little, now and then, before it runs into waiting on
+        // every frame, so the two don't take turns stalling.
+        if ((Advantage(mirror) - Volatile.Read(ref _peerAdvantage)) / 2 >= 1 && mirror.Frame - mirror.LastHold >= SyncInterval)
+        {
+            mirror.LastHold = mirror.Frame;
+            _arrived.Wait(MirrorWaitMs);
+            Poll();
+            return false;
+        }
+
+        var clock = Stopwatch.StartNew();
+        while (mirror.KnownThrough[peer] < mirror.Frame)
+        {
+            int left = MirrorWaitMs - (int)clock.ElapsedMilliseconds;
+            if (left <= 0 || _state != LinkState.Connected) return false;
+            _arrived.Wait(left);
+            Poll();
+            if (!ReferenceEquals(_mirror, mirror)) return false; // the session ended
+        }
+
+        lock (_emulation)
+        {
+            ILinkPort parent = mirror.Cable!.Parent, child = mirror.Cable.Child;
+            ApplyButtons((IEmulator)parent, mirror.Inputs[0][mirror.Frame % InputRing]);
+            ApplyButtons((IEmulator)child, mirror.Inputs[1][mirror.Frame % InputRing]);
+            LinkStepping.RunLocalFrame(parent, child);
+            ((IEmulator)mirror.Partner).Audio.DiscardSamples(); // only this player's console is heard
+            mirror.Frame++;
+        }
+        complete = true;
+        Stalled = false;
+        return true;
     }
+
+    /// <summary>
+    /// How many frames this side seems ahead of the partner: its next frame minus the frame the partner ran when it
+    /// sent its last buttons. Both sides see the same value (about the one-way latency) when in step.
+    /// </summary>
+    private int Advantage(Mirror mirror) => Math.Clamp(mirror.Frame - (mirror.KnownThrough[1 - OwnPlayer] - mirror.Delay), -127, 127);
+
+    private static void ApplyButtons(IEmulator emulator, int buttons)
+    {
+        for (int b = 0; b < Buttons.Count; b++)
+            emulator.SetButton(0, (Button)b, (buttons & (1 << b)) != 0);
+    }
+
+    /// <summary>The frames the partner is ahead of this side, as it last said (time sync).</summary>
+    private int _peerAdvantage;
 
     /// <summary>How long <see cref="RunMirroredFrame"/> waits for the partner before giving the app its thread back.</summary>
     private const int MirrorWaitMs = 8;
@@ -99,6 +175,7 @@ public sealed partial class NetworkLink
         if (_mirror is null) TryStartMirror();
         if (_mirror is not { } mirror)
         {
+            while (TakeInput(out _)) { } // the first buttons of a session declined since
             // A state this side won't use: the partner started a session this side can't join.
             bool declined = false;
             while (TakeState() is not null)
@@ -114,6 +191,19 @@ public sealed partial class NetworkLink
         {
             RevertToClassic();
             return;
+        }
+        int peer = 1 - OwnPlayer;
+        while (TakeInput(out var input))
+        {
+            // Buttons arrive in order, at most twice the delay past this side's frame.
+            if (input.Frame != mirror.KnownThrough[peer] + 1 || input.Frame >= mirror.Frame + InputRing)
+            {
+                _error ??= "The other player's buttons arrived out of order";
+                Close();
+                return;
+            }
+            mirror.Inputs[peer][input.Frame % InputRing] = input.Buttons;
+            mirror.KnownThrough[peer] = input.Frame;
         }
         if (mirror.Partner is null && TakeState() is { } state && !LoadPartner(mirror, state)) return;
         if (mirror.Partner is not null && mirror.Delay == 0) ChooseDelay(mirror);

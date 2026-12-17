@@ -79,7 +79,8 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// Bye <c>[5]</c> alone (the server's relay looks for it); Activity <c>[6][u8]</c>; Ping <c>[7]</c>; Lead
     /// <c>[8][i64 cycles]</c>; InUse <c>[9][u8 0/1]</c>; State <c>[10][u32 total][u32 offset][u16 n][n bytes]</c>, the
     /// chunks of one payload in order, each message at most <see cref="MaxStateMessage"/> bytes; Input <c>[11][i32
-    /// frame][u16 buttons]</c>, one bit per <see cref="Button"/>; Hash <c>[12][i32 frame][u64 player 0][u64 player 1]</c>;
+    /// frame][u16 buttons][i8 advantage]</c>, one bit per <see cref="Button"/>, and how many frames the sender seems
+    /// ahead of its partner (time sync); Hash <c>[12][i32 frame][u64 player 0][u64 player 1]</c>;
     /// Probe <c>[13][i64 stamp]</c>, answered by ProbeReply <c>[14][i64 stamp]</c> (round trips); Delay <c>[15][u8
     /// frames]</c>, the input delay the host chose; Decline <c>[16]</c>, this side won't run the mirrored session (both
     /// stay classic).
@@ -349,7 +350,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// <summary>The partner's last reported <see cref="LocalTime"/>.</summary>
     public long PeerTime => Interlocked.Read(ref _peerTime);
 
-    /// <summary>True if the last <see cref="Run"/> could not finish because it waited for the partner.</summary>
+    /// <summary>True if the last <see cref="Run"/> (or <see cref="RunMirroredFrame"/>) could not finish because it waited for the partner.</summary>
     public bool Stalled { get; private set; }
 
     /// <summary>What the partner last said it is doing (in the menu, paused, ...).</summary>
@@ -604,8 +605,9 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                     ReadStateChunk(stream, buffer);
                     break;
                 case Message.Input:
-                    ReadExactly(stream, buffer[..6]);
+                    ReadExactly(stream, buffer[..7]);
                     _peerInputs.Enqueue((BinaryPrimitives.ReadInt32LittleEndian(buffer), BinaryPrimitives.ReadUInt16LittleEndian(buffer[4..])));
+                    Volatile.Write(ref _peerAdvantage, (sbyte)buffer[6]);
                     _arrived.Release(); // a side waiting for these buttons may run
                     break;
                 case Message.Probe or Message.ProbeReply:
@@ -1033,13 +1035,14 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         }
     }
 
-    /// <summary>Sends this player's buttons for <paramref name="frame"/>.</summary>
-    internal void SendInput(int frame, ushort buttons)
+    /// <summary>Sends this player's buttons for <paramref name="frame"/>, and how far ahead this side seems.</summary>
+    internal void SendInput(int frame, ushort buttons, int advantage = 0)
     {
-        Span<byte> message = stackalloc byte[7];
+        Span<byte> message = stackalloc byte[8];
         message[0] = (byte)Message.Input;
         BinaryPrimitives.WriteInt32LittleEndian(message[1..], frame);
         BinaryPrimitives.WriteUInt16LittleEndian(message[5..], buttons);
+        message[7] = (byte)(sbyte)Math.Clamp(advantage, -127, 127);
         Write(message);
     }
 

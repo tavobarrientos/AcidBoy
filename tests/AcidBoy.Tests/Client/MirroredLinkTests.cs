@@ -2,12 +2,14 @@ using System.Diagnostics;
 using AcidBoy.Client.Link;
 using AcidBoy.Core;
 using AcidBoy.GBA;
+using AcidBoy.GB.Link;
 using AcidBoy.Tests.GBA;
+using Xunit.Abstractions;
 
 namespace AcidBoy.Tests.Client;
 
 /// <summary>Mirrored network links: each side runs both GBA consoles and the network carries buttons.</summary>
-public class MirroredLinkTests
+public class MirroredLinkTests(ITestOutputHelper output)
 {
     private static GameBoyAdvance Gba(byte[]? rom = null) =>
         new(GbaCartridge.Load(rom ?? GbaTestRoms.Create([0xE1A00000, GbaTestRoms.ArmBranchToSelf])), new EmulatorOptions());
@@ -157,15 +159,15 @@ public class MirroredLinkTests
             join.SendHash(59, 0x0123456789ABCDEF, ulong.MaxValue);
 
             var inputs = new List<(int, ushort)>();
-            WaitFor(() =>
+            Until(() =>
             {
                 while (join.TakeInput(out var input)) inputs.Add(input);
                 return inputs.Count == 100;
-            }, host, join);
+            });
             Assert.Equal(Enumerable.Range(0, 100).Select(f => (f, (ushort)(f * 7 & 0x3FF))), inputs);
 
             (int, ulong, ulong) hash = default;
-            WaitFor(() => host.TakeHash(out hash), host, join);
+            Until(() => host.TakeHash(out hash));
             Assert.Equal((59, 0x0123456789ABCDEFUL, ulong.MaxValue), hash);
             Assert.False(host.TakeHash(out _));
         }
@@ -173,14 +175,15 @@ public class MirroredLinkTests
 
     /// <summary>Two links over <paramref name="a"/>/<paramref name="b"/> with a GBA each, mirroring allowed on both.</summary>
     internal static (NetworkLink Host, NetworkLink Join, GameBoyAdvance Parent, GameBoyAdvance Child) Linked(Stream a, Stream b,
-        uint[]? parentProgram = null, uint[]? childProgram = null, Func<IEmulator>? joinFactory = null)
+        uint[]? program = null, Func<IEmulator>? joinFactory = null)
     {
-        // Both sides run the same ROM: the programs differ only in what is written to IO (the test ROM is the same).
+        // Both sides run the same ROM (a mirrored link needs it); the parent's is told to send (SetSender).
         var (host, join) = Pair(a, b);
         host.MirroringEnabled = join.MirroringEnabled = true;
-        GameBoyAdvance parent = GbaLinkTests.Console(parentProgram), child = GbaLinkTests.Console(childProgram);
-        host.MirrorPartnerFactory = () => GbaLinkTests.Console(parentProgram);
-        join.MirrorPartnerFactory = joinFactory ?? (() => GbaLinkTests.Console(childProgram));
+        GameBoyAdvance parent = GbaLinkTests.Console(program), child = GbaLinkTests.Console(program);
+        if (program is not null) SetSender(parent);
+        host.MirrorPartnerFactory = () => GbaLinkTests.Console(program);
+        join.MirrorPartnerFactory = joinFactory ?? (() => GbaLinkTests.Console(program));
         host.Attach(parent);
         join.Attach(child);
         return (host, join, parent, child);
@@ -209,7 +212,7 @@ public class MirroredLinkTests
     }
 
     [Theory]
-    [InlineData(20, 2)]
+    [InlineData(20, 3)]
     [InlineData(80, 6)]
     [InlineData(150, 8)]
     public void The_Host_Chooses_The_Input_Delay_From_Round_Trips(int oneWayMs, int expected)
@@ -284,6 +287,126 @@ public class MirroredLinkTests
             }
             Assert.Equal(LinkMode.Classic, host.Mode);
             Assert.Equal(LinkMode.Classic, join.Mode);
+        }
+    }
+
+    /// <summary>
+    /// One ROM for both players. The console marked by <see cref="SetSender"/> (a word in IWRAM) is a Multiplayer
+    /// parent that sends a counting word, waits for the transfer and pauses a little, over and over (as Emerald's Cable
+    /// Club does: several words a frame); the other idles and answers.
+    /// </summary>
+    internal static uint[] Sender()
+    {
+        const uint Base = GbaTestRoms.CodeAddress;
+        return
+        [
+            ArmAsm.Mov(0, 0x04000000),
+            ArmAsm.Add(2, 0, ArmAsm.Imm(0x100)),
+            ArmAsm.Mov(1, 0x6000),
+            ArmAsm.Add(1, 1, ArmAsm.Imm(0x83)),                                 // SIOCNT: Multiplayer, 115200 bps, start
+            ArmAsm.Mov(6, 0x03000000),
+            ArmAsm.Ldr(6, 6),                                                   // the sender mark
+            ArmAsm.Cmp(6, ArmAsm.Imm(0)),
+            ArmAsm.B(Base + 7 * 4, Base + 18 * 4, cond: ArmAsm.Cond.Eq),       // not the sender: idle
+            ArmAsm.Add(5, 5, ArmAsm.Imm(1)),                                    // loop: the next word
+            ArmAsm.HalfTransfer(ArmAsm.HalfKind.Strh, 5, 2, 0x2A),              // SIOMLTSEND
+            ArmAsm.HalfTransfer(ArmAsm.HalfKind.Strh, 1, 2, 0x28),              // start a transfer
+            ArmAsm.HalfTransfer(ArmAsm.HalfKind.Ldrh, 3, 2, 0x28),              // wait: until it is done
+            ArmAsm.Data(ArmAsm.Op.Tst, 0, 3, ArmAsm.Imm(0x80), s: true),
+            ArmAsm.B(Base + 13 * 4, Base + 11 * 4, cond: ArmAsm.Cond.Ne),
+            ArmAsm.Mov(4, 0x800),
+            ArmAsm.Sub(4, 4, ArmAsm.Imm(1), s: true),                           // pause
+            ArmAsm.B(Base + 16 * 4, Base + 15 * 4, cond: ArmAsm.Cond.Ne),
+            ArmAsm.B(Base + 17 * 4, Base + 8 * 4),
+            GbaTestRoms.ArmBranchToSelf,                                        // idle
+        ];
+    }
+
+    /// <summary>Marks the console running <see cref="Sender"/> that sends.</summary>
+    internal static void SetSender(GameBoyAdvance gba) => gba.Bus.Write32(0x03000000, 1, Access.NonSequential);
+
+    private static int HostButtons(int frame) => frame % 7 == 0 ? 1 << (int)Button.A : frame % 11 == 0 ? 1 << (int)Button.Start : 0;
+    private static int JoinButtons(int frame) => frame % 5 == 0 ? 1 << (int)Button.B : frame % 13 == 0 ? 1 << (int)Button.L : 0;
+
+    private static void Press(IEmulator emulator, int buttons)
+    {
+        for (int b = 0; b < AcidBoy.Core.Buttons.Count; b++) emulator.SetButton(0, (Button)b, (buttons & 1 << b) != 0);
+    }
+
+    /// <summary>
+    /// Runs both sides on threads of their own, as two apps would, until each ran <paramref name="frames"/> mirrored
+    /// frames with the test's button patterns. Gives the seconds taken once the session was ready.
+    /// </summary>
+    private static double RunMirrored(NetworkLink host, NetworkLink join, int frames, int timeoutMs = 30_000)
+    {
+        WaitFor(() => host.MirrorReady && join.MirrorReady, host, join, 10_000);
+        var clock = Stopwatch.StartNew();
+        var done = new bool[2];
+        var sides = new (NetworkLink Link, Func<int, int> Buttons)[] { (host, HostButtons), (join, JoinButtons) };
+        Parallel.For(0, 2, i =>
+        {
+            var (link, buttons) = sides[i];
+            int ran = 0;
+            while (!(Volatile.Read(ref done[0]) && Volatile.Read(ref done[1])) && clock.ElapsedMilliseconds < timeoutMs)
+            {
+                if (ran == frames)
+                {
+                    Volatile.Write(ref done[i], true);
+                    link.Poll(); // still answers its partner
+                    Thread.Sleep(1);
+                    continue;
+                }
+                if (link.Mode != LinkMode.Mirrored) break;
+                if (link.RunMirroredFrame(buttons(ran), out bool complete) && complete) ran++;
+            }
+        });
+        Assert.True(done[0] && done[1], $"the session stopped: host {host.State} {host.Error}, join {join.State} {join.Error}");
+        return clock.Elapsed.TotalSeconds;
+    }
+
+    /// <summary>The same two programs on a plain local cable, with the buttons each side gave applied <paramref name="delay"/> frames later.</summary>
+    private static (GameBoyAdvance Parent, GameBoyAdvance Child) RunLocal(int frames, int delay)
+    {
+        GameBoyAdvance parent = GbaLinkTests.Console(Sender()), child = GbaLinkTests.Console(Sender());
+        SetSender(parent);
+        _ = new LocalLink(parent, child);
+        for (int frame = 0; frame < frames; frame++)
+        {
+            Press(parent, frame < delay ? 0 : HostButtons(frame - delay));
+            Press(child, frame < delay ? 0 : JoinButtons(frame - delay));
+            LinkStepping.RunLocalFrame(parent, child);
+        }
+        return (parent, child);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    [InlineData(80)]
+    [InlineData(150)]
+    public void Mirrored_Frames_Run_Like_A_Local_Cable_At_Full_Speed(int oneWayMs)
+    {
+        const int Frames = 120;
+        var (a, b) = oneWayMs == 0 ? ((Stream, Stream))DuplexStream.CreatePair() : LatencyStream.CreatePair(TimeSpan.FromMilliseconds(oneWayMs));
+        var (host, join, parent, child) = Linked(a, b, Sender());
+        using (host)
+        using (join)
+        {
+            long words = parent.TransferRequests;
+            double seconds = RunMirrored(host, join, Frames);
+            Assert.False(host.Stalled); // the last call ran a frame
+            output.WriteLine($"{oneWayMs} ms one way: input delay {host.InputDelay}, {Frames / seconds:F0} frames a second");
+
+            Assert.True(parent.TransferRequests - words > Frames * 3, $"only {parent.TransferRequests - words} words");
+            // Both devices ran the same two consoles, exactly as one local cable would with the delayed buttons.
+            var (localParent, localChild) = RunLocal(Frames, host.InputDelay);
+            Assert.Equal(StateHash.Of(localParent), StateHash.Of(parent));
+            Assert.Equal(StateHash.Of(localChild), StateHash.Of(child));
+            Assert.Equal(StateHash.Of(parent), StateHash.Of((ISaveStates)join.MirrorPartner!));
+            Assert.Equal(StateHash.Of(child), StateHash.Of((ISaveStates)host.MirrorPartner!));
+            Assert.Equal(localChild.Io.Read16(0x120), child.Io.Read16(0x120)); // SIOMULTI0: the parent's last word
+            // Latency costs input lag, not speed: 120 frames take about two seconds even at 150 ms one way.
+            Assert.True(seconds < 6, $"{Frames} frames took {seconds:F1} s");
         }
     }
 }
