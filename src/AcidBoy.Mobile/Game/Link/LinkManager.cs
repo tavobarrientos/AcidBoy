@@ -153,6 +153,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     /// </summary>
     private void Attach(NetworkLink link, Action<IEmulator>? frameDone = null)
     {
+        link.AllowMirroring = MobileSettings.FastNetworkLink;
         link.MaxLead = LinkStepping.MaxLead(internet: true, (host.Session.Emulator as ILinkPort)?.CyclesPerFrame ?? Ppu.DotsPerFrame);
         host.AttachNetwork(link, frameDone);
         Gamepads.ResetPlayers();

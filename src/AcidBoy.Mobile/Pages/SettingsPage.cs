@@ -47,7 +47,7 @@ public sealed class SettingsPage : ContentPage
                     Category("Controls", "Touch buttons and controllers", ControlsSummary, BuildControls),
                     Category("Skins", "How the play screen looks", SkinsSummary, () => new SkinsPage()),
                     Category("Library", "Game names and covers", LibrarySummary, BuildLibrary),
-                    Category("Link cable", "Wi-Fi port", LinkSummary, BuildLink),
+                    Category("Link cable", "Wi-Fi port, fast or classic links", LinkSummary, BuildLink),
                     Category("Online", "AcidBoy Online servers", OnlineSummary, () => new OnlineServersPage()),
                     version,
                     help,
@@ -103,7 +103,7 @@ public sealed class SettingsPage : ContentPage
         MobileSettings.FindGameInfo ? "Names and covers from the internet" : "Offline";
 
     private static string LinkSummary() =>
-        $"Port {MobileSettings.LinkPort}";
+        $"Port {MobileSettings.LinkPort}, " + (MobileSettings.FastNetworkLink ? "fast when possible" : "classic only");
 
     private static string OnlineSummary()
     {
@@ -281,6 +281,7 @@ public sealed class SettingsPage : ContentPage
     private static View[] BuildLink()
     {
         string port = MobileSettings.LinkPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        List<string> networkLink = ["Fast when possible", "Classic only"];
         return
         [
             Row("Host port", $"The TCP port to wait on when you host over Wi-Fi (default {AcidBoy.Client.Link.NetworkLink.DefaultPort}).",
@@ -290,6 +291,10 @@ public sealed class SettingsPage : ContentPage
                     MobileSettings.LinkPort = value;
                     return true;
                 })),
+            Row("Network link", "Fast when possible: when both players run the same GBA game, each device runs both "
+                + "games and only buttons travel, so Wi-Fi delays cost a little input delay instead of speed. Classic only "
+                + "sends every link transfer over the network. Applies to the next link.",
+                MakePicker(networkLink, networkLink[MobileSettings.FastNetworkLink ? 0 : 1], i => MobileSettings.FastNetworkLink = i == 0)),
         ];
     }
 
