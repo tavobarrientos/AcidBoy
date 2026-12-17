@@ -18,6 +18,13 @@ public sealed class StateWriter
     /// <summary>Starts an empty state.</summary>
     public StateWriter(int capacity = 64 * 1024) => _buffer = new byte[Math.Max(capacity, 16)];
 
+    /// <summary>
+    /// Set by <see cref="StateHash"/>: components then leave out what belongs to the host's sound output rather than
+    /// to the game (a resampler's phase, output filters), which depends on the host's sample rate and differs between
+    /// two devices running the same game. A state written this way is for hashing only, never for loading.
+    /// </summary>
+    public bool ForHash { get; init; }
+
     /// <summary>The bytes written so far.</summary>
     public ReadOnlySpan<byte> Written => _buffer.AsSpan(0, _length);
 

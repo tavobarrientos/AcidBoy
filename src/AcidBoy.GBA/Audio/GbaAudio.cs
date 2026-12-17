@@ -107,11 +107,22 @@ public sealed class GbaAudio : IAudioSource
         _count = 0;
     }
 
-    /// <summary>SOUNDBIAS and the resampler and high-pass filter's state; the samples not yet read aren't saved.</summary>
+    /// <summary>
+    /// SOUNDBIAS and the resampler and high-pass filter's state; the samples not yet read aren't saved. For a hash
+    /// (<see cref="StateWriter.ForHash"/>) only SOUNDBIAS and the last mixer sample: the resampler's phase and the
+    /// filter depend on the host's sample rate.
+    /// </summary>
     internal void SaveState(StateWriter writer)
     {
         writer.BeginChunk("MIX ", 1);
         writer.Write(_bias);
+        if (writer.ForHash)
+        {
+            writer.Write(_previousLeft);
+            writer.Write(_previousRight);
+            writer.EndChunk();
+            return;
+        }
         writer.Write(_phase);
         writer.Write(_previousLeft);
         writer.Write(_previousRight);
