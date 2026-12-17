@@ -181,6 +181,12 @@ public class GbaLinkTests
     /// does), linked over a stream with each side on its own thread like two apps. The listening child may run a little
     /// ahead of the parent's last reported time, so words often find it past their time; that lateness must not add up
     /// from word to word, or the child's clock drifts away until a word is due where it can never run.
+    /// <para>
+    /// The drift is measured from the moment both sides are in lockstep (<see cref="NetworkLink.Synced"/>). Until then
+    /// each side runs freely by design, and on a busy machine (a full test run) one side's thread can get no CPU for
+    /// most of a second while the other runs millions of cycles ahead; that gap is the offset lockstep starts from,
+    /// not drift.
+    /// </para>
     /// </summary>
     [Fact]
     public void A_Child_On_Its_Own_Thread_Does_Not_Drift_From_A_Parent_Sending_Words()
@@ -220,23 +226,35 @@ public class GbaLinkTests
         long start = parent.Cycles, words = parent.TransferRequests;
         var done = new bool[2];
         var sides = new (NetworkLink Link, GameBoyAdvance Gba)[] { (host, parent), (join, child) };
-        // Like two apps, each side keeps emulating until both have run the frames (a side that stopped at its goal
-        // could hold up a partner waiting for it).
-        Parallel.For(0, 2, i =>
+        long? synced = null; // the child's cycles minus the parent's once both sides are in lockstep
+        var gate = new object();
+        using var ready = new Barrier(2);
+        // Like two apps, each side runs on a thread of its own and keeps emulating until both have run the frames (a side
+        // that stopped at its goal could hold up a partner waiting for it).
+        var threads = Enumerable.Range(0, 2).Select(i => new Thread(() =>
         {
             var (link, gba) = sides[i];
+            ready.SignalAndWait();
             long goal = gba.Cycles + Frames * GameBoyAdvance.CyclesPerFrame;
             while (!(Volatile.Read(ref done[0]) && Volatile.Read(ref done[1])) && clock.ElapsedMilliseconds < 30_000)
             {
                 LinkStepping.RunNetworkFrame(link, gba, 5, out _);
+                // Read while this side is between slices; the other may be inside one, so it is off by a slice at most.
+                lock (gate)
+                    if (synced is null && host.Synced && join.Synced) synced = child.Cycles - parent.Cycles;
                 if (gba.Cycles >= goal) Volatile.Write(ref done[i], true);
             }
-        });
+        }) { IsBackground = true }).ToList();
+        clock.Restart();
+        threads.ForEach(t => t.Start());
+        threads.ForEach(t => t.Join());
 
         Assert.True(done[0] && done[1], $"the consoles stopped: parent {parent.Cycles - start} waiting {parent.WaitingForLink}, " +
             $"child {child.Cycles - start} waiting {child.WaitingForLink}; host {host.LocalTime}/{host.PeerTime}, join {join.LocalTime}/{join.PeerTime}");
         Assert.True(parent.TransferRequests - words > Frames * 3, $"only {parent.TransferRequests - words} words");
-        long drift = Math.Abs(child.Cycles - parent.Cycles);
-        Assert.True(drift < 2 * GameBoyAdvance.CyclesPerFrame, $"the child is {child.Cycles - parent.Cycles} cycles from the parent");
+        Assert.True(synced is not null, "the two sides never ran in lockstep");
+        long drift = Math.Abs(child.Cycles - parent.Cycles - synced.Value);
+        Assert.True(drift < 2 * GameBoyAdvance.CyclesPerFrame,
+            $"the child is {child.Cycles - parent.Cycles} cycles from the parent, {synced} when lockstep started");
     }
 }
