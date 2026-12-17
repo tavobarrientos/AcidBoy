@@ -400,6 +400,44 @@ public sealed class EmulatorHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Script_Counts_Frames_A_Network_Partner_Hands_Out_In_Pieces()
+    {
+        // Both games keep using the cable (loop: SB = data, SC = control, wait for bit 7 to clear), so the link keeps
+        // them in step; an idle cable would let the host run freely.
+        static byte[] Repeat(byte data, byte control) =>
+            [0x3E, data, 0xE0, 0x01, 0x3E, control, 0xE0, 0x02, 0xF0, 0x02, 0xCB, 0x7F, 0x20, 0xFA, 0x18, 0xF0];
+        var (linkA, peer) = StreamLinks();
+        using var host = new EmulatorHost(LinkSession(Repeat(0x99, 0x80), "listener")) { SoundEnabled = false };
+        GameBoy partner = AcidBoy.Tests.GB.LinkTests.Create(Repeat(0x42, 0x81));
+        host.AttachNetwork(linkA);
+        peer.Attach(partner);
+        using var stop = new CancellationTokenSource();
+        // The partner reports a third of a frame at a time, less often than the host waits for it, so every call on
+        // the host stops partway through a frame (as a GBA child following its parent's clock does).
+        var driver = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                peer.Run(partner, 70224 / 3, 0);
+                Thread.Sleep(15);
+            }
+        });
+        try
+        {
+            host.Resume();
+            long before = host.FramesRun;
+            await host.RunScript([(0, 6)]).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(host.FramesRun - before >= 6);
+        }
+        finally
+        {
+            stop.Cancel();
+            await driver;
+            peer.Dispose();
+        }
+    }
+
+    [Fact]
     public void A_Paused_Host_Keeps_Its_Partner_Informed_And_Reports_The_Link_Closing()
     {
         var (linkA, peer) = StreamLinks();
