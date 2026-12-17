@@ -42,3 +42,17 @@ public interface ISaveStates
     /// </exception>
     void LoadState(StateReader reader);
 }
+
+/// <summary>
+/// An emulator whose clocks (a cartridge's real-time clock) can follow a <see cref="SessionClock"/> instead of the
+/// host's time, so a mirrored link runs the same console identically on two devices.
+/// </summary>
+public interface ISessionClock
+{
+    /// <summary>
+    /// Switches the console's clocks to <paramref name="clock"/>, or back to the host's time with null. The time the
+    /// game reads doesn't jump either way: the offset the game set is rebased onto the new clock. Call it between
+    /// frames. A console without such clocks does nothing.
+    /// </summary>
+    void UseSessionClock(SessionClock? clock);
+}
