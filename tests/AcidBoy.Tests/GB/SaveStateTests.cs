@@ -165,6 +165,18 @@ public class SaveStateTests(ITestOutputHelper output)
     // ------------------------------------------------------------------ round trips
 
     [Fact]
+    public void The_State_Hash_Is_The_Same_At_Any_Sample_Rate()
+    {
+        var rom = DmgRom();
+        GameBoy Make(int rate) => new(Cartridge.Load(rom), new GameBoyOptions { Model = HardwareModel.Dmg, AudioSampleRate = rate });
+        GameBoy desktop = Make(44_100), phone = Make(48_000);
+        Assert.True(Run(desktop, 10).Sound);
+        Run(phone, 10);
+        Assert.Equal(StateHash.Of(desktop), StateHash.Of(phone));
+        Assert.NotEqual(Save(desktop), Save(phone)); // a real state keeps each host's mixer
+    }
+
+    [Fact]
     public void Dmg_State_Replays_Exactly()
     {
         AssertRoundTrip(DmgRom(), new GameBoyOptions { Model = HardwareModel.Dmg }, before: 20, after: 30);

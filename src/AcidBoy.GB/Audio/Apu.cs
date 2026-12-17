@@ -71,7 +71,10 @@ public sealed class Apu : IAudioSource
 
     public void DiscardSamples() => _bufferCount = 0;
 
-    /// <summary>Saves the registers, the four channels, the frame sequencer and the mixer; buffered samples are output, not state.</summary>
+    /// <summary>
+    /// Saves the registers, the four channels, the frame sequencer and the mixer; buffered samples are output, not
+    /// state. For a hash (<see cref="StateWriter.ForHash"/>) the mixer is left out: it follows the host's sample rate.
+    /// </summary>
     internal void Save(StateWriter w)
     {
         w.BeginChunk("APU ", 1);
@@ -79,12 +82,15 @@ public sealed class Apu : IAudioSource
         w.Write(_powered);
         w.Write(_frameSequencerTimer);
         w.Write(_frameSequencerStep);
-        w.Write(_sampleTimer);
-        w.Write(_accumulatorLeft);
-        w.Write(_accumulatorRight);
-        w.Write(_accumulatedCycles);
-        w.Write(_capacitorLeft);
-        w.Write(_capacitorRight);
+        if (!w.ForHash)
+        {
+            w.Write(_sampleTimer);
+            w.Write(_accumulatorLeft);
+            w.Write(_accumulatorRight);
+            w.Write(_accumulatedCycles);
+            w.Write(_capacitorLeft);
+            w.Write(_capacitorRight);
+        }
         _ch1.Save(w, "SQ1 ");
         _ch2.Save(w, "SQ2 ");
         _ch3.Save(w, "WAVE");
