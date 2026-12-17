@@ -198,13 +198,31 @@ public class MirroredLinkTests
             Assert.Equal(LinkMode.Mirrored, host.Mode);
             Assert.Equal(LinkMode.Mirrored, join.Mode);
             Assert.Equal(host.InputDelay, join.InputDelay); // the joiner takes the host's
-            Assert.Equal(2, host.InputDelay);
+            Assert.InRange(host.InputDelay, NetworkLink.MinInputDelay, 2);
             // Each side's copy of the partner's console is the partner's console.
             Assert.Equal(StateHash.Of(child), StateHash.Of((ISaveStates)host.MirrorPartner!));
             Assert.Equal(StateHash.Of(parent), StateHash.Of((ISaveStates)join.MirrorPartner!));
             Assert.Equal((0, 1), (parent.PlayerId, child.PlayerId));
             Assert.Equal(1, host.MirrorPartner!.PlayerId);
             Assert.Equal(0, join.MirrorPartner!.PlayerId);
+        }
+    }
+
+    [Theory]
+    [InlineData(20, 2)]
+    [InlineData(80, 6)]
+    [InlineData(150, 8)]
+    public void The_Host_Chooses_The_Input_Delay_From_Round_Trips(int oneWayMs, int expected)
+    {
+        var (a, b) = LatencyStream.CreatePair(TimeSpan.FromMilliseconds(oneWayMs));
+        var (host, join, _, _) = Linked(a, b);
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join, 10_000);
+            Assert.Equal(host.InputDelay, join.InputDelay);
+            // The test's own polling adds a little to the round trips.
+            Assert.InRange(host.InputDelay, expected, Math.Min(expected + 2, NetworkLink.MaxInputDelay));
         }
     }
 
