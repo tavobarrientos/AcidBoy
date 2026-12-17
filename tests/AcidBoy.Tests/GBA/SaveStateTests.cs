@@ -658,6 +658,43 @@ public class SaveStateTests
         Assert.Equal(0, gba.Audio.AvailableFrames);
     }
 
+    [Fact]
+    public void A_Console_Loaded_From_A_State_Holds_The_Same_Buttons_And_Raises_No_Extra_Keypad_Irq()
+    {
+        var rom = BusyRom();
+        var gba = Console(rom);
+        gba.Io.Write16(Keypad.KeyControlOffset, 0x4001); // keypad IRQ on A
+        gba.SetButton(0, Button.A, true);
+        gba.Io.Write16(0x202, 0xFFFF); // acknowledge it
+        byte[] state = Save(gba);
+
+        var copy = Console(rom);
+        Load(copy, state);
+        Assert.Equal(gba.Keypad.KeyInput, copy.Keypad.KeyInput);
+        gba.SetButton(0, Button.A, true); // the next frame's buttons, on both: still held
+        copy.SetButton(0, Button.A, true);
+        Assert.Equal(0, copy.Interrupts.Flags & (ushort)GbaInterrupt.Keypad);
+        Assert.Equal(StateHash.Of(gba), StateHash.Of(copy));
+    }
+
+    [Fact]
+    public void A_Version_1_Keypad_Chunk_Keeps_The_Buttons_The_Host_Holds()
+    {
+        var rom = BusyRom();
+        var gba = Console(rom);
+        gba.Io.Write16(Keypad.KeyControlOffset, 0x4003);
+        byte[] state = Save(gba);
+        var keys = FindChunk(state, "KEYS");
+        byte[] v1 = [.. "KEYS"u8, 1, 0, 2, 0, 0, 0, 0x03, 0x40];
+
+        var loaded = Console(rom);
+        loaded.SetButton(0, Button.B, true);
+        Load(loaded, Replace(state, keys, v1));
+
+        Assert.Equal(0x4003, loaded.Keypad.Control);
+        Assert.Equal(0x03FF & ~2, loaded.Keypad.KeyInput);
+    }
+
     // ---- Refusals ----
 
     [Fact]
