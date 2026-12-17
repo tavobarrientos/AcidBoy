@@ -21,12 +21,34 @@ public sealed class RtcClock
     private TimeSpan _offset;
     private byte _control = Rtc.PowerOnControl;
 
-    public RtcClock(TimeProvider time) => Time = time;
+    public RtcClock(TimeProvider time)
+    {
+        HostTime = time;
+        Time = time;
+    }
 
-    /// <summary>The host's clock, which the game pak's clock follows.</summary>
-    public TimeProvider Time { get; }
+    /// <summary>The host's clock, which the game pak's clock follows unless it was switched to another one.</summary>
+    public TimeProvider HostTime { get; }
 
-    /// <summary>What the game set: the clock's time minus the host's local time.</summary>
+    /// <summary>The clock the game pak's clock follows: <see cref="HostTime"/>, or the one given to <see cref="Follow"/>.</summary>
+    public TimeProvider Time { get; private set; }
+
+    /// <summary>
+    /// Switches the clock to follow <paramref name="time"/> (a mirrored link's session clock), or the host's clock
+    /// again with null. The offset is rebased so <see cref="Now"/> doesn't jump; the save isn't made
+    /// <see cref="Dirty"/>, as the time the game set hasn't changed. A state saved afterwards holds an offset from the
+    /// new clock, so a console loading it must follow the same clock first.
+    /// </summary>
+    public void Follow(TimeProvider? time)
+    {
+        time ??= HostTime;
+        if (ReferenceEquals(time, Time)) return;
+        DateTime now = Now;
+        Time = time;
+        _offset = now - time.GetLocalNow().DateTime;
+    }
+
+    /// <summary>What the game set: the clock's time minus the local time of <see cref="Time"/>.</summary>
     public TimeSpan Offset
     {
         get => _offset;
@@ -53,22 +75,23 @@ public sealed class RtcClock
     /// <summary>Set when the offset or the control register changes, so the apps write the .sav.</summary>
     public bool Dirty { get; set; }
 
-    /// <summary>The time the chip counts: the host's local time plus what the game set.</summary>
+    /// <summary>The time the chip counts: the local time of <see cref="Time"/> plus what the game set.</summary>
     public DateTime Now => Time.GetLocalNow().DateTime + _offset;
 
-    /// <summary>Sets the clock to <paramref name="time"/>, from now on counting with the host's clock.</summary>
+    /// <summary>Sets the clock to <paramref name="time"/>, from now on counting with <see cref="Time"/>.</summary>
     public void Set(DateTime time) => Offset = time - Time.GetLocalNow().DateTime;
 
     /// <summary>
     /// Writes mGBA's footer: the date and time registers as the chip would answer them (BCD year, month, day, day of
     /// the week, hour, minute, second; src/gba/cart/gpio.c <c>_rtcUpdateClock</c>), the control register, then the
-    /// host's time they were taken at in Unix seconds, little-endian. The hour is always written 0-23 without the PM
-    /// flag: mGBA reads the byte as plain BCD.
+    /// host's time they were taken at in Unix seconds, little-endian (the host's even while the clock follows another
+    /// one, so the file goes on from real time). The hour is always written 0-23 without the PM flag: mGBA reads the
+    /// byte as plain BCD.
     /// </summary>
     public void WriteFooter(Span<byte> footer)
     {
-        var host = Time.GetLocalNow();
-        var now = host.DateTime + _offset;
+        var host = HostTime.GetLocalNow();
+        var now = Now;
         footer[0] = Bcd(now.Year % 100);
         footer[1] = Bcd(now.Month);
         footer[2] = Bcd(now.Day);
@@ -97,12 +120,11 @@ public sealed class RtcClock
         {
             var saved = new DateTime(2000 + year, month, day, hour, minute, second);
             long latched = BinaryPrimitives.ReadInt64LittleEndian(footer[8..]);
-            var host = Time.GetLocalNow();
-            long elapsed = host.ToUnixTimeSeconds() - latched;
+            long elapsed = HostTime.GetLocalNow().ToUnixTimeSeconds() - latched;
             // A timestamp a century away is garbage: the clock then starts from the saved time.
             const long Century = 100L * 366 * 24 * 3600;
             if (elapsed is > Century or < -Century) elapsed = 0;
-            _offset = saved.AddSeconds(elapsed) - host.DateTime;
+            _offset = saved.AddSeconds(elapsed) - Time.GetLocalNow().DateTime;
         }
         Dirty = false;
     }
