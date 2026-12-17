@@ -13,8 +13,12 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
    **paced by audio**; without an audio device it falls back to a frame-rate cap;
 3. draws the game, the chat overlay, the menu, notifications and the link indicator.
 
-`StepFrame` has three paths:
-- **network link:** `NetworkLink.Run`;
+`StepFrame` has four paths:
+- **mirrored network link** (the same GBA game on both sides): `NetworkLink.RunMirroredFrame` with player 1's buttons
+  as a mask; both consoles run here, the partner's hidden (a copy from `EmulatorSession.CreateCopy`, which writes no
+  file), and only this player's console is shown and heard. Resetting or loading a game ends the fast link, and the
+  game goes on alone;
+- **classic network link:** `NetworkLink.Run`;
 - **local link:** two consoles interleaved in 8 slices per frame;
 - **plain:** `RunFrame`.
 
