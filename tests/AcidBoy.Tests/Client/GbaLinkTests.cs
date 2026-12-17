@@ -12,11 +12,11 @@ public class GbaLinkTests
 {
     private const uint SioMulti0 = 0x120, SioMulti1 = 0x122, SioCnt = 0x128, SioMltSend = 0x12A, Rcnt = 0x134;
 
-    /// <summary>A console idling in <c>b .</c> with IRQs off, in Multiplayer mode at 115200 bps.</summary>
-    private static GameBoyAdvance Console()
+    /// <summary>A console idling in <c>b .</c> (or running <paramref name="program"/>) with IRQs off, in Multiplayer mode at 115200 bps.</summary>
+    private static GameBoyAdvance Console(uint[]? program = null)
     {
         const uint Nop = 0xE1A00000;
-        var gba = new GameBoyAdvance(GbaCartridge.Load(GbaTestRoms.Create([Nop, Nop, Nop, GbaTestRoms.ArmBranchToSelf])), new EmulatorOptions());
+        var gba = new GameBoyAdvance(GbaCartridge.Load(GbaTestRoms.Create(program ?? [Nop, Nop, Nop, GbaTestRoms.ArmBranchToSelf])), new EmulatorOptions());
         gba.Interrupts.MasterEnable = false;
         gba.Io.Write16(Rcnt, 0);
         gba.Io.Write16(SioCnt, 0x6003);
@@ -174,5 +174,69 @@ public class GbaLinkTests
                 LinkStepping.RunNetworkFrame(join, second, 5, out _);
             }
         }
+    }
+
+    /// <summary>
+    /// A parent that sends a Multiplayer word, waits for it and pauses a little, over and over (as Emerald's Cable Club
+    /// does), linked over a stream with each side on its own thread like two apps. The listening child may run a little
+    /// ahead of the parent's last reported time, so words often find it past their time; that lateness must not add up
+    /// from word to word, or the child's clock drifts away until a word is due where it can never run.
+    /// </summary>
+    [Fact]
+    public void A_Child_On_Its_Own_Thread_Does_Not_Drift_From_A_Parent_Sending_Words()
+    {
+        const uint Base = 0x080000C0;
+        uint[] sender =
+        [
+            ArmAsm.Mov(0, 0x04000000),
+            ArmAsm.Add(2, 0, ArmAsm.Imm(0x100)),
+            ArmAsm.Mov(1, 0x6000),
+            ArmAsm.Add(1, 1, ArmAsm.Imm(0x83)),                                 // SIOCNT: Multiplayer, 115200 bps, start
+            ArmAsm.HalfTransfer(ArmAsm.HalfKind.Strh, 1, 2, 0x28),              // loop: start a transfer
+            ArmAsm.HalfTransfer(ArmAsm.HalfKind.Ldrh, 3, 2, 0x28),              // wait: until it is done
+            ArmAsm.Data(ArmAsm.Op.Tst, 0, 3, ArmAsm.Imm(0x80), s: true),
+            ArmAsm.B(Base + 7 * 4, Base + 5 * 4, cond: ArmAsm.Cond.Ne),
+            ArmAsm.Mov(4, 0x800),
+            ArmAsm.Sub(4, 4, ArmAsm.Imm(1), s: true),                           // pause
+            ArmAsm.B(Base + 10 * 4, Base + 9 * 4, cond: ArmAsm.Cond.Ne),
+            ArmAsm.B(Base + 11 * 4, Base + 4 * 4),
+        ];
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "HOST", null, isHost: true, "test", ConsoleFamily.GameBoyAdvance);
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "JOIN", null, isHost: false, "test", ConsoleFamily.GameBoyAdvance);
+        GameBoyAdvance parent = Console(sender), child = Console();
+        host.Attach(parent);
+        join.Attach(child);
+        var clock = Stopwatch.StartNew();
+        while (parent.Cable is null || child.Cable is null)
+        {
+            Assert.True(clock.ElapsedMilliseconds < 5_000, "the link never connected");
+            host.Poll();
+            join.Poll();
+            Thread.Sleep(5);
+        }
+
+        const int Frames = 120;
+        long start = parent.Cycles, words = parent.TransferRequests;
+        var done = new bool[2];
+        var sides = new (NetworkLink Link, GameBoyAdvance Gba)[] { (host, parent), (join, child) };
+        // Like two apps, each side keeps emulating until both have run the frames (a side that stopped at its goal
+        // could hold up a partner waiting for it).
+        Parallel.For(0, 2, i =>
+        {
+            var (link, gba) = sides[i];
+            long goal = gba.Cycles + Frames * GameBoyAdvance.CyclesPerFrame;
+            while (!(Volatile.Read(ref done[0]) && Volatile.Read(ref done[1])) && clock.ElapsedMilliseconds < 30_000)
+            {
+                LinkStepping.RunNetworkFrame(link, gba, 5, out _);
+                if (gba.Cycles >= goal) Volatile.Write(ref done[i], true);
+            }
+        });
+
+        Assert.True(done[0] && done[1], $"the consoles stopped: parent {parent.Cycles - start} waiting {parent.WaitingForLink}, " +
+            $"child {child.Cycles - start} waiting {child.WaitingForLink}; host {host.LocalTime}/{host.PeerTime}, join {join.LocalTime}/{join.PeerTime}");
+        Assert.True(parent.TransferRequests - words > Frames * 3, $"only {parent.TransferRequests - words} words");
+        long drift = Math.Abs(child.Cycles - parent.Cycles);
+        Assert.True(drift < 2 * GameBoyAdvance.CyclesPerFrame, $"the child is {child.Cycles - parent.Cycles} cycles from the parent");
     }
 }

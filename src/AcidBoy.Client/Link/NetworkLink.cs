@@ -114,6 +114,20 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     // The partner's clock in ours is _peerTime - _offset. While the cable is idle the offset follows the partner, so
     // neither side waits for the other; it freezes while the games use the cable (see InUse).
     private long _offset;
+
+    // The word being held back after a long step (its Time), and until when in this side's time.
+    private long _heldWord = long.MinValue, _heldUntil;
+
+    /// <summary>
+    /// Not on the Game Boy: how long a listening console runs on after a step carried it past a partner's word, before
+    /// the word is applied. An HLE BIOS call (LZ77 up to ~95,000 cycles) is one step with IRQs off, so the game hasn't
+    /// taken the last word's interrupt yet; applied at once, the new word would overwrite the one it is about to read.
+    /// </summary>
+    private const long LateGrace = 2048;
+
+    /// <summary>An overshoot this long past a word's time comes from one long step (a DMA or BIOS call), not an instruction.</summary>
+    private const long LongStep = 1024;
+
     private long _lastUse = long.MinValue / 2, _seenRequests;
     private long _lastHeard;  // Stopwatch timestamps; _lastHeard is written by the read thread
     private long _lastSent;
@@ -546,17 +560,29 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     private void ApplyDue()
     {
         if (_state != LinkState.Connected) return;
-        while (_pendingTransfers.TryPeek(out var transfer) && (_port is null || transfer.Time - _offset <= _localTime))
+        while (_pendingTransfers.TryPeek(out var transfer) &&
+               (_port is null || transfer.Time - _offset <= _localTime || _port is not GameBoy && _port.WaitingForLink))
         {
+            if (_port is not null and not GameBoy && _port.Listening)
+            {
+                // Found far past its time: a long step ran over it with IRQs off. Let the game take the last word's
+                // interrupt before this one overwrites the data (LateGrace).
+                if (transfer.Time != _heldWord && _localTime - (transfer.Time - _offset) >= LongStep)
+                {
+                    _heldWord = transfer.Time;
+                    _heldUntil = _localTime + LateGrace;
+                }
+                if (transfer.Time == _heldWord && _localTime < _heldUntil) break;
+            }
             _pendingTransfers.TryDequeue(out _);
             _lastUse = _localTime;
-            // A word that finds this console past its time (a long DMA or BIOS call is one step, and a listening side
-            // may run a little ahead) arrives late. On every console but the Game Boy the partner's clock is then taken
-            // to be that much later, as LocalLink does, so the next word keeps the sender's spacing instead of landing
-            // before the game read this one (Emerald's Multiplayer words are ~18,700 cycles apart). Only a listening port
-            // (a Multiplayer child, an armed external clock) follows: a word that finds a master waiting for its own
-            // reply is late only because that master stopped, and moving its clock would leave the next word due past
-            // where the waiting console can run, so both masters would wait forever (Emerald's boot probe).
+            // A word that finds this console past its time (a long DMA or BIOS call is one step) arrives late. On every
+            // console but the Game Boy the partner's clock is then taken to be that much later, as LocalLink does, so the
+            // next word keeps the sender's spacing instead of landing before the game read this one (Emerald's
+            // Multiplayer words are ~18,700 cycles apart). Only a listening port (a Multiplayer child, an armed external
+            // clock) counts, and it follows the partner's clock with no lead (see Run), so only real overshoot moves it.
+            // A master waiting for its own reply is late only because it stopped, and takes the word at once since its
+            // clock can't move until it does.
             long late = _localTime - (transfer.Time - _offset);
             if (late > 0 && _port is not null and not GameBoy && _port.Listening) _offset -= late;
             // Not attached (no game): an unplugged port reads all ones.
@@ -711,12 +737,25 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                     InUse = inUse;
                     Send(Message.InUse, inUse ? 1 : 0);
                 }
-                if (!Synced) _offset = peer - _localTime; // the cable is idle on a side: the partner counts as level with us
+                if (!Synced)
+                {
+                    _offset = peer - _localTime; // the cable is idle on a side: the partner counts as level with us
+                }
                 long full = Lead;
-                long lead = port.Listening ? Math.Min(full, ListeningLead) : full;
+                // A GBA child (or a player 1 armed with the external clock) follows the parent's clock while the cable is
+                // in use, as on a local cable: running ahead, every word would find it a different amount past its
+                // time, and Emerald gives up on words that come unevenly ("Communication error"). Player 0 keeps the
+                // listening lead, so two listening sides still take turns.
+                long lead = !port.Listening ? full
+                    : port is not GameBoy && port.PlayerId != 0 && Synced ? 0
+                    : Math.Min(full, ListeningLead);
                 allowed = peer - _offset + lead - _localTime;
                 // Stop exactly where the partner's next byte is due, so it is applied on time.
-                untilTransfer = _pendingTransfers.TryPeek(out var next) ? next.Time - _offset - _localTime : long.MaxValue;
+                untilTransfer = !_pendingTransfers.TryPeek(out var next) ? long.MaxValue
+                    : next.Time == _heldWord ? Math.Max(_heldUntil, next.Time - _offset) - _localTime
+                    : next.Time - _offset - _localTime;
+                // A word already here may always be run to: nothing the partner sends can be due before it.
+                if (port is not GameBoy && untilTransfer != long.MaxValue) allowed = Math.Max(allowed, untilTransfer);
             }
             if (port.WaitingForLink || allowed <= 0)
             {
@@ -738,8 +777,8 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                 _running = port;
                 _sliceStart = port.Cycles;
                 ran = port.RunCycles(slice);
-                _running = null;
                 _localTime += ran;
+                _running = null;
                 now = _localTime;
                 ApplyDue(); // a byte due inside this slice: answer it before sending our time
             }
