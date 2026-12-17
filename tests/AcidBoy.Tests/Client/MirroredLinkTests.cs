@@ -398,6 +398,10 @@ public class MirroredLinkTests(ITestOutputHelper output)
             output.WriteLine($"{oneWayMs} ms one way: input delay {host.InputDelay}, {Frames / seconds:F0} frames a second");
 
             Assert.True(parent.TransferRequests - words > Frames * 3, $"only {parent.TransferRequests - words} words");
+            // The hashes taken after frames 60 and 120 agreed: still linked.
+            WaitFor(() => { host.Poll(); join.Poll(); return true; }, host, join);
+            Assert.Equal((LinkState.Connected, null), (host.State, host.Error));
+            Assert.Equal((LinkState.Connected, null), (join.State, join.Error));
             // Both devices ran the same two consoles, exactly as one local cable would with the delayed buttons.
             var (localParent, localChild) = RunLocal(Frames, host.InputDelay);
             Assert.Equal(StateHash.Of(localParent), StateHash.Of(parent));
@@ -407,6 +411,45 @@ public class MirroredLinkTests(ITestOutputHelper output)
             Assert.Equal(localChild.Io.Read16(0x120), child.Io.Read16(0x120)); // SIOMULTI0: the parent's last word
             // Latency costs input lag, not speed: 120 frames take about two seconds even at 150 ms one way.
             Assert.True(seconds < 6, $"{Frames} frames took {seconds:F1} s");
+        }
+    }
+
+    [Fact]
+    public void Games_That_Go_Out_Of_Step_End_The_Link_And_Each_Player_Keeps_Their_Own()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join, parent, child) = Linked(a, b, Sender());
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join);
+            // The host's copy of the joiner's console changes on the host's device only.
+            ((GameBoyAdvance)host.MirrorPartner!).Bus.Write32(0x03000100, 0xDEADBEEF, Access.NonSequential);
+            string?[] errors = [null, null];
+            host.Closed += link => errors[0] = link.Error;
+            join.Closed += link => errors[1] = link.Error;
+
+            var sides = new[] { host, join };
+            Parallel.For(0, 2, i =>
+            {
+                var link = sides[i];
+                var clock = Stopwatch.StartNew();
+                while (link.Mode == LinkMode.Mirrored && clock.ElapsedMilliseconds < 10_000) link.RunMirroredFrame(0, out _);
+                while (link.State != LinkState.Closed && clock.ElapsedMilliseconds < 10_000) link.Poll();
+                link.Poll(); // raises Closed
+            });
+
+            Assert.All(errors, error => Assert.Equal(NetworkLink.OutOfStep, error));
+            Assert.Equal(LinkMode.Classic, host.Mode);
+            Assert.Null(host.MirrorPartner);
+            Assert.Null(join.MirrorPartner);
+            // Unplugged, each console runs on alone.
+            Assert.Null(parent.Cable);
+            Assert.Null(child.Cable);
+            long before = child.Cycles;
+            child.RunFrame();
+            parent.RunFrame();
+            Assert.True(child.Cycles > before);
         }
     }
 }

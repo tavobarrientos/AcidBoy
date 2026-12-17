@@ -40,6 +40,12 @@ public sealed partial class NetworkLink
     /// <summary>A side found ahead of its partner holds back at most once in this many frames (time sync).</summary>
     private const int SyncInterval = 10;
 
+    /// <summary>Both sides hash both consoles after every this many frames and compare (out-of-step check).</summary>
+    internal const int HashInterval = 60;
+
+    /// <summary>The error a link closes with when the two devices' consoles differ.</summary>
+    internal const string OutOfStep = "The two games went out of step";
+
     private sealed class Mirror(ILinkPort own)
     {
         public readonly ILinkPort Own = own;
@@ -54,6 +60,8 @@ public sealed partial class NetworkLink
         public readonly int[] KnownThrough = [-1, -1];
         /// <summary>The last frame this side held back to let the partner catch up.</summary>
         public int LastHold = int.MinValue / 2;
+        /// <summary>Hashes of both consoles after a frame, this side's and the partner's, until compared.</summary>
+        public readonly Dictionary<int, (ulong, ulong)> OwnHashes = [], PeerHashes = [];
         // The host's round trip measurements.
         public long ProbeSentAt;
         public int ProbesDone;
@@ -143,10 +151,51 @@ public sealed partial class NetworkLink
             LinkStepping.RunLocalFrame(parent, child);
             ((IEmulator)mirror.Partner).Audio.DiscardSamples(); // only this player's console is heard
             mirror.Frame++;
+            if (mirror.Frame % HashInterval == 0)
+            {
+                var hashes = (StateHash.Of((ISaveStates)parent), StateHash.Of((ISaveStates)child));
+                mirror.OwnHashes[mirror.Frame] = hashes;
+                SendHash(mirror.Frame, hashes.Item1, hashes.Item2);
+            }
         }
         complete = true;
         Stalled = false;
+        CompareHashes(mirror);
         return true;
+    }
+
+    /// <summary>
+    /// Compares the hashes both sides took after the same frame. Different ones end the session and the link: each
+    /// player keeps playing their own console, as if the cable were pulled.
+    /// </summary>
+    private void CompareHashes(Mirror mirror)
+    {
+        if (!HashesDiffer(mirror)) return;
+        _error ??= OutOfStep;
+        EndMirror();
+        Close();
+    }
+
+    private static bool HashesDiffer(Mirror mirror)
+    {
+        foreach (var (frame, peer) in mirror.PeerHashes)
+        {
+            if (!mirror.OwnHashes.Remove(frame, out var own)) continue;
+            mirror.PeerHashes.Remove(frame);
+            if (own != peer) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The link closed: a partner that found the games out of step closes first, so its last hashes may only be read
+    /// now. The player then learns why rather than "the connection was lost".
+    /// </summary>
+    private void CheckLastHashes()
+    {
+        if (_mirror is not { } mirror) return;
+        while (TakeHash(out var hash)) mirror.PeerHashes[hash.Frame] = (hash.Player0, hash.Player1);
+        if (HashesDiffer(mirror)) _error = OutOfStep;
     }
 
     /// <summary>
@@ -176,6 +225,7 @@ public sealed partial class NetworkLink
         if (_mirror is not { } mirror)
         {
             while (TakeInput(out _)) { } // the first buttons of a session declined since
+            while (TakeHash(out _)) { }
             // A state this side won't use: the partner started a session this side can't join.
             bool declined = false;
             while (TakeState() is not null)
@@ -205,6 +255,9 @@ public sealed partial class NetworkLink
             mirror.Inputs[peer][input.Frame % InputRing] = input.Buttons;
             mirror.KnownThrough[peer] = input.Frame;
         }
+        while (TakeHash(out var hash)) mirror.PeerHashes[hash.Frame] = (hash.Player0, hash.Player1);
+        CompareHashes(mirror);
+        if (_mirror is null) return;
         if (mirror.Partner is null && TakeState() is { } state && !LoadPartner(mirror, state)) return;
         if (mirror.Partner is not null && mirror.Delay == 0) ChooseDelay(mirror);
     }
