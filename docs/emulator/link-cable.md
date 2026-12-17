@@ -197,13 +197,17 @@ games went out of step". Each player keeps playing their own console, as if the 
 **Ending.** A desync, a `Bye`, a lost connection or attaching another console (a reset, another game: the partner's
 copy of this console would no longer match) ends the session: the partner's copy is dropped, and this side's console
 goes back to the host's clock without its cartridge clock jumping, and runs on alone. Resetting or loading another
-game while mirrored therefore closes the link.
+game while mirrored therefore closes the link. While mirrored, the cartridge clock follows emulated time, so a session
+that ran below full speed leaves it behind real time by the time lost (about 7 seconds over a Cable Club battle at
+150 ms one way, none at Wi-Fi latencies), and it stays that much behind afterwards.
 
 **Privacy.** The partner's copy is an in-memory console with a cartridge of its own and no save path: it never writes
 a `.sav`, a state, a screenshot or a cover. Save states stay off while linked, as before.
 
 **Same settings.** Both devices must emulate the partner's console the same way: the same BIOS (checked when the
-state loads) and the same core options. The apps both use 48,000 Hz sound, and `StateHash` leaves the audio
+state loads) and the same core options. They should also run the same AcidBoy version: a change to the GBA core's
+behaviour between versions (the protocol version doesn't change with it) makes the two copies differ, which ends the
+link as out of step. The apps both use 48,000 Hz sound, and `StateHash` leaves the audio
 resampler out anyway.
 
 ### Wire protocol (version 7)
