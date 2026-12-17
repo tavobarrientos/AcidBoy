@@ -13,12 +13,14 @@ internal sealed class LatencyStream : Stream
     private readonly Stream _inner;
     private readonly BlockingCollection<(long Due, byte[] Data)> _queue = new();
     private readonly Thread _pump;
+    private readonly Func<byte[], TimeSpan>? _extraDelay; // a spike for some writes (later ones queue behind it)
     private volatile bool _failed;
 
-    public LatencyStream(Stream inner, TimeSpan delay)
+    public LatencyStream(Stream inner, TimeSpan delay, Func<byte[], TimeSpan>? extraDelay = null)
     {
         _inner = inner;
         Delay = delay;
+        _extraDelay = extraDelay;
         _pump = new Thread(Pump) { IsBackground = true, Name = "LatencyStream" };
         _pump.Start();
     }
@@ -70,10 +72,12 @@ internal sealed class LatencyStream : Stream
     public override void Write(ReadOnlySpan<byte> buffer)
     {
         if (_failed || _queue.IsAddingCompleted) throw new IOException("The stream is closed");
-        long due = Stopwatch.GetTimestamp() + (long)(Delay.TotalSeconds * Stopwatch.Frequency);
+        byte[] data = buffer.ToArray();
+        var delay = Delay + (_extraDelay?.Invoke(data) ?? TimeSpan.Zero);
+        long due = Stopwatch.GetTimestamp() + (long)(delay.TotalSeconds * Stopwatch.Frequency);
         try
         {
-            _queue.Add((due, buffer.ToArray()));
+            _queue.Add((due, data));
         }
         catch (InvalidOperationException)
         {
