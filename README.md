@@ -668,7 +668,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Mode 3 has a fixed length (no sprite or scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
 - There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - There is no MBC1 multicart (MBC1M) detection yet.
-- Game Boy Advance games link two players, in this window or over a network (LAN/Wi-Fi), in Multiplayer and Normal modes. They have no Bluetooth link, no AcidBoy Online, no UART or JOY Bus transfers, no MultiBoot (single-cartridge play) and no 3-4 player link yet.
+- Game Boy Advance games link two players, in this window or over a network (LAN/Wi-Fi), in Multiplayer and Normal modes. They have no Bluetooth link, no AcidBoy Online, no UART or JOY Bus transfers, no MultiBoot (single-cartridge play) and no 3-4 player link yet. Over a network each Multiplayer word waits for a round trip, so they need a fast LAN: Pokémon Emerald's Cable Club runs at full speed with round trips of about 2 ms, and slows down a lot on Wi-Fi with longer ones.
 - The link cable transfers whole words (a byte on the Game Boy); the bits are not clocked individually.
 - Network play needs both sides to use the same AcidBoy version (link protocol 6) and games for the same console.
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.

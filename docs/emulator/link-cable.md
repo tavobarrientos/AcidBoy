@@ -47,8 +47,11 @@ same game (two copies of Pokémon Emerald, say) or games made to link with each 
 cartridge: MultiBoot (playing from one cartridge) isn't supported.
 
 **Latency:** a Multiplayer parent waits (`WaitingForLink`) until the child's word is back, so every transfer costs
-a network round trip. On a LAN (about 1 ms per round trip) that is fine. Over the internet it may slow games down,
-which is one reason AcidBoy Online and Bluetooth stay Game Boy-only for now.
+a network round trip. Pokémon Emerald sends about 9 words a frame once linked, so full speed needs round trips of
+about 2 ms or less. A wired LAN, or a phone and a computer on the same Wi-Fi access point, is fast enough: a phone
+linked to a desktop through USB (`adb reverse`) measured 2 ms per word and ran at full speed. A phone on Wi-Fi reaching
+the desktop through a router measured about 18 ms per word, and the Cable Club crawled at 3 frames a second (it still
+worked). Over the internet it is slower still, which is one reason AcidBoy Online and Bluetooth stay Game Boy-only for now.
 
 ## Two games in one window
 
