@@ -15,8 +15,8 @@ namespace AcidBoy.Client.Link;
 /// <b>Start:</b> each side stops its console between frames, switches it to a <see cref="SessionClock"/> starting at
 /// its local time, and sends its state (<see cref="SendState"/>) with that clock's base. Each side builds the partner's
 /// console with <see cref="MirrorPartnerFactory"/>, puts it on the partner's session clock, then loads the state (in
-/// that order: the cartridge clock's offset in a state is relative to the clock it followed). The host chooses the input
-/// delay and sends it (<c>Delay</c>); the joiner uses the host's value. Each
+/// that order: the cartridge clock's offset in a state is relative to the clock it followed). The host measures round
+/// trips with <c>Probe</c>s, chooses the input delay and sends it (<c>Delay</c>); the joiner uses the host's value. Each
 /// side then sends empty buttons for the first <see cref="InputDelay"/> frames. No mirrored frame runs before the
 /// partner's first buttons arrive, and a side sends them only once it loaded the partner's state, so a side that can't
 /// (its <c>LoadState</c> refused the state, or it no longer offers mirroring) answers <c>Decline</c> and both go back
@@ -27,6 +27,9 @@ public sealed partial class NetworkLink
 {
     /// <summary>Version of the <c>State</c> payload a mirrored session starts with.</summary>
     private const byte MirrorStateVersion = 1;
+
+    /// <summary>Round trips the host measures before choosing the input delay (it takes the shortest).</summary>
+    private const int Probes = 3;
 
     /// <summary>The input delay's bounds, in frames.</summary>
     internal const int MinInputDelay = 1, MaxInputDelay = 8;
@@ -39,10 +42,15 @@ public sealed partial class NetworkLink
         public volatile int Delay;
         /// <summary>The last frame whose buttons are known, per player.</summary>
         public readonly int[] KnownThrough = [-1, -1];
+        // The host's round trip measurements.
+        public long ProbeSentAt;
+        public int ProbesDone;
+        public long BestRoundTrip = long.MaxValue;
     }
 
     private volatile Mirror? _mirror;
     private bool _mirrorDeclined; // main thread: a session was declined or ended on this connection; it stays classic
+    private readonly ConcurrentQueue<long> _probes = new(), _probeReplies = new();
     private int _peerDelay;      // the Delay the host sent (joiner), 0 until then
     private bool _peerDeclined;  // the partner sent Decline
 
@@ -86,6 +94,7 @@ public sealed partial class NetworkLink
     /// <summary>On the main thread, from <see cref="Poll"/>: starts, advances or declines a mirrored session.</summary>
     private void PollMirror()
     {
+        while (_probes.TryDequeue(out long stamp)) SendStamp(Message.ProbeReply, stamp); // answered here, never on the read thread
         if (_state != LinkState.Connected) return;
         if (_mirror is null) TryStartMirror();
         if (_mirror is not { } mirror)
@@ -205,15 +214,31 @@ public sealed partial class NetworkLink
     }
 
     /// <summary>
-    /// The host chooses the input delay and sends it; the joiner takes the host's. Then the first frames' buttons
-    /// (none) go out, and the session can run.
+    /// The host measures <see cref="Probes"/> round trips one after the other and sends the delay; the joiner takes the
+    /// host's. Then the first frames' buttons (none) go out, and the session can run.
     /// </summary>
     private void ChooseDelay(Mirror mirror)
     {
         int delay;
         if (IsHost)
         {
-            delay = 2;
+            while (_probeReplies.TryDequeue(out long stamp))
+                if (stamp == mirror.ProbeSentAt)
+                {
+                    mirror.BestRoundTrip = Math.Min(mirror.BestRoundTrip, Stopwatch.GetTimestamp() - stamp);
+                    mirror.ProbesDone++;
+                    mirror.ProbeSentAt = 0;
+                }
+            if (mirror.ProbesDone < Probes)
+            {
+                if (mirror.ProbeSentAt == 0)
+                {
+                    mirror.ProbeSentAt = Stopwatch.GetTimestamp();
+                    SendStamp(Message.Probe, mirror.ProbeSentAt);
+                }
+                return;
+            }
+            delay = DelayFor(TimeSpan.FromSeconds((double)mirror.BestRoundTrip / Stopwatch.Frequency), mirror.Own);
             Span<byte> message = [(byte)Message.Delay, (byte)delay];
             Write(message);
         }
@@ -226,6 +251,25 @@ public sealed partial class NetworkLink
         // Nobody presses anything in the first frames; sending them says this side is ready.
         for (int frame = 0; frame < delay; frame++) SendInput(frame, 0);
         mirror.KnownThrough[OwnPlayer] = delay - 1;
+    }
+
+    /// <summary>
+    /// The input delay for a round trip: the frames a message takes one way, rounded up, plus one so the buttons are
+    /// there before they are needed; between <see cref="MinInputDelay"/> and <see cref="MaxInputDelay"/>.
+    /// </summary>
+    internal static int DelayFor(TimeSpan roundTrip, ILinkPort port)
+    {
+        double frameSeconds = (double)port.CyclesPerFrame / port.CyclesPerSecond;
+        int frames = (int)Math.Ceiling(roundTrip.TotalSeconds / 2 / frameSeconds) + 1;
+        return Math.Clamp(frames, MinInputDelay, MaxInputDelay);
+    }
+
+    private void SendStamp(Message type, long stamp)
+    {
+        Span<byte> message = stackalloc byte[9];
+        message[0] = (byte)type;
+        BinaryPrimitives.WriteInt64LittleEndian(message[1..], stamp);
+        Write(message);
     }
 
     /// <summary>A session that never ran a frame is called off: this side's console goes back on the classic cable.</summary>

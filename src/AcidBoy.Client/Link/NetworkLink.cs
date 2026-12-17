@@ -80,7 +80,8 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// <c>[8][i64 cycles]</c>; InUse <c>[9][u8 0/1]</c>; State <c>[10][u32 total][u32 offset][u16 n][n bytes]</c>, the
     /// chunks of one payload in order, each message at most <see cref="MaxStateMessage"/> bytes; Input <c>[11][i32
     /// frame][u16 buttons]</c>, one bit per <see cref="Button"/>; Hash <c>[12][i32 frame][u64 player 0][u64 player 1]</c>;
-    /// Delay <c>[15][u8 frames]</c>, the input delay the host chose; Decline <c>[16]</c>, this side won't run the mirrored session (both
+    /// Probe <c>[13][i64 stamp]</c>, answered by ProbeReply <c>[14][i64 stamp]</c> (round trips); Delay <c>[15][u8
+    /// frames]</c>, the input delay the host chose; Decline <c>[16]</c>, this side won't run the mirrored session (both
     /// stay classic).
     /// </para>
     /// </summary>
@@ -99,7 +100,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     public const int RomHashSize = 20;
 
 
-    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9, State = 10, Input = 11, Hash = 12, Delay = 15, Decline = 16 }
+    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9, State = 10, Input = 11, Hash = 12, Probe = 13, ProbeReply = 14, Delay = 15, Decline = 16 }
 
     /// <summary>
     /// The largest <c>State</c> message, header included: small enough for a packet transport (Bluetooth LE through
@@ -606,6 +607,11 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                     ReadExactly(stream, buffer[..6]);
                     _peerInputs.Enqueue((BinaryPrimitives.ReadInt32LittleEndian(buffer), BinaryPrimitives.ReadUInt16LittleEndian(buffer[4..])));
                     _arrived.Release(); // a side waiting for these buttons may run
+                    break;
+                case Message.Probe or Message.ProbeReply:
+                    ReadExactly(stream, buffer[..8]);
+                    (type == Message.Probe ? _probes : _probeReplies).Enqueue(BinaryPrimitives.ReadInt64LittleEndian(buffer));
+                    _arrived.Release();
                     break;
                 case Message.Delay:
                     ReadExactly(stream, buffer[..1]);

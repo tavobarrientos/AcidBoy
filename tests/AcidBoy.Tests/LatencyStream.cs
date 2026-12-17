@@ -38,8 +38,11 @@ internal sealed class LatencyStream : Stream
         {
             foreach (var (due, data) in _queue.GetConsumingEnumerable())
             {
+                // Sleep until shortly before it is due (sleeps are coarse on Windows), then spin to the exact time.
                 long wait = due - Stopwatch.GetTimestamp();
-                if (wait > 0) Thread.Sleep(TimeSpan.FromTicks(wait * TimeSpan.TicksPerSecond / Stopwatch.Frequency));
+                if (wait > Stopwatch.Frequency / 50)
+                    Thread.Sleep(TimeSpan.FromTicks((wait - Stopwatch.Frequency / 50) * TimeSpan.TicksPerSecond / Stopwatch.Frequency));
+                while (Stopwatch.GetTimestamp() < due) Thread.Yield();
                 _inner.Write(data);
                 _inner.Flush();
             }
