@@ -18,10 +18,16 @@ internal sealed class DuplexStream : Stream
         _out = writer.AsStream(leaveOpen: true);
     }
 
+    // A blocked Read wakes when its pipe's reader continuation runs. The default scheduler runs it on the thread pool,
+    // so on a busy pool (a full test run) a message could wait most of a second to be delivered, which a socket never
+    // does; running it inline, on the writer's thread, keeps delivery as prompt as a real connection.
+    private static readonly PipeOptions Options = new(readerScheduler: PipeScheduler.Inline,
+        writerScheduler: PipeScheduler.Inline, useSynchronizationContext: false);
+
     public static (DuplexStream A, DuplexStream B) CreatePair()
     {
-        var aToB = new Pipe();
-        var bToA = new Pipe();
+        var aToB = new Pipe(Options);
+        var bToA = new Pipe(Options);
         return (new DuplexStream(bToA.Reader, aToB.Writer), new DuplexStream(aToB.Reader, bToA.Writer));
     }
 
