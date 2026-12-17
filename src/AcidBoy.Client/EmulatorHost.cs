@@ -87,6 +87,7 @@ public sealed class EmulatorHost : IDisposable
     private LocalLink? _localLink;
     private volatile NetworkLink? _net;
     private Action<IEmulator>? _netFrameDone; // with _net, under _emulation
+    private long _netCycles; // cycles run in lockstep since the last whole frame, under _emulation
 
     private sealed class Screen
     {
@@ -567,6 +568,7 @@ public sealed class EmulatorHost : IDisposable
             DetachLocked();
             _net = link;
             _netFrameDone = frameDone;
+            _netCycles = 0;
             link.Closed += OnNetworkClosed;
             link.Attach(LinkConsole(_session, "network link"));
         }
@@ -738,7 +740,14 @@ public sealed class EmulatorHost : IDisposable
             long cycles = LinkStepping.RunNetworkFrame(net, port, NetworkWaitMs, out complete);
             if (cycles == 0) return false;
             _netFrameDone?.Invoke(emulator);
-            if (complete) ScriptFrameDone();
+            // A partner can hold the game back partway through a frame (a GBA child follows its parent's clock), so
+            // scripts count whole frames of cycles, not calls that happened to run a whole frame.
+            _netCycles += cycles;
+            while (_netCycles >= port.CyclesPerFrame)
+            {
+                _netCycles -= port.CyclesPerFrame;
+                ScriptFrameDone();
+            }
         }
         else if (second is not null)
         {
