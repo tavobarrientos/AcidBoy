@@ -75,7 +75,7 @@ public class SaveStateTests
     /// Waits for VBlank with VBlankIntrWait, then paints 1024 pixels of a changing color, forever: a picture that
     /// changes every frame and a CPU that sleeps in the HLE BIOS between frames.
     /// </summary>
-    private static byte[] BusyRom(string? id = null, string title = "SAVESTATE") => Rom(
+    internal static byte[] BusyRom(string? id = null, string title = "SAVESTATE") => Rom(
     [
         /* 0 */ Mov(3, 8),
         /* 1 */ HalfTransfer(HalfKind.Strh, 3, 2, 4), // DISPSTAT: VBlank IRQ
