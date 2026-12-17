@@ -105,8 +105,10 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
   - The master gets the answer through `SetReply(byte)`. If no reply has arrived by completion, `WaitingForLink` stalls the console.
   - `LocalLink(ILinkPort parent, ILinkPort child)` wires two in-process consoles of any family together. For non-Game Boy ports
     it keeps time (`KeepsTime`): the child follows the parent's clock and gets each word at the cycle it was sent;
-    a word that finds the child past that cycle grows the child's offset (`NetworkLink.ApplyDue` does the same, but only
-    for a `Listening` port: a master waiting for its reply must keep its clock, or two masters starting together hang).
+    a word that finds the child past that cycle grows the child's offset. `NetworkLink` does the same for a GBA
+    `Listening` port, which there runs with no lead while synced (player 1 only, so two listening sides still take
+    turns); a word found `LongStep` past its time (an HLE BIOS call) waits `LateGrace` more so the game takes the last
+    word's IRQ first; a waiting GBA master takes a word at once (two masters starting together would hang).
   - Transfers move whole bytes; individual bits are not clocked.
 - **Save states:** `GameBoy` implements `ISaveStates`. A component's state lives in its Save/Load; adding a field means
   adding it there and bumping that chunk's version. States restore in place, never by replaying IO writes.
