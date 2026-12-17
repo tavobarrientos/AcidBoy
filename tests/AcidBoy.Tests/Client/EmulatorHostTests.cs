@@ -530,6 +530,92 @@ public sealed class EmulatorHostTests : IDisposable
         Assert.False(Directory.Exists(store.Folder));
     }
 
+    // ------------------------------------------------------------------ mirrored network links
+
+    /// <summary>A session of the shared Multiplayer test ROM (<see cref="MirroredLinkTests.Sender"/>), set up as a player.</summary>
+    private EmulatorSession MirrorSession(string name, bool sender)
+    {
+        var session = new EmulatorSession(GBA.GbaTestRoms.Create(MirroredLinkTests.Sender()), Path.Combine(_folder, name + ".sav"), new EmulatorOptions());
+        var gba = (AcidBoy.GBA.GameBoyAdvance)session.Emulator;
+        gba.Interrupts.MasterEnable = false;
+        gba.Io.Write16(0x134, 0);      // RCNT
+        gba.Io.Write16(0x128, 0x6003); // SIOCNT: Multiplayer, 115200 bps
+        if (sender) MirroredLinkTests.SetSender(gba);
+        return session;
+    }
+
+    private static (NetworkLink Host, NetworkLink Join) MirrorLinks(EmulatorSession host, EmulatorSession join, TimeSpan oneWay)
+    {
+        var (a, b) = LatencyStream.CreatePair(oneWay);
+        return (NetworkLink.Connect(_ => Task.FromResult(a), "HOST", host.RomSha1, isHost: true, "test", ConsoleFamily.GameBoyAdvance),
+                NetworkLink.Connect(_ => Task.FromResult(b), "JOIN", join.RomSha1, isHost: false, "test", ConsoleFamily.GameBoyAdvance));
+    }
+
+    [Fact]
+    public async Task Two_Hosts_Run_A_Mirrored_Link_Showing_And_Hearing_Only_Their_Own_Console()
+    {
+        Directory.CreateDirectory(_folder);
+        var hostSession = MirrorSession("host", sender: true);
+        var joinSession = MirrorSession("join", sender: false);
+        var (hostLink, joinLink) = MirrorLinks(hostSession, joinSession, TimeSpan.FromMilliseconds(20));
+        using var host = new EmulatorHost(hostSession) { SoundEnabled = false };
+        using var join = new EmulatorHost(joinSession) { SoundEnabled = false };
+        int hooked = 0;
+        host.AttachNetwork(hostLink, _ => Interlocked.Increment(ref hooked));
+        join.AttachNetwork(joinLink);
+        Assert.NotNull(hostLink.MirrorPartnerFactory); // the host made one from its session
+        host.Resume();
+        join.Resume();
+
+        WaitFor(() => hostLink.Mode == LinkMode.Mirrored && joinLink.Mode == LinkMode.Mirrored && hostLink.MirrorReady && joinLink.MirrorReady);
+        long start = host.FramesRun;
+        // Scripted input counts mirrored frames, one per frame run.
+        await host.RunScript([(1 << (int)Button.A, 30), (0, 30)]).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.True(host.FramesRun - start >= 60);
+        WaitFor(() => host.FramesRun > start + 130 && join.FramesRun > start + 130, 20_000); // past two hash checks
+        Assert.True(Volatile.Read(ref hooked) >= 130, $"the hook ran {hooked} times; link: {hostLink.State} {hostLink.Error}");
+
+        Assert.Equal(LinkState.Connected, hostLink.State);
+        Assert.Equal(LinkState.Connected, joinLink.State);
+        Assert.Equal(hostLink.InputDelay, joinLink.InputDelay);
+        uint[] frame = [];
+        Assert.True(host.CopyFrame(0, ref frame, out int width, out _) > 0);
+        Assert.Equal(240, width);
+        host.CopyFrame(1, ref frame, out width, out _);
+        Assert.Equal(0, width); // the partner's console stays hidden
+        Assert.True(((ILinkPort)hostSession.Emulator).TransferRequests > 130);
+
+        host.Dispose();
+        join.Dispose();
+        // Neither the hidden copies nor anything else wrote a file (the test ROM has no save chip).
+        Assert.Empty(Directory.GetFileSystemEntries(_folder));
+    }
+
+    [Fact]
+    public void A_Reset_During_A_Mirrored_Link_Ends_It()
+    {
+        Directory.CreateDirectory(_folder);
+        var hostSession = MirrorSession("host", sender: true);
+        var joinSession = MirrorSession("join", sender: false);
+        var (hostLink, joinLink) = MirrorLinks(hostSession, joinSession, TimeSpan.Zero);
+        using var host = new EmulatorHost(hostSession) { SoundEnabled = false };
+        using var join = new EmulatorHost(joinSession) { SoundEnabled = false };
+        string? closed = null;
+        host.LinkClosed += error => closed = error;
+        host.AttachNetwork(hostLink);
+        join.AttachNetwork(joinLink);
+        host.Resume();
+        join.Resume();
+        WaitFor(() => hostLink.MirrorReady && joinLink.MirrorReady);
+
+        host.Reset();
+        WaitFor(() => closed is not null);
+        Assert.Contains("reset", closed);
+        Assert.Null(host.Network);
+        long frames = host.FramesRun;
+        WaitFor(() => host.FramesRun > frames + 3); // runs on alone
+    }
+
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
