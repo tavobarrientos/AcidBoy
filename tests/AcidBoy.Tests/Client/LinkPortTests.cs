@@ -272,7 +272,7 @@ public class LinkPortTests
         b.Write(hello);
 
         WaitFor(() => link.State == LinkState.Closed, link);
-        Assert.Contains("link protocol 5, need 6", link.Error);
+        Assert.Contains($"link protocol 5, need {NetworkLink.ProtocolVersion}", link.Error);
         Assert.Null(link.PeerTitle);
     }
 }
