@@ -6,6 +6,23 @@ namespace AcidBoy.Core;
 /// </summary>
 public static class StateHash
 {
+    private const ulong Offset = 14695981039346656037; // FNV-1a 64-bit
+    private const ulong Prime = 1099511628211;
+
     /// <summary>Hashes the state <see cref="ISaveStates.SaveState"/> writes. Call it between frames.</summary>
-    public static ulong Of(ISaveStates console) => throw new NotImplementedException("Phase 10, commit 3");
+    public static ulong Of(ISaveStates console)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+        var writer = new StateWriter();
+        console.SaveState(writer);
+        return Of(writer.Written);
+    }
+
+    /// <summary>FNV-1a over <paramref name="bytes"/>.</summary>
+    public static ulong Of(ReadOnlySpan<byte> bytes)
+    {
+        ulong hash = Offset;
+        foreach (byte b in bytes) hash = (hash ^ b) * Prime;
+        return hash;
+    }
 }
