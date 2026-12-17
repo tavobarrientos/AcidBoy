@@ -76,6 +76,11 @@ internal sealed class Settings
     public string LinkAddress { get; set; } = "";
     /// <summary>Let linked consoles drift further apart, for high-latency (internet) connections.</summary>
     public bool LinkInternetSync { get; set; }
+    /// <summary>
+    /// Offer a fast (mirrored) network link, used when both players run the same Game Boy Advance game; off means
+    /// classic links only.
+    /// </summary>
+    public bool FastNetworkLink { get; set; } = true;
     /// <summary>AcidBoy Online servers the player added (anyone can run one), each with its own sign-in.</summary>
     public List<SavedServer> OnlineServers { get; set; } = [];
     /// <summary>URL of the server in use, one of <see cref="OnlineServers"/>; null until one is added.</summary>
@@ -204,6 +209,7 @@ internal sealed class Settings
         StickThreshold = defaults.StickThreshold;
         Rumble = defaults.Rumble;
         LinkInternetSync = defaults.LinkInternetSync;
+        FastNetworkLink = defaults.FastNetworkLink;
         StateSlot = defaults.StateSlot;
         AutoResume = defaults.AutoResume;
         StatesFolder = defaults.StatesFolder;

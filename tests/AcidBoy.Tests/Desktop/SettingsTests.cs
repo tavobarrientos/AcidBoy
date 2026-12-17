@@ -134,6 +134,25 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
+    public void The_Fast_Network_Link_Is_On_Unless_Turned_Off()
+    {
+        Assert.True(new Settings().FastNetworkLink);
+
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(FilePath, """
+            { "Volume": 50 }
+            """);
+        Assert.True(Settings.Load(FilePath).FastNetworkLink); // files from before the setting offer it
+
+        new Settings { FastNetworkLink = false }.Save(FilePath);
+        var loaded = Settings.Load(FilePath);
+        Assert.False(loaded.FastNetworkLink);
+
+        loaded.RestoreDefaults();
+        Assert.True(loaded.FastNetworkLink);
+    }
+
+    [Fact]
     public void Restore_Defaults_Goes_Back_To_The_Built_In_Bios()
     {
         var settings = new Settings { GbaBiosPath = Path.Combine(_dir, "gba_bios.bin") };
