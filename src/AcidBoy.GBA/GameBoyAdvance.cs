@@ -10,7 +10,7 @@ namespace AcidBoy.GBA;
 /// A Game Boy Advance: the CPU, bus, BIOS layer and system components, behind the facade. Its components are
 /// public for the tests and the headless runner.
 /// </summary>
-public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, ILinkPort
+public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, ILinkPort, ISessionClock
 {
     public const int ScreenWidth = 240, ScreenHeight = 160;
     public const int CyclesPerFrame = 280_896;
@@ -178,6 +178,13 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, I
 
     /// <summary>The game pak's real-time clock, when it has one.</summary>
     internal Rtc? Rtc => _rtc;
+
+    /// <summary>
+    /// Switches the game pak's clock, when it has one, to <paramref name="clock"/> or back to the host's time, without
+    /// a jump (<see cref="RtcClock.Follow"/>). The clock's offset in a state is from the clock followed when it was
+    /// saved: switch the console before saving its state, and a console loading that state before loading it.
+    /// </summary>
+    public void UseSessionClock(SessionClock? clock) => Cartridge.Clock?.Follow(clock);
 
     private const ushort HeaderVersion = 1;
 
