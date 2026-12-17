@@ -485,11 +485,13 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
 
     private void Start(Func<CancellationToken, Task<Stream>> connect)
     {
-        _ = Task.Run(async () =>
+        // The connection's own thread: the read loop blocks for the link's whole life, which on a pool thread would
+        // starve the pool (and delay other links' readers) while several links are open.
+        new Thread(() =>
         {
             try
             {
-                var stream = await connect(_cancel.Token);
+                var stream = connect(_cancel.Token).GetAwaiter().GetResult();
                 _stream = stream;
                 if (_cancel.IsCancellationRequested) // disposed while connecting
                 {
@@ -518,7 +520,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                 _state = LinkState.Closed;
                 _arrived.Release();
             }
-        });
+        }) { IsBackground = true, Name = "Network link" }.Start();
     }
 
     private static string Describe(SocketException ex) => ex.SocketErrorCode switch
