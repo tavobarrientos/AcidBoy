@@ -57,7 +57,7 @@ public enum LinkActivity : byte { Running = 0, Paused = 1, InMenu = 2, NoGame = 
 /// </para>
 /// Public methods are called from one thread: the desktop's main thread, or <c>EmulatorHost</c>'s emulation thread.
 /// </summary>
-public sealed class NetworkLink : ILinkCable, IDisposable
+public sealed partial class NetworkLink : ILinkCable, IDisposable
 {
     public const int DefaultPort = 5738;
     /// <summary>
@@ -79,7 +79,9 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// Bye <c>[5]</c> alone (the server's relay looks for it); Activity <c>[6][u8]</c>; Ping <c>[7]</c>; Lead
     /// <c>[8][i64 cycles]</c>; InUse <c>[9][u8 0/1]</c>; State <c>[10][u32 total][u32 offset][u16 n][n bytes]</c>, the
     /// chunks of one payload in order, each message at most <see cref="MaxStateMessage"/> bytes; Input <c>[11][i32
-    /// frame][u16 buttons]</c>, one bit per <see cref="Button"/>; Hash <c>[12][i32 frame][u64 player 0][u64 player 1]</c>.
+    /// frame][u16 buttons]</c>, one bit per <see cref="Button"/>; Hash <c>[12][i32 frame][u64 player 0][u64 player 1]</c>;
+    /// Delay <c>[15][u8 frames]</c>, the input delay the host chose; Decline <c>[16]</c>, this side won't run the mirrored session (both
+    /// stay classic).
     /// </para>
     /// </summary>
     public const int ProtocolVersion = 7;
@@ -97,7 +99,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     public const int RomHashSize = 20;
 
 
-    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9, State = 10, Input = 11, Hash = 12 }
+    private enum Message : byte { Hello = 1, Time = 2, Transfer = 3, Reply = 4, Bye = 5, Activity = 6, Ping = 7, Lead = 8, InUse = 9, State = 10, Input = 11, Hash = 12, Delay = 15, Decline = 16 }
 
     /// <summary>
     /// The largest <c>State</c> message, header included: small enough for a packet transport (Bluetooth LE through
@@ -209,15 +211,19 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     /// <summary>The SHA-1 of the partner's ROM (all zeros if it has none), once the handshake completed.</summary>
     public byte[]? PeerRomHash { get; private set; }
 
-    /// <summary>How this link runs; <see cref="LinkMode.Classic"/> until a mirrored session has started.</summary>
-    public LinkMode Mode => LinkMode.Classic;
+    /// <summary>
+    /// How this link runs: <see cref="LinkMode.Mirrored"/> from the moment this side sends its console's state to start
+    /// a mirrored session (<see cref="RunMirroredFrame"/> waits until the session is ready), else
+    /// <see cref="LinkMode.Classic"/>. A session that is declined or ends goes back to classic.
+    /// </summary>
+    public LinkMode Mode => _mirror is not null ? LinkMode.Mirrored : LinkMode.Classic;
 
-    /// <summary>In a mirrored link, how many frames ahead each side sends its buttons (0 in a classic link).</summary>
-    public int InputDelay => 0;
+    /// <summary>In a mirrored link, how many frames ahead each side sends its buttons (0 until the host chose it, and in a classic link).</summary>
+    public int InputDelay => _mirror?.Delay ?? 0;
 
     /// <summary>
-    /// Whether this side offers a mirrored link (the apps' "Network link" setting). Set it before the handshake; a
-    /// link is mirrored only when both sides offer it and run the same GBA game.
+    /// Whether this side offers a mirrored link (the apps' "Network link" setting). It may change until a session
+    /// starts (the partner hears of it); a link is mirrored only when both sides offer it and run the same GBA game.
     /// </summary>
     public bool AllowMirroring
     {
@@ -263,16 +269,6 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     }
 
     private byte Flags() => OffersMirroring ? OffersMirroringFlag : (byte)0;
-
-    /// <summary>
-    /// In a mirrored link, runs one frame of both consoles once both players' buttons for it are known, with
-    /// <paramref name="ownButtons"/> (one bit per <see cref="Button"/>) taking effect <see cref="InputDelay"/> frames
-    /// later. Returns false when it had to wait for the partner (nothing ran); <paramref name="complete"/> is true when
-    /// a whole frame ran.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">The link isn't mirrored.</exception>
-    public bool RunMirroredFrame(int ownButtons, out bool complete) =>
-        throw new InvalidOperationException("The link isn't mirrored");
 
     /// <summary>True once the handshake completed and both sides run the exact same ROM.</summary>
     public bool SameRom => PeerRomHash is not null && PeerRomHash.AsSpan().SequenceEqual(_romHash) && _romHash.AsSpan().ContainsAnyExcept((byte)0);
@@ -611,6 +607,15 @@ public sealed class NetworkLink : ILinkCable, IDisposable
                     _peerInputs.Enqueue((BinaryPrimitives.ReadInt32LittleEndian(buffer), BinaryPrimitives.ReadUInt16LittleEndian(buffer[4..])));
                     _arrived.Release(); // a side waiting for these buttons may run
                     break;
+                case Message.Delay:
+                    ReadExactly(stream, buffer[..1]);
+                    Volatile.Write(ref _peerDelay, buffer[0]);
+                    _arrived.Release();
+                    break;
+                case Message.Decline:
+                    Volatile.Write(ref _peerDeclined, true);
+                    _arrived.Release();
+                    break;
                 case Message.Hash:
                     ReadExactly(stream, buffer[..20]);
                     _peerHashes.Enqueue((BinaryPrimitives.ReadInt32LittleEndian(buffer), BinaryPrimitives.ReadUInt64LittleEndian(buffer[4..]),
@@ -675,6 +680,13 @@ public sealed class NetworkLink : ILinkCable, IDisposable
     private void ApplyDue()
     {
         if (_state != LinkState.Connected) return;
+        if (_mirror is not null)
+        {
+            // The console runs on the mirrored session's cable: words of the classic link still in flight are dropped.
+            _pendingTransfers.Clear();
+            Interlocked.Exchange(ref _pendingReply, -1);
+            return;
+        }
         while (_pendingTransfers.TryPeek(out var transfer) &&
                (_port is null || transfer.Time - _offset <= _localTime || _port is not GameBoy && _port.WaitingForLink))
         {
@@ -736,6 +748,14 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         bool leadChanged = false;
         lock (_emulation)
         {
+            if (_mirror is { } mirror)
+            {
+                if (ReferenceEquals(port, mirror.Own)) return; // the same console: nothing changes
+                // A reset or another game: the partner's copy of this console is no longer this console.
+                _error ??= "The game was reset or changed, which ends the fast link";
+                EndMirror();
+                Close();
+            }
             _port?.Disconnect(this);
             _port = port;
             if (port is null)
@@ -801,6 +821,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         }
 
         lock (_emulation) ApplyDue();
+        PollMirror();
 
         if (_state == LinkState.Connected)
         {
@@ -813,12 +834,13 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         }
 
         lock (_emulation)
-            if (_state == LinkState.Connected && _port is not null && _port.Cable != this)
+            if (_state == LinkState.Connected && _port is not null && _mirror is null && _port.Cable != this)
                 _port.Cable = this;
 
         if (_state == LinkState.Closed && !_closedHandled)
         {
             _closedHandled = true;
+            EndMirror();
             lock (_emulation) _port?.Disconnect(this);
             Closed?.Invoke(this);
         }
@@ -841,6 +863,13 @@ public sealed class NetworkLink : ILinkCable, IDisposable
         var clock = Stopwatch.StartNew();
         long done = 0;
         Stalled = false;
+        if (_mirror is not null)
+        {
+            // A mirrored session runs the console through RunMirroredFrame only.
+            Poll();
+            Stalled = true;
+            return 0;
+        }
         while (done < cycles)
         {
             Poll();
@@ -1077,6 +1106,7 @@ public sealed class NetworkLink : ILinkCable, IDisposable
             _cancel.Cancel(); // a normal close is not an error
         }
         Close();
+        EndMirror();
         _port?.Disconnect(this);
         _port = null;
     }

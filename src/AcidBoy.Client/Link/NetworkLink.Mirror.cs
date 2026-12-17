@@ -1,0 +1,260 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO.Compression;
+using AcidBoy.Core;
+using AcidBoy.GB.Link;
+
+namespace AcidBoy.Client.Link;
+
+/// <summary>
+/// The mirrored mode of <see cref="NetworkLink"/>. When both sides run the same GBA game, each device runs both
+/// consoles on a <see cref="LocalLink"/> (the host's console is the parent on both) and the network carries only the
+/// players' buttons, <see cref="InputDelay"/> frames ahead, so a round trip costs input lag instead of speed.
+/// <para>
+/// <b>Start:</b> each side stops its console between frames, switches it to a <see cref="SessionClock"/> starting at
+/// its local time, and sends its state (<see cref="SendState"/>) with that clock's base. Each side builds the partner's
+/// console with <see cref="MirrorPartnerFactory"/>, puts it on the partner's session clock, then loads the state (in
+/// that order: the cartridge clock's offset in a state is relative to the clock it followed). The host chooses the input
+/// delay and sends it (<c>Delay</c>); the joiner uses the host's value. Each
+/// side then sends empty buttons for the first <see cref="InputDelay"/> frames. No mirrored frame runs before the
+/// partner's first buttons arrive, and a side sends them only once it loaded the partner's state, so a side that can't
+/// (its <c>LoadState</c> refused the state, or it no longer offers mirroring) answers <c>Decline</c> and both go back
+/// to the classic link, for good on this connection.
+/// </para>
+/// </summary>
+public sealed partial class NetworkLink
+{
+    /// <summary>Version of the <c>State</c> payload a mirrored session starts with.</summary>
+    private const byte MirrorStateVersion = 1;
+
+    /// <summary>The input delay's bounds, in frames.</summary>
+    internal const int MinInputDelay = 1, MaxInputDelay = 8;
+
+    private sealed class Mirror(ILinkPort own)
+    {
+        public readonly ILinkPort Own = own;
+        public ILinkPort? Partner;
+        public LocalLink? Cable;
+        public volatile int Delay;
+        /// <summary>The last frame whose buttons are known, per player.</summary>
+        public readonly int[] KnownThrough = [-1, -1];
+    }
+
+    private volatile Mirror? _mirror;
+    private bool _mirrorDeclined; // main thread: a session was declined or ended on this connection; it stays classic
+    private int _peerDelay;      // the Delay the host sent (joiner), 0 until then
+    private bool _peerDeclined;  // the partner sent Decline
+
+    /// <summary>
+    /// Whether this link may start mirrored sessions. Off until the mirrored mode is complete: tests turn it on.
+    /// </summary>
+    internal bool MirroringEnabled { get; set; }
+
+    /// <summary>The hidden copy of the partner's console once the session's states are loaded (tests).</summary>
+    internal ILinkPort? MirrorPartner => _mirror?.Partner;
+
+    /// <summary>True once the session can run frames: the partner's console is loaded and the input delay known.</summary>
+    internal bool MirrorReady => _mirror is { Partner: not null, Delay: > 0 };
+
+    /// <summary>The player this side plays: 0 for the host (the cable's parent on both devices), 1 for the joiner.</summary>
+    private int OwnPlayer => IsHost ? 0 : 1;
+
+    /// <summary>
+    /// In a mirrored link, runs one frame of both consoles once both players' buttons for it are known, with
+    /// <paramref name="ownButtons"/> (one bit per <see cref="Button"/>) taking effect <see cref="InputDelay"/> frames
+    /// later. Returns false when it had to wait for the partner (nothing ran); <paramref name="complete"/> is true when
+    /// a whole frame ran.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The link isn't mirrored.</exception>
+    public bool RunMirroredFrame(int ownButtons, out bool complete)
+    {
+        complete = false;
+        if (_mirror is null) throw new InvalidOperationException("The link isn't mirrored");
+        Poll();
+        if (_mirror is not { Partner: not null, Delay: > 0 } && _state == LinkState.Connected)
+        {
+            _arrived.Wait(MirrorWaitMs); // the session is still starting
+            Poll();
+        }
+        return false;
+    }
+
+    /// <summary>How long <see cref="RunMirroredFrame"/> waits for the partner before giving the app its thread back.</summary>
+    private const int MirrorWaitMs = 8;
+
+    /// <summary>On the main thread, from <see cref="Poll"/>: starts, advances or declines a mirrored session.</summary>
+    private void PollMirror()
+    {
+        if (_state != LinkState.Connected) return;
+        if (_mirror is null) TryStartMirror();
+        if (_mirror is not { } mirror)
+        {
+            // A state this side won't use: the partner started a session this side can't join.
+            bool declined = false;
+            while (TakeState() is not null)
+                if (!declined)
+                {
+                    Send(Message.Decline, 0);
+                    declined = true;
+                }
+            if (Volatile.Read(ref _peerDeclined)) _mirrorDeclined = true;
+            return;
+        }
+        if (Volatile.Read(ref _peerDeclined))
+        {
+            RevertToClassic();
+            return;
+        }
+        if (mirror.Partner is null && TakeState() is { } state && !LoadPartner(mirror, state)) return;
+        if (mirror.Partner is not null && mirror.Delay == 0) ChooseDelay(mirror);
+    }
+
+    /// <summary>Starts a session when both sides offer one for the same GBA game.</summary>
+    private void TryStartMirror()
+    {
+        if (!MirroringEnabled || _mirrorDeclined || Volatile.Read(ref _peerDeclined)) return;
+        if (!OffersMirroring || !PeerOffersMirroring || !SameRom) return;
+        if (Family != ConsoleFamily.GameBoyAdvance || PeerFamily != ConsoleFamily.GameBoyAdvance) return;
+        if (_port is not (ILinkPort own and ISaveStates states and IEmulator)) return;
+
+        byte[] payload;
+        lock (_emulation)
+        {
+            // Off the classic cable first, so a transfer waiting for the partner finishes as unplugged before the state.
+            own.Disconnect(this);
+            _mirror = new Mirror(own);
+            ApplyDue(); // drops the classic link's words still in flight
+            var start = DateTimeOffset.Now;
+            long startCycles = own.Cycles;
+            // The clock first, then the state: the cartridge clock's offset is saved relative to the session clock.
+            (own as ISessionClock)?.UseSessionClock(new SessionClock(start, startCycles, () => own.Cycles, own.CyclesPerSecond));
+            var writer = new StateWriter(1 << 20);
+            states.SaveState(writer);
+            payload = MirrorPayload(start, startCycles, writer.Written);
+        }
+        SendState(payload);
+    }
+
+    /// <summary>
+    /// The <c>State</c> payload: <c>[u8 version][i64 UTC ticks][i16 UTC offset minutes][i64 start cycles]</c>, then the
+    /// console's state compressed with Brotli.
+    /// </summary>
+    private static byte[] MirrorPayload(DateTimeOffset start, long startCycles, ReadOnlySpan<byte> state)
+    {
+        var output = new MemoryStream();
+        Span<byte> header = stackalloc byte[19];
+        header[0] = MirrorStateVersion;
+        BinaryPrimitives.WriteInt64LittleEndian(header[1..], start.UtcTicks);
+        BinaryPrimitives.WriteInt16LittleEndian(header[9..], (short)start.Offset.TotalMinutes);
+        BinaryPrimitives.WriteInt64LittleEndian(header[11..], startCycles);
+        output.Write(header);
+        using (var brotli = new BrotliStream(output, CompressionLevel.Fastest, leaveOpen: true))
+            brotli.Write(state);
+        return output.ToArray();
+    }
+
+    /// <summary>Builds the partner's console from its state. False when it can't: the session is declined.</summary>
+    private bool LoadPartner(Mirror mirror, byte[] payload)
+    {
+        try
+        {
+            if (payload.Length < 19 || payload[0] != MirrorStateVersion)
+                throw new StateException("The other player's state is of another version");
+            var offset = TimeSpan.FromMinutes(BinaryPrimitives.ReadInt16LittleEndian(payload.AsSpan(9)));
+            var start = new DateTimeOffset(BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(1)) + offset.Ticks, offset);
+            long startCycles = BinaryPrimitives.ReadInt64LittleEndian(payload.AsSpan(11));
+            byte[] state = Decompress(payload.AsSpan(19));
+
+            if (_mirrorPartnerFactory?.Invoke() is not (ILinkPort partner and ISaveStates states and IEmulator emulator)
+                || emulator.Family != ConsoleFamily.GameBoyAdvance)
+                throw new StateException("This side can't build the other player's console");
+            // The partner's session clock first, then its state (see TryStartMirror).
+            (partner as ISessionClock)?.UseSessionClock(new SessionClock(start, startCycles, () => partner.Cycles, partner.CyclesPerSecond));
+            states.LoadState(new StateReader(state));
+            lock (_emulation)
+            {
+                mirror.Partner = partner;
+                // The host's console is the parent on both devices; a fresh cable, as its offset isn't in any state.
+                mirror.Cable = IsHost ? new LocalLink(mirror.Own, partner) : new LocalLink(partner, mirror.Own);
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is StateException or InvalidDataException or IOException or InvalidOperationException
+                                       or ArgumentException or NotSupportedException)
+        {
+            Debug.WriteLine($"Mirrored link declined: {ex.Message}");
+            Send(Message.Decline, 0);
+            RevertToClassic();
+            return false;
+        }
+    }
+
+    private static byte[] Decompress(ReadOnlySpan<byte> compressed)
+    {
+        using var brotli = new BrotliStream(new MemoryStream(compressed.ToArray()), CompressionMode.Decompress);
+        var output = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = brotli.Read(buffer)) > 0)
+        {
+            output.Write(buffer, 0, read);
+            if (output.Length > MaxStatePayload * 4L) throw new InvalidDataException("The other player's state is too large");
+        }
+        return output.ToArray();
+    }
+
+    /// <summary>
+    /// The host chooses the input delay and sends it; the joiner takes the host's. Then the first frames' buttons
+    /// (none) go out, and the session can run.
+    /// </summary>
+    private void ChooseDelay(Mirror mirror)
+    {
+        int delay;
+        if (IsHost)
+        {
+            delay = 2;
+            Span<byte> message = [(byte)Message.Delay, (byte)delay];
+            Write(message);
+        }
+        else
+        {
+            delay = Volatile.Read(ref _peerDelay);
+            if (delay is < MinInputDelay or > MaxInputDelay) return; // not here yet
+        }
+        mirror.Delay = delay;
+        // Nobody presses anything in the first frames; sending them says this side is ready.
+        for (int frame = 0; frame < delay; frame++) SendInput(frame, 0);
+        mirror.KnownThrough[OwnPlayer] = delay - 1;
+    }
+
+    /// <summary>A session that never ran a frame is called off: this side's console goes back on the classic cable.</summary>
+    private void RevertToClassic()
+    {
+        EndMirror();
+        _mirrorDeclined = true;
+        lock (_emulation)
+            if (_port is { } port && _state == LinkState.Connected)
+            {
+                port.PlayerId = OwnPlayer;
+                port.Cable = this;
+            }
+    }
+
+    /// <summary>
+    /// Ends the session, if any: the partner's copy is dropped and this side's console, unplugged from the local cable,
+    /// goes back to the host's clock (its cartridge clock doesn't jump) and keeps running alone.
+    /// </summary>
+    private void EndMirror()
+    {
+        lock (_emulation)
+        {
+            if (_mirror is not { } mirror) return;
+            _mirror = null;
+            mirror.Cable?.Disconnect();
+            (mirror.Partner as ISessionClock)?.UseSessionClock(null);
+            (mirror.Own as ISessionClock)?.UseSessionClock(null);
+        }
+        _mirrorDeclined = true;
+    }
+}
