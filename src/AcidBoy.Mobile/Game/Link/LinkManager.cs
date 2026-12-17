@@ -205,7 +205,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         _multicast = null;
     }
 
-    /// <summary>One line for the link page and the pause menu.</summary>
+    /// <summary>One line for the link page and the pause menu; a GBA network link adds its mode and input delay.</summary>
     public string Status
     {
         get
@@ -215,7 +215,8 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
             return net.State switch
             {
                 LinkState.Connected when net.PeerTitle is null => "Connected; saying hello...",
-                LinkState.Connected => $"Linked with {net.PeerTitle} ({net.Description.ToLowerInvariant()})",
+                LinkState.Connected => $"Linked with {net.PeerTitle} ({net.Description.ToLowerInvariant()})"
+                    + (LinkModeText.For(net) is { } mode ? $"; {mode}" : ""),
                 LinkState.Connecting when net.Description == HostingBluetooth => "Waiting for a player over Bluetooth...",
                 LinkState.Connecting when net.IsHost =>
                     $"Waiting for a player on port {net.Port}" + (NetworkLink.LocalAddresses() is { Count: > 0 } ips ? $" (this phone: {string.Join(", ", ips)})" : ""),
