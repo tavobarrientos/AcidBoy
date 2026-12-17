@@ -72,6 +72,10 @@ public sealed partial class NetworkLink
     private bool _mirrorDeclined; // main thread: a session was declined or ended on this connection; it stays classic
     private readonly ConcurrentQueue<long> _probes = new(), _probeReplies = new();
     private int _peerDelay;      // the Delay the host sent (joiner), 0 until then
+    // The bits of a classic word this side's console sent whose answer hasn't come (0: none), under _emulation; and
+    // whether the partner's State began to arrive (read thread), after which it answers no classic word.
+    private byte _awaitingReply;
+    private bool _peerStateStarted;
     private bool _peerDeclined;  // the partner sent Decline
 
     /// <summary>
@@ -273,7 +277,18 @@ public sealed partial class NetworkLink
         byte[] payload;
         lock (_emulation)
         {
-            // Off the classic cable first, so a transfer waiting for the partner finishes as unplugged before the state.
+            // A word this console sent on the classic cable gets its answer first, or the state would hold a transfer
+            // waiting for a partner that the local cable never answers. The partner answers every word it got before
+            // its State, so once that begins, a word still unanswered never reached it: it reads as unplugged.
+            bool peerStarted = Volatile.Read(ref _peerStateStarted); // read first: a reply sent before it is in by then
+            ApplyDue();
+            if (_awaitingReply != 0)
+            {
+                if (!peerStarted) return; // the answer is on its way; next Poll
+                own.SetReply(LinkWord.Idle(_awaitingReply));
+                _awaitingReply = 0;
+            }
+            // Off the classic cable, so a transfer waiting for the partner finishes as unplugged before the state.
             own.Disconnect(this);
             _mirror = new Mirror(own);
             ApplyDue(); // drops the classic link's words still in flight

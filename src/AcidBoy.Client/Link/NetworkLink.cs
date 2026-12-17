@@ -724,7 +724,11 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
             SendReply(_port?.Receive(transfer.Word) ?? LinkWord.Idle(transfer.Word.Bits));
         }
         long pendingReply = Interlocked.Exchange(ref _pendingReply, -1);
-        if (pendingReply >= 0) _port?.SetReply(Unpack(pendingReply));
+        if (pendingReply >= 0)
+        {
+            _awaitingReply = 0;
+            _port?.SetReply(Unpack(pendingReply));
+        }
     }
 
     /// <summary>Raises the partner's clock; it only moves forward.</summary>
@@ -801,6 +805,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     {
         long time = _localTime + (_running is { } port ? port.Cycles - _sliceStart : 0);
         _lastUse = time;
+        _awaitingReply = data.Bits;
         Span<byte> message = stackalloc byte[14];
         message[0] = (byte)Message.Transfer;
         BinaryPrimitives.WriteInt64LittleEndian(message[1..], time);
@@ -883,6 +888,11 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         {
             Poll();
             if (_state != LinkState.Connected) break;
+            if (_mirror is not null)
+            {
+                Stalled = true; // a mirrored session started in Poll: the console stays where its state was taken
+                break;
+            }
 
             long allowed, untilTransfer;
             lock (_emulation)
@@ -1002,6 +1012,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         if (total is 0 or > MaxStatePayload || length > MaxStateMessage - StateHeader)
             throw new InvalidDataException("The other player sent a state that is too large");
         if (offset == 0) (_stateIncoming, _stateReceived) = (new byte[total], 0);
+        Volatile.Write(ref _peerStateStarted, true);
         if (_stateIncoming is null || _stateIncoming.Length != total || offset != _stateReceived || length > total - offset)
             throw new InvalidDataException("The other player's state arrived out of order");
         ReadExactly(stream, _stateIncoming.AsSpan(_stateReceived, length));

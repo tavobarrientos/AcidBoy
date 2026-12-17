@@ -229,6 +229,44 @@ public class MirroredLinkTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    public void A_Session_That_Starts_While_Words_Cross_The_Classic_Link_Starts_From_A_Clean_Point(int oneWayMs)
+    {
+        // The apps run classic frames until they see the mode change, so the session starts inside Run's Poll, often
+        // while the parent waits for the answer to a word.
+        var (a, b) = oneWayMs == 0 ? ((Stream, Stream))DuplexStream.CreatePair() : LatencyStream.CreatePair(TimeSpan.FromMilliseconds(oneWayMs));
+        var (host, join, parent, child) = Linked(a, b, Sender());
+        host.AllowMirroring = join.AllowMirroring = false;
+        using (host)
+        using (join)
+        {
+            WaitFor(() => parent.Cable == host && child.Cable == join, host, join);
+            var clock = Stopwatch.StartNew();
+            var sides = new (NetworkLink Link, GameBoyAdvance Gba)[] { (host, parent), (join, child) };
+            Parallel.For(0, 2, i =>
+            {
+                var (link, gba) = sides[i];
+                while (!link.MirrorReady && clock.ElapsedMilliseconds < 10_000)
+                {
+                    if (clock.ElapsedMilliseconds > 300) link.AllowMirroring = true; // words are flowing by now
+                    if (link.Mode == LinkMode.Classic) LinkStepping.RunNetworkFrame(link, gba, 2, out _);
+                    else link.Poll();
+                }
+            });
+            Assert.True(host.MirrorReady && join.MirrorReady, "no session started");
+            Assert.Equal(StateHash.Of(child), StateHash.Of((ISaveStates)host.MirrorPartner!));
+            Assert.Equal(StateHash.Of(parent), StateHash.Of((ISaveStates)join.MirrorPartner!));
+
+            long words = parent.TransferRequests;
+            RunMirrored(host, join, 60);
+            Assert.True(parent.TransferRequests - words > 60 * 3, $"only {parent.TransferRequests - words} words: waiting {parent.WaitingForLink}");
+            Assert.Equal(StateHash.Of(parent), StateHash.Of((ISaveStates)join.MirrorPartner!));
+            Assert.Equal(StateHash.Of(child), StateHash.Of((ISaveStates)host.MirrorPartner!));
+        }
+    }
+
     [Fact]
     public void A_State_That_Will_Not_Load_Leaves_Both_Sides_On_The_Classic_Link()
     {
