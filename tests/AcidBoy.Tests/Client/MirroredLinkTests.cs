@@ -228,6 +228,28 @@ public class MirroredLinkTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void One_Slow_Round_Trip_Among_The_Probes_Raises_The_Input_Delay()
+    {
+        // 5 ms each way, but the joiner's fifth probe answer (type 14, a 9-byte message) takes 100 ms more: a Wi-Fi
+        // spike. Taking the fastest round trip would give 2 frames, and every such spike would stall the game.
+        var (rawA, rawB) = DuplexStream.CreatePair();
+        int answers = 0;
+        var a = new LatencyStream(rawA, TimeSpan.FromMilliseconds(5));
+        var b = new LatencyStream(rawB, TimeSpan.FromMilliseconds(5),
+            data => data is [14, ..] && data.Length == 9 && Interlocked.Increment(ref answers) == 5 ? TimeSpan.FromMilliseconds(100) : TimeSpan.Zero);
+        var (host, join, _, _) = Linked(a, b);
+        using (host)
+        using (join)
+        {
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join, 10_000);
+            Assert.Equal(NetworkLink.Probes, Volatile.Read(ref answers));
+            // At least 110 ms: 55 ms one way is 4 frames, plus one.
+            Assert.InRange(host.InputDelay, 5, NetworkLink.MaxInputDelay);
+            Assert.Equal(host.InputDelay, join.InputDelay);
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(20)]

@@ -28,8 +28,11 @@ public sealed partial class NetworkLink
     /// <summary>Version of the <c>State</c> payload a mirrored session starts with.</summary>
     private const byte MirrorStateVersion = 1;
 
-    /// <summary>Round trips the host measures before choosing the input delay (it takes the shortest).</summary>
-    private const int Probes = 3;
+    /// <summary>
+    /// Round trips the host measures before choosing the input delay. It takes the slowest: on Wi-Fi a round trip of a
+    /// few milliseconds can spike past 70, and a delay chosen from the fastest makes every spike stall the game.
+    /// </summary>
+    internal const int Probes = 10;
 
     /// <summary>The input delay's bounds, in frames.</summary>
     internal const int MinInputDelay = 1, MaxInputDelay = 8;
@@ -65,7 +68,7 @@ public sealed partial class NetworkLink
         // The host's round trip measurements.
         public long ProbeSentAt;
         public int ProbesDone;
-        public long BestRoundTrip = long.MaxValue;
+        public long WorstRoundTrip;
     }
 
     private volatile Mirror? _mirror;
@@ -367,7 +370,8 @@ public sealed partial class NetworkLink
     }
 
     /// <summary>
-    /// The host measures <see cref="Probes"/> round trips one after the other and sends the delay; the joiner takes the
+    /// The host measures <see cref="Probes"/> round trips one after the other, chooses the delay from the slowest and
+    /// sends it; the joiner takes the
     /// host's. Then the first frames' buttons (none) go out, and the session can run.
     /// </summary>
     private void ChooseDelay(Mirror mirror)
@@ -378,7 +382,7 @@ public sealed partial class NetworkLink
             while (_probeReplies.TryDequeue(out long stamp))
                 if (stamp == mirror.ProbeSentAt)
                 {
-                    mirror.BestRoundTrip = Math.Min(mirror.BestRoundTrip, Stopwatch.GetTimestamp() - stamp);
+                    mirror.WorstRoundTrip = Math.Max(mirror.WorstRoundTrip, Stopwatch.GetTimestamp() - stamp);
                     mirror.ProbesDone++;
                     mirror.ProbeSentAt = 0;
                 }
@@ -391,7 +395,7 @@ public sealed partial class NetworkLink
                 }
                 return;
             }
-            delay = DelayFor(TimeSpan.FromSeconds((double)mirror.BestRoundTrip / Stopwatch.Frequency), mirror.Own);
+            delay = DelayFor(TimeSpan.FromSeconds((double)mirror.WorstRoundTrip / Stopwatch.Frequency), mirror.Own);
             Span<byte> message = [(byte)Message.Delay, (byte)delay];
             Write(message);
         }
