@@ -60,7 +60,11 @@ tried in that order; both apps load ROMs through it.
   `Gamepads.ShouldersAreButtons`, set by `PlayPage`; the platform code reports raw shoulders/trigger. Touch L/R appear only
   on games with L/R (generated layout, or a skin's `l`/`r` elements).
 - **Optional capabilities** are small interfaces a core implements or not, tested with `is`:
-  `IHasMonochromePalette`, `IHasBorder` (SGB border), `IMemoryInspector` (`Peek`, for automation), `ISaveStates`.
+  `IHasMonochromePalette`, `IHasBorder` (SGB border), `IMemoryInspector` (`Peek`, for automation), `ISaveStates`,
+  `ISessionClock` (`UseSessionClock(SessionClock?)`: the cartridge clock follows a `SessionClock`, a `TimeProvider`
+  from a start time plus the console's emulated cycles, or the host again with null; never a jump).
+- **`StateHash.Of(ISaveStates)`:** FNV-1a over the state with `StateWriter.ForHash` set, which leaves out the host's
+  sound output (resampler phase, high-pass filter), so a mirrored link's two devices hash the same at any sample rate.
 - **Save states (`ISaveStates`):** `SaveState(StateWriter)` / `LoadState(StateReader)`, between frames. The state is
   a tree of chunks (4-character tag, `uint16` version, `uint32` length, then fields and child chunks), little-endian,
   no reflection. `StateReader.OpenChunk(tag, maxVersion)` finds a chunk among its siblings, refuses a newer version,
@@ -192,7 +196,10 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
   the cartridge's `RtcClock` so it outlives Reset, and saved after the chip in the `.sav` as mGBA's 16-byte RTC footer). `GbaCartridge.HasRtc`: `SIIRTC_V`, or game codes AXV/AXP/BPE and BPR/BPG (for ROM hacks).
 - **Save states:** `GameBoyAdvance` implements `ISaveStates`. A component's state lives in its Save/Load; adding a
   field means adding it there and bumping that chunk's version. States restore in place (scheduled events included),
-  never by replaying IO writes.
+  never by replaying IO writes. A console restored from its state must run bit-identically to the original (mirrored
+  links depend on it; `RestoreEquivalenceTests`, `MirroredPairTests`): anything that changes what a game does belongs
+  in the state (held buttons are, `KEYS` v2; a reply already received mid-word is, `SIO ` v2). Clock order: switch a
+  console to its session clock before saving, and a fresh copy to the same clock before loading.
 - **Serial port (`Sio`, GBATEK "GBA Communication Ports"):** SIODATA32/SIOMULTI0-3, SIOCNT, SIOMLT_SEND/SIODATA8 and
   RCNT; Normal 8/32 (internal clock 256 KHz / 2 MHz, external clock armed as `Listening`) and Multiplayer with two
   players (0xFFFF for units 2-3; 36 bits at the baud rate). The master calls `Cable.TransferStarted` last (a local
@@ -214,7 +221,8 @@ in-game save and CONTINUE). Page: `docs/emulator/gba-core.md`.
 Platform-free code used by both apps, with no packages: `Emulators.Default` (the `EmulatorFactory` with every core: Game Boy, then Game Boy Advance), `GbaBiosFile` (the optional GBA BIOS:
 `Validate` checks only the size, 16 KB, never hashes; `Resolve` gives the path to pass, or null for the built-in HLE BIOS with a message the
 app shows once; `InstallAsync` copies a picked stream), `EmulatorSession` (a ROM plus its save, loaded through the factory; a file path puts the
-`.sav` next to the ROM, a byte array takes an explicit save path), `GameLibrary` (the mobile app's ROM copies, saves and
+`.sav` next to the ROM, a byte array takes an explicit save path; `CreateCopy()` gives a fresh console of the same
+game that never writes a file, for a mirrored link's partner), `GameLibrary` (the mobile app's ROM copies, saves and
 `library.json`, keyed by SHA-1, with play time and No-Intro names; a copy is `roms/<sha1><ext>` with the media's
 `RomExtension` kept in `GameEntry.RomExtension`, null meaning `.gb` for older libraries; takes an optional
 `EmulatorFactory`; `StatesFolder(game)` is `states/<sha1>/`, deleted by `Remove`), `GameDatabase` (looks games up by SHA-1 in libretro's
@@ -241,7 +249,8 @@ both apps use, on any `ILinkPort`: `NetworkLink`, `LinkStepping` (the local 8-sl
 console's `CyclesPerFrame`; `MaxLead(internet, cyclesPerFrame)`), `LinkDiscovery` (UDP 5739 LAN
 search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `EmulatorHost` runs a linked second game of the
 same family (`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
-its lock, and keeps polling it every 16 ms while paused. The mobile app offers the
+its lock, and keeps polling it every 16 ms while paused. A mirrored `NetworkLink` (`Mode`, below) runs through
+`RunMirroredFrame` there, showing and playing only its own console. The mobile app offers the
 desktop's settings, except window and remapping ones; a setting added to one app belongs in the other too.
 `AttachNetwork(link, frameDone)` takes an optional per-frame hook (`Action<IEmulator>`), run on the emulation thread after each lockstep frame
 while that link is plugged in (the mobile app's online result tracking). Its tests live in
@@ -320,9 +329,17 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 - **`NetworkLink`** (in `AcidBoy.Client/Link`, globally imported) is a BGB-style lockstep over TCP (default port 5738):
   - Each side runs slices of 1/8 frame and reports `Time`. It may not run more than `MaxLead` cycles ahead of its peer.
     Slices, leads and the idle second come from the attached port's `CyclesPerFrame`/`CyclesPerSecond`.
-  - The message format is versioned by `ProtocolVersion` (6: `Hello` carries the console family, mixing families is
-    refused; `Transfer`/`Reply` carry a `LinkWord`). Bump it when the wire format changes. `Host`/`Join`/`Connect`
-    take the game's family; the host is player 0.
+  - The message format is versioned by `ProtocolVersion` (7: `Hello` carries the console family, mixing families is
+    refused, and a flags byte offering a mirrored link; `Transfer`/`Reply` carry a `LinkWord`). Bump it when the wire
+    format changes. `Host`/`Join`/`Connect` take the game's family; the host is player 0. Each link reads on its own
+    thread.
+  - **Mirrored links** (`LinkMode.Mirrored`, `NetworkLink.Mirror.cs`): when both sides offer it (`AllowMirroring`,
+    the "Network link" setting, plus a `MirrorPartnerFactory`, which `EmulatorSession.CreateCopy` supplies) and run the
+    same GBA ROM, each side sends its console's state (Brotli, `State` chunks of 16 KB at most) and runs both consoles
+    on a fresh `LocalLink` (host = parent), exchanging only buttons `InputDelay` frames ahead (the host picks it from
+    probed round trips, 1-8). `StateHash`es every 60 frames; a mismatch closes the link with `OutOfStep`. A partner
+    whose `LoadState` fails sends `Decline` and both stay classic. A reset or another game ends a mirrored link.
+    Otherwise the link is classic (the per-word lockstep above). `LinkModeText` gives the status text for both apps.
   - `Poll()` must run every loop iteration, even while paused or in a menu.
 - **`Input/`** abstracts controllers behind `IInputBackend`/`IGamepad`:
   - `SdlInput` is the primary backend and `RaylibInput` the fallback when SDL3 fails to load.
