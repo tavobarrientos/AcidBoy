@@ -848,6 +848,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         if (_state == LinkState.Closed && !_closedHandled)
         {
             _closedHandled = true;
+            CheckLastHashes();
             EndMirror();
             lock (_emulation) _port?.Disconnect(this);
             Closed?.Invoke(this);
