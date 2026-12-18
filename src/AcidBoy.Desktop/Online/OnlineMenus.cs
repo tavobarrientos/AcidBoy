@@ -583,7 +583,11 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
                         menu.Pop();
                     },
                 });
-        });
+        })
+        {
+            // A turned-off item can't be selected, so its hint never shows: the reason goes under the title.
+            Status = () => GameProblem(GameOf(player.Id)) is { } problem ? $"Can't challenge: {problem}" : null,
+        };
         return screen;
     }
 
@@ -824,7 +828,9 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             });
         })
         {
-            Status = () => $"{challenge.From.DisplayName} wants to link{game}",
+            Status = () => GameProblem(challenge.FromGame) is { } problem
+                ? $"{challenge.From.DisplayName} wants to link{game}. {problem}"
+                : $"{challenge.From.DisplayName} wants to link{game}",
             CloseWhen = () => client.IncomingChallenges.All(c => c.ChallengeId != challenge.ChallengeId),
         };
     }
