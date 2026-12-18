@@ -1028,12 +1028,18 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         int length = BinaryPrimitives.ReadUInt16LittleEndian(buffer[8..]);
         if (total is 0 or > MaxStatePayload || length > MaxStateMessage - StateHeader)
             throw new InvalidDataException("The other player sent a state that is too large");
-        if (offset == 0) (_stateIncoming, _stateReceived) = (new byte[total], 0);
+        if (offset == 0)
+        {
+            (_stateIncoming, _stateReceived) = (new byte[total], 0);
+            Interlocked.Exchange(ref _stateReceivedBytes, 0);
+            Interlocked.Exchange(ref _stateReceiveTotal, total);
+        }
         Volatile.Write(ref _peerStateStarted, true);
         if (_stateIncoming is null || _stateIncoming.Length != total || offset != _stateReceived || length > total - offset)
             throw new InvalidDataException("The other player's state arrived out of order");
         ReadExactly(stream, _stateIncoming.AsSpan(_stateReceived, length));
         _stateReceived += length;
+        Interlocked.Exchange(ref _stateReceivedBytes, _stateReceived);
         if (_stateReceived < total) return;
         _statesComplete.Enqueue(_stateIncoming);
         _stateIncoming = null;
@@ -1053,6 +1059,8 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         var message = new byte[MaxStateMessage];
         message[0] = (byte)Message.State;
         BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(1), (uint)payload.Length);
+        Interlocked.Exchange(ref _stateSent, 0);
+        Interlocked.Exchange(ref _stateSendTotal, payload.Length);
         for (int offset = 0; offset < payload.Length && _state == LinkState.Connected;)
         {
             int length = Math.Min(payload.Length - offset, MaxStateMessage - StateHeader);
@@ -1061,6 +1069,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
             payload.Slice(offset, length).CopyTo(message.AsSpan(StateHeader));
             Write(message.AsSpan(0, StateHeader + length));
             offset += length;
+            Interlocked.Exchange(ref _stateSent, offset);
         }
     }
 

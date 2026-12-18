@@ -108,9 +108,27 @@ public sealed partial class NetworkLink
 
     /// <summary>
     /// How far a mirrored session's start has come, 0 to 1: the console states sent and received out of their total
-    /// (1 once the session runs, 0 when there is none).
+    /// (1 once the session runs, 0 when there is none). Until the partner's state begins to arrive it counts as the size
+    /// of this side's; the bytes all moved, it stays just under 1 while the host measures round trips. Any thread may
+    /// read it.
     /// </summary>
-    public double MirrorStartProgress => 0;
+    public double MirrorStartProgress
+    {
+        get
+        {
+            if (_mirror is not { } mirror) return 0;
+            if (mirror is { Partner: not null, Delay: > 0 }) return 1;
+            long sendTotal = Interlocked.Read(ref _stateSendTotal), receiveTotal = Interlocked.Read(ref _stateReceiveTotal);
+            long total = sendTotal + (receiveTotal > 0 ? receiveTotal : sendTotal);
+            if (total == 0) return 0;
+            double moved = Interlocked.Read(ref _stateSent) + Interlocked.Read(ref _stateReceivedBytes);
+            return Math.Min(moved / total, 0.99);
+        }
+    }
+
+    // The State payload's bytes this side sent and their total (the sending thread), and those received of the
+    // partner's (the read thread), for MirrorStartProgress.
+    private long _stateSent, _stateSendTotal, _stateReceivedBytes, _stateReceiveTotal;
 
     private sealed class Mirror(ILinkPort own)
     {
