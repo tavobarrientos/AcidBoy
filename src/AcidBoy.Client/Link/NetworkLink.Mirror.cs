@@ -53,7 +53,7 @@ public sealed partial class NetworkLink
     public const string NeedsSameGame = "Online and Bluetooth GBA links need the same game on both sides";
 
     /// <summary>The error a link that requires mirroring closes with when a side couldn't start the mirrored session.</summary>
-    public const string MirrorDeclined = "The other player's game couldn't load your game's state";
+    public const string MirrorDeclined = "The fast link couldn't start on one of the two devices";
 
     /// <summary>
     /// Whether a GBA link must be mirrored (online and Bluetooth links, where a classic link would crawl): this side
@@ -99,8 +99,12 @@ public sealed partial class NetworkLink
     /// </summary>
     private void ExplainRequiredClose()
     {
-        if (RequiresMirror && _mirror is null && CanMirror() == false) _error = NeedsSameGame;
+        if (!RequiresMirror) return;
+        if (_declineSent || Volatile.Read(ref _peerDeclined)) _error = MirrorDeclined;
+        else if (_mirror is null && CanMirror() == false) _error = NeedsSameGame;
     }
+
+    private bool _declineSent; // main thread: this side sent Decline
 
     /// <summary>
     /// How far a mirrored session's start has come, 0 to 1: the console states sent and received out of their total
@@ -301,8 +305,10 @@ public sealed partial class NetworkLink
                 {
                     Send(Message.Decline, 0);
                     declined = true;
+                    _declineSent = true;
                 }
             if (Volatile.Read(ref _peerDeclined)) _mirrorDeclined = true;
+            if (RequiresMirror && _mirrorDeclined | declined) RevertToClassic(); // closes the link
             return;
         }
         if (Volatile.Read(ref _peerDeclined))
@@ -416,6 +422,7 @@ public sealed partial class NetworkLink
         {
             Debug.WriteLine($"Mirrored link declined: {ex.Message}");
             Send(Message.Decline, 0);
+            _declineSent = true;
             RevertToClassic();
             return false;
         }
@@ -495,11 +502,21 @@ public sealed partial class NetworkLink
         Write(message);
     }
 
-    /// <summary>A session that never ran a frame is called off: this side's console goes back on the classic cable.</summary>
+    /// <summary>
+    /// A session that never ran a frame is called off: this side's console goes back on the classic cable, or, on a
+    /// link that requires mirroring, the link closes with <see cref="MirrorDeclined"/>.
+    /// </summary>
     private void RevertToClassic()
     {
+        bool required = RequiresMirror; // before EndMirror: the family is the attached console's
         EndMirror();
         _mirrorDeclined = true;
+        if (required)
+        {
+            _error ??= MirrorDeclined;
+            Close();
+            return;
+        }
         lock (_emulation)
             if (_port is { } port && _state == LinkState.Connected)
             {
