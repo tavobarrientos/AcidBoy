@@ -69,11 +69,11 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// <c>Transfer</c> and <c>Reply</c> carry a <see cref="LinkWord"/> (u32 data, u8 bits: 8, 16 or 32) instead of a
     /// byte; <c>Time</c> and <c>Lead</c> count the console's own cycles (Game Boy dots as before). <c>Hello</c> is sent
     /// again when a console of a family not announced yet is attached.
-    /// 7: mirrored links. <c>Hello</c> carries a flags byte after the family (bit 0: this side offers a mirrored link;
-    /// bit 1: a console is attached)
+    /// 7: mirrored links. <c>Hello</c> carries a flags byte after the family (bit 0: this side offers a mirrored link)
     /// and is sent again whenever the flags change. <c>State</c> carries a mirrored link's start in chunks, <c>Input</c>
     /// a player's buttons for a frame and <c>Hash</c> both consoles' state hashes after a frame.
-    /// 8: the input delay goes up to 12 frames (a <c>Delay</c> above 8 would leave a protocol 7 joiner waiting).
+    /// 8: the input delay goes up to 12 frames (a <c>Delay</c> above 8 would leave a protocol 7 joiner waiting);
+    /// <c>Hello</c>'s flags bit 1: a console is attached.
     /// <para>
     /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 flags][u8 n][n bytes UTF-8
     /// title][20 bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
