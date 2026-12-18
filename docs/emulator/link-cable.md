@@ -7,8 +7,8 @@ AcidBoy links two Game Boys, or two Game Boy Advances, for trading, battles and 
 | Two games in one window | Desktop: Menu → Link cable → Two games in this window | `LocalLink` (`AcidBoy.GB.Link`) |
 | Two games on one phone | Mobile: Pause → Link cable → Two games on this phone | `LocalLink` in `EmulatorHost` |
 | Direct network | Menu → Link cable → Host / Find / Join (TCP, port 5738); phones and computers mix | `NetworkLink` over TCP |
-| Bluetooth | Mobile: Pause → Link cable → Host / Find a phone over Bluetooth (Game Boy games only) | `NetworkLink` over Bluetooth LE |
-| AcidBoy Online | Desktop: Menu → Online; mobile: Pause → Online. Challenge a player in the lobby (Game Boy games only) | `NetworkLink` over the server's WebSocket relay |
+| Bluetooth | Mobile: Pause → Link cable → Host / Find a phone over Bluetooth (GBA games: the same game on both phones, fast link only) | `NetworkLink` over Bluetooth LE |
+| AcidBoy Online | Desktop: Menu → Online; mobile: Pause → Online. Challenge a player in the lobby (GBA games: the same game on both sides, fast link only) | `NetworkLink` over the server's WebSocket relay |
 
 Both ends must be the same console family: a Game Boy (or Game Boy Color) game links with a Game Boy game, a Game
 Boy Advance game with a Game Boy Advance game. Two players at most.
@@ -52,7 +52,8 @@ speed needs round trips of about 2 ms or less: a phone linked to a desktop throu
 per word and ran at full speed, while a phone on Wi-Fi reaching the desktop through a router measured about 18 ms per
 word, and the Cable Club crawled at 3 frames a second. That is why two copies of the same GBA game link
 [mirrored](#mirrored-links-the-same-gba-game): latency then costs input lag, not speed. Different GBA games still
-link classic. AcidBoy Online and Bluetooth stay Game Boy-only for now.
+link classic over a direct network link. AcidBoy Online and Bluetooth link GBA games only mirrored
+([links that require mirroring](#links-that-require-mirroring)).
 
 ## Two games in one window
 
@@ -170,7 +171,8 @@ the link is **classic**: the per-word lockstep above, unchanged. Game Boy links 
    devices join the two consoles on a fresh `LocalLink`, the host's console as the parent (player 0).
 4. The host measures ten round trips (`Probe`/`ProbeReply`, one after another), chooses the **input delay** D from
    the slowest and sends it (`Delay`); the joiner uses the host's value. D is the frames a message takes one way,
-   rounded up, plus one, between 1 and 8: 3 at 20 ms one way, 6 at 80 ms, 8 at 150 ms. The slowest, not the fastest:
+   rounded up, plus one, between 1 and 12: 3 at 20 ms one way, 6 at 80 ms, 10 at 150 ms, 12 from about 185 ms. The
+   cap is 12 because a relay adds up to about 200 ms one way. The slowest, not the fastest:
    a phone on Wi-Fi measured 3 ms round trips at best but spikes to 77 ms, and with D from the fastest (2 frames)
    every spike stalled the game (a Cable Club battle ran at 55.8 fps). Probe answers wait for the joiner's next
    `Poll`, so D can come out a frame above the formula (7 at 80 ms in the tests).
@@ -184,9 +186,16 @@ arrive, so both sides go back to the classic link and stay classic on that conne
 frame; a retry keeps them), waits up to 8 ms for the partner's buttons for frame F, then runs both consoles one
 frame with `LinkStepping.RunLocalFrame`, each with its player's buttons, and drops the hidden console's sound. It
 returns false when it had to wait: nothing ran (`Stalled`). The buttons for a frame must arrive within D frames of
-being sent, so a link keeps full speed while the one-way latency is under D frames: with D at most 8, up to about
-130 ms one way. Unpaced, in-memory tests of a Multiplayer program run 120 frames at about 175 frames a second with
-20 ms each way and 97 with 80 ms, but only 56 with 150 ms, below the GBA's 59.7 (classic: 5, 1.3 and 0.7).
+being sent, so a link keeps full speed while the one-way latency is under D frames: with D at most 12, up to about
+200 ms one way. Beyond that each side runs at most 2 x 12 frames per round trip: 48 frames a second at 250 ms one
+way, 80% of full speed. Unpaced, in-memory tests of a Multiplayer program run 120 frames at about 175 frames a second
+with 20 ms each way and 97 with 80 ms (classic: 5 and 1.3).
+
+**Start progress.** `MirrorStartProgress` goes from 0 to 1 while the session starts: the bytes of both states sent
+and received out of their total. It is 1 once frames run and 0 with no session. `LinkModeText.For(link)` shows it as
+"Starting fast link... 45%". The state goes out from a thread of its own, in 2 KB chunks, so the app's thread never
+waits on a slow stream (a 66 KB state at 20 KB/s held a `Poll` for 3.3 s before); the probes, the delay and the first
+buttons follow it.
 
 **Time sync.** Each `Input` also says how far ahead of its partner the sender seems (its frame minus the frame the
 partner ran when it sent its last buttons). Both sides see the same value when in step; a side ahead by a frame or
@@ -203,6 +212,21 @@ game while mirrored therefore closes the link. While mirrored, the cartridge clo
 that ran below full speed leaves it behind real time by the time lost (about 7 seconds over a Cable Club battle at
 150 ms one way, none at Wi-Fi latencies), and it stays that much behind afterwards.
 
+### Links that require mirroring
+
+Online and over Bluetooth a classic GBA link would run at 1 to 3 frames a second, so both apps set
+`RequireMirroring` on both ends of those links. Then, on a GBA link (Game Boy links ignore it):
+- The side always offers mirroring, even with the "Classic only" setting (`AllowMirroring` off). It still needs a
+  `MirrorPartnerFactory`. Set both before attaching the console.
+- The classic lockstep never runs: until the session starts, `Run` runs nothing and reports `Stalled`.
+- Once both sides announced their game (bit 1 of `Hello`'s flags: a console is attached), each checks the same
+  facts: the same ROM, and both offer mirroring. If not, both close with `NetworkLink.NeedsSameGame`, "Online and
+  Bluetooth GBA links need the same game on both sides".
+- A `Decline` closes both sides with `NetworkLink.MirrorDeclined`, "The fast link couldn't start on one of the two
+  devices", instead of going back to classic.
+
+A side that finds the partner already gone checks the same facts, so both players see the same reason.
+
 **Privacy.** The partner's copy is an in-memory console with a cartridge of its own and no save path: it never writes
 a `.sav`, a state, a screenshot or a cover. Save states stay off while linked, as before.
 
@@ -212,14 +236,14 @@ behaviour between versions (the protocol version doesn't change with it) makes t
 link as out of step. The apps both use 48,000 Hz sound, and `StateHash` leaves the audio
 resampler out anyway.
 
-### Wire protocol (version 7)
+### Wire protocol (version 8)
 
 Each message is a type byte followed by its payload. Integers are little-endian. Times and leads are in the
 console's own cycles (Game Boy dots, GBA cycles). A word is `u32` data then `u8` bits (8, 16 or 32).
 
 | Type | Message | Payload | Sent when |
 |---|---|---|---|
-| 1 | `Hello` | `u16 version`, `u8` family (0 Game Boy, 1 Game Boy Advance, 0xFF no game yet), `u8` flags (bit 0: offers a mirrored link), `u8 length`, UTF-8 game title, 20-byte ROM SHA-1 (zeros without a game) | On connect, and again when the family or flags change |
+| 1 | `Hello` | `u16 version`, `u8` family (0 Game Boy, 1 Game Boy Advance, 0xFF no game yet), `u8` flags (bit 0: offers a mirrored link; bit 1: a console is attached), `u8 length`, UTF-8 game title, 20-byte ROM SHA-1 (zeros without a game) | On connect, and again when the family or flags change |
 | 2 | `Time` | `i64` cycles emulated | After every slice |
 | 3 | `Transfer` | `i64` emulated time the transfer started, word | The master starts a transfer |
 | 4 | `Reply` | word | Answer to a `Transfer` |
@@ -255,6 +279,7 @@ needs no change: `Bye` is still the lone byte 5.
 | 5 | `Lead`: both sides run with the larger lead. `InUse`: the games run freely until both use the cable |
 | 6 | Any console: `Hello` carries the family; `Transfer` and `Reply` carry a word (`u32` + bits); `Time` and `Lead` count the console's own cycles |
 | 7 | Mirrored links: `Hello` carries flags; `State`, `Input`, `Hash`, `Probe`, `ProbeReply`, `Delay` and `Decline` |
+| 8 | The input delay goes up to 12 frames (a version 7 joiner would wait forever on a `Delay` above 8) |
 
 ### Liveness
 
