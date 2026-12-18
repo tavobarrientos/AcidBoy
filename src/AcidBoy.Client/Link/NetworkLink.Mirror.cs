@@ -49,6 +49,26 @@ public sealed partial class NetworkLink
     /// <summary>The error a link closes with when the two devices' consoles differ.</summary>
     internal const string OutOfStep = "The two games went out of step";
 
+    /// <summary>The error a link that requires mirroring closes with when the two sides run different games.</summary>
+    public const string NeedsSameGame = "Online and Bluetooth GBA links need the same game on both sides";
+
+    /// <summary>The error a link that requires mirroring closes with when a side couldn't start the mirrored session.</summary>
+    public const string MirrorDeclined = "The other player's game couldn't load your game's state";
+
+    /// <summary>
+    /// Whether a GBA link must be mirrored (online and Bluetooth links, where a classic link would crawl): this side
+    /// always offers mirroring, the classic lockstep never runs, and the link closes with <see cref="NeedsSameGame"/> or
+    /// <see cref="MirrorDeclined"/> when a mirrored session can't start. Game Boy links ignore it. Set before
+    /// connecting.
+    /// </summary>
+    public bool RequireMirroring { get; set; }
+
+    /// <summary>
+    /// How far a mirrored session's start has come, 0 to 1: the console states sent and received out of their total
+    /// (1 once the session runs, 0 when there is none).
+    /// </summary>
+    public double MirrorStartProgress => 0;
+
     private sealed class Mirror(ILinkPort own)
     {
         public readonly ILinkPort Own = own;
