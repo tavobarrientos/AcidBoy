@@ -70,6 +70,8 @@ Settings from before the server list carry over: the old server and its sign-in 
 - **Players:** the screen lists the players in your channel or room with their loaded game and status (Linked).
 - **Player actions:** pick a player to **Challenge to link**, **Add friend**, **Invite to my room** (friends) or remove them.
 - **Restriction while linked:** you can't challenge while you are linked; unplug first.
+- **Game Boy Advance games:** with a GBA game loaded, you can challenge only players who show the same game (the
+  same ROM, by its SHA-1). For anyone else, **Challenge to link** is off and says why.
 
 <table>
   <tr>
@@ -83,6 +85,19 @@ Settings from before the server list carry over: the old server and its sign-in 
 1. The challenged player gets a pop-up: "X (POKEMON RED) wants to link with you", **Y** accepts and **N** declines.
 2. It expires after 30 seconds.
 3. On accept, both emulators plug their cable into the server's relay and the link starts. Online links always use the Internet sync setting.
+4. With a GBA game loaded, a challenge from a player with another game (or none) is declined at once. A pop-up gives
+   the reason: "Game Boy Advance games link online only with the same game".
+
+### Game Boy Advance matches
+
+An online GBA match is always a fast (mirrored) link, whatever the **Network link** setting says:
+- **Same game:** both players need the exact same ROM. If the games differ, or the other side can't load your
+  game's state, the link closes and says why.
+- **Start:** each side sends its console's state through the relay. The link status shows the progress.
+- **Input delay:** both sides then run both games, and only button presses travel. The delay (1 to 8 frames) comes
+  from the slowest of ten round trips. The corner indicator shows "Fast link, input delay N frames".
+- **Loading a game** during the match unplugs the cable.
+- **No results yet:** GBA matches appear in the match history, with no rounds, score or leaderboard entries.
 
 <table>
   <tr>
