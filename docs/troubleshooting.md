@@ -33,7 +33,12 @@
 | "X is in the menu; waiting..." / "X paused the game" | The other player opened the menu or paused; linked games run together. The chat (**T**) doesn't pause |
 | "X is not responding (Ns)" | No message from the other emulator for 4 s or more (frozen window, network problem). After 20 s the link closes on its own |
 | One side shows "Linked" and the other doesn't | Check both consoles' `link:` lines and the server's `Match … ended` line; they show who unplugged and why |
-| Game freezes or shows garbage in a link menu (e.g. Pokémon's "PLEASE WAIT!") | Make sure both players run the same AcidBoy version (link protocol 5; an older one is refused with a message). Don't reset or reload a game while linked |
+| Game freezes or shows garbage in a link menu (e.g. Pokémon's "PLEASE WAIT!") | Make sure both players run the same AcidBoy version (link protocol 8; another version is refused with a message). Don't reset or reload a game while linked |
+| "Online and Bluetooth GBA links need the same game on both sides" | Online and over Bluetooth, Game Boy Advance games link only as a fast link, which needs the exact same ROM on both sides (Ruby with Emerald doesn't count). Load the same game, or link over LAN/Wi-Fi, where different games link in classic mode |
+| "The fast link couldn't start on one of the two devices" | One side couldn't load the other's game state, for example after a failed copy of the ROM. Check both sides run the same ROM file and the same AcidBoy version, then link again |
+| "Starting fast link... N%" for several seconds | Both games' states are being sent. Over Bluetooth this takes a few seconds; the games stay frozen until it ends |
+| "The two games went out of step" | A fast link checks both devices' games every second, and they differed. The link closes and each player keeps their own game. Link again; if it keeps happening, note the game and where, and report it |
+| Challenge to link is grayed out on a GBA game | Your game is a Game Boy Advance game and theirs is a different game (or none). Both players need the same GBA game |
 | "The other player runs an incompatible AcidBoy" | Different link protocol versions; update both |
 | Direct link: "Connection refused" | The host isn't hosting, a firewall blocks port 5738, or the port isn't forwarded. Use AcidBoy Online instead to avoid port forwarding |
 | Can't challenge a player | They must be in your channel or room (or be a friend), and neither of you may already be linked. Unplug first: **Online → Unplug link cable** |
