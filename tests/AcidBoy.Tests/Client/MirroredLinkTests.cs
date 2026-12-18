@@ -388,6 +388,23 @@ public class MirroredLinkTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void A_Link_That_Requires_Mirroring_Mirrors_Even_When_Classic_Only_Is_Set()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join, _, _) = Linked(a, b);
+        host.AllowMirroring = join.AllowMirroring = false; // "Classic only" means nothing where classic can't run
+        host.RequireMirroring = join.RequireMirroring = true;
+        using (host)
+        using (join)
+        {
+            Assert.True(host.OffersMirroring);
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join);
+            Assert.Equal(LinkMode.Mirrored, host.Mode);
+            Assert.Equal(LinkMode.Mirrored, join.Mode);
+        }
+    }
+
     /// <summary>
     /// One ROM for both players. The console marked by <see cref="SetSender"/> (a word in IWRAM) is a Multiplayer
     /// parent that sends a counting word, waits for the transfer and pauses a little, over and over (as Emerald's Cable

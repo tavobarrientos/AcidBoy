@@ -59,9 +59,20 @@ public sealed partial class NetworkLink
     /// Whether a GBA link must be mirrored (online and Bluetooth links, where a classic link would crawl): this side
     /// always offers mirroring, the classic lockstep never runs, and the link closes with <see cref="NeedsSameGame"/> or
     /// <see cref="MirrorDeclined"/> when a mirrored session can't start. Game Boy links ignore it. Set before
-    /// connecting.
+    /// connecting, and before <see cref="Attach"/>. It overrides <see cref="AllowMirroring"/> ("Classic only" applies only
+    /// where a classic link can run).
     /// </summary>
-    public bool RequireMirroring { get; set; }
+    public bool RequireMirroring
+    {
+        get => _requireMirroring;
+        set
+        {
+            _requireMirroring = value;
+            AnnounceFlags();
+        }
+    }
+
+    private volatile bool _requireMirroring;
 
     /// <summary>
     /// How far a mirrored session's start has come, 0 to 1: the console states sent and received out of their total
