@@ -492,11 +492,13 @@ public sealed partial class NetworkLink
             while (_probeReplies.TryDequeue(out long stamp))
                 if (stamp == mirror.ProbeSentAt)
                 {
-                    mirror.WorstRoundTrip = Math.Max(mirror.WorstRoundTrip, Stopwatch.GetTimestamp() - stamp);
+                    // The first probe isn't counted: a packet transport (Bluetooth) may still be sending this side's
+                    // state, queued ahead of it, which would make it a measure of the state's transfer.
+                    if (mirror.ProbesDone > 0) mirror.WorstRoundTrip = Math.Max(mirror.WorstRoundTrip, Stopwatch.GetTimestamp() - stamp);
                     mirror.ProbesDone++;
                     mirror.ProbeSentAt = 0;
                 }
-            if (mirror.ProbesDone < Probes)
+            if (mirror.ProbesDone < Probes + 1) // a first one, not counted, then the measured ones
             {
                 if (mirror.ProbeSentAt == 0)
                 {
