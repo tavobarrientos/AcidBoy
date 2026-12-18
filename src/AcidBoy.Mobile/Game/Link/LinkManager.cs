@@ -235,6 +235,8 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     {
         if (host.Network is not { State: LinkState.Connected } net) return null;
         string partner = net.PeerTitle ?? "the other player";
+        // A mirrored link's start sends the consoles' states first: seconds over Bluetooth, so the progress shows at once.
+        if (net is { Mode: LinkMode.Mirrored, MirrorStartProgress: < 1 } && LinkModeText.For(net) is { } starting) return starting;
         if (net.PeerLagging) return $"{partner} is not responding ({(int)net.Silence.TotalSeconds}s)...";
         if (stalledFor <= TimeSpan.FromSeconds(1)) return null;
         return net.PeerActivity switch
