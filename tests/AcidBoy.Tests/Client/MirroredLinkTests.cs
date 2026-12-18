@@ -531,6 +531,32 @@ public class MirroredLinkTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void The_Start_Progress_Rises_To_One()
+    {
+        var (a, b) = LatencyStream.CreatePair(TimeSpan.FromMilliseconds(40));
+        var (host, join) = Pair(a, b);
+        using (host)
+        using (join)
+        {
+            Assert.Equal(0, host.MirrorStartProgress); // no session
+            host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => Gba();
+            host.Attach(Gba());
+            join.Attach(Gba());
+            var seen = new List<double>();
+            WaitFor(() =>
+            {
+                seen.Add(host.MirrorStartProgress);
+                seen.Add(join.MirrorStartProgress);
+                return host.MirrorReady && join.MirrorReady;
+            }, host, join, 10_000);
+            Assert.All(seen, p => Assert.InRange(p, 0, 1));
+            Assert.Contains(seen, p => p is > 0 and < 1); // the states were on their way
+            Assert.Equal(1, host.MirrorStartProgress);
+            Assert.Equal(1, join.MirrorStartProgress);
+        }
+    }
+
+    [Fact]
     public void A_Quarter_Second_Each_Way_Takes_The_Largest_Delay_And_Keeps_Most_Of_The_Speed()
     {
         const int Frames = 240;
