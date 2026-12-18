@@ -244,7 +244,7 @@ public class MirroredLinkTests(ITestOutputHelper output)
         using (join)
         {
             WaitFor(() => host.MirrorReady && join.MirrorReady, host, join, 10_000);
-            Assert.Equal(NetworkLink.Probes, Volatile.Read(ref answers));
+            Assert.Equal(NetworkLink.Probes + 1, Volatile.Read(ref answers)); // the first one isn't counted
             // At least 110 ms: 55 ms one way is 4 frames, plus one.
             Assert.InRange(host.InputDelay, 5, NetworkLink.MaxInputDelay);
             Assert.Equal(host.InputDelay, join.InputDelay);
@@ -599,6 +599,30 @@ public class MirroredLinkTests(ITestOutputHelper output)
             Assert.True(clock.ElapsedMilliseconds > 2500, "the transfer was meant to outlast the timeout");
             // At most one 2 KB chunk's write (100 ms here) before a heartbeat gets its turn.
             Assert.All(longest, ms => Assert.True(ms < 250, $"a Poll took {ms:F0} ms"));
+        }
+    }
+
+    [Fact]
+    public void A_State_Still_Queued_In_A_Packet_Transport_Does_Not_Raise_The_Input_Delay()
+    {
+        // Bluetooth LE: 244-byte packets, 12 ms each. PacketStream queues writes, so the host's state (64 KB of noise
+        // that doesn't compress) is still going out when the joiner's arrived and the host starts probing.
+        PacketStream? a = null, b = null;
+        a = new PacketStream(async (packet, ct) => { await Task.Delay(12, ct); b!.Receive(packet.Span); }, 244);
+        b = new PacketStream(async (packet, ct) => { await Task.Delay(12, ct); a.Receive(packet.Span); }, 244);
+        var (host, join) = Pair(a, b);
+        using (host)
+        using (join)
+        {
+            host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => GbaLinkTests.Console();
+            var noisy = GbaLinkTests.Console();
+            var random = new Random(1);
+            for (uint offset = 0; offset < 64 * 1024; offset += 4) noisy.Bus.Write32(0x02000000 + offset, (uint)random.Next(), Access.NonSequential);
+            host.Attach(noisy);
+            join.Attach(GbaLinkTests.Console());
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join, 30_000);
+            output.WriteLine($"input delay {host.InputDelay}");
+            Assert.InRange(host.InputDelay, NetworkLink.MinInputDelay, 4); // 12 when the first probe waited behind the state
         }
     }
 
