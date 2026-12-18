@@ -29,13 +29,6 @@ public sealed class LinkRulesTests
         Assert.NotNull(LinkRules.PartnerProblem(Gb, Gba));
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(Gb)]
-    [InlineData(Gba)]
-    public void Online_Takes_Both_Consoles(ConsoleFamily? family) =>
-        Assert.True(LinkRules.OnlineAllowed(family));
-
     private const string Sha = "0123456789abcdef0123456789abcdef01234567";
 
     [Fact]

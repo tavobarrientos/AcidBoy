@@ -11,16 +11,11 @@ namespace AcidBoy.Desktop;
 /// </summary>
 internal static class LinkRules
 {
-    public const string OnlineGameBoyOnly = "AcidBoy Online works with Game Boy games only for now";
-
     /// <summary>Why two different games can't play an online Game Boy Advance match.</summary>
     public const string OnlineSameGame = "Game Boy Advance games link online only with the same game";
 
     /// <summary>The link cable (in this window, host or join) can be used: no game yet, or a console with a link port.</summary>
     public static bool CableAllowed(ConsoleFamily? family) => family is null or ConsoleFamily.GameBoy or ConsoleFamily.GameBoyAdvance;
-
-    /// <summary>The game can be shown to the lobby and play online matches: no game yet, or a console with a link port.</summary>
-    public static bool OnlineAllowed(ConsoleFamily? family) => CableAllowed(family);
 
     /// <summary>
     /// Why this game can't play an online match with another player's game, or null when it can (as far as this side
