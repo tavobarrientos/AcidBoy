@@ -293,8 +293,9 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
   cores to Mono's JIT, and LLVM more than doubles their speed over Mono's own code generator (Emerald 1.15x to 2.46x
   real time on a Galaxy A17). A clean Release build takes about 6-7 minutes; the APK is about 60 MB.
 - GBA games open from the library like Game Boy games (`Emulators.Default`). The link cable takes GBA games on this phone and over
-  Wi-Fi (`PlayPage.CanLink`); Bluetooth (`LinkPage`, buttons grayed out) and Online (`PlayPage.CanPlayOnline`: the
-  button grayed out with a note, no lobby game, no challenges) stay Game Boy only. A second game must be the same console. The optional GBA BIOS (Settings > Emulation) is copied to
+  Wi-Fi (`PlayPage.CanLink`), and over Bluetooth and Online (`PlayPage.CanPlayOnline`) only as mirrored links:
+  `LinkManager` sets `RequireMirroring` for both, and the lobby's same-game rule is `OnlineGames.Problem` (the desktop's
+  `LinkRules.OnlineGameProblem`, same text). A second game must be the same console. The optional GBA BIOS (Settings > Emulation) is copied to
   `AppDataDirectory/bios/gba_bios.bin`; `MobileSettings.HasGbaBios` stores only a flag (the app folder can move on iOS),
   and `LibraryPage` shows `TakeGbaBiosMessage()` once when a chosen BIOS can't be used.
 - `Game/Skins/`: `SkinManager` (built-in packs `classic`, `berry` and `advance` (format 2, for GBA games, the default of
@@ -329,17 +330,22 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 - **`NetworkLink`** (in `AcidBoy.Client/Link`, globally imported) is a BGB-style lockstep over TCP (default port 5738):
   - Each side runs slices of 1/8 frame and reports `Time`. It may not run more than `MaxLead` cycles ahead of its peer.
     Slices, leads and the idle second come from the attached port's `CyclesPerFrame`/`CyclesPerSecond`.
-  - The message format is versioned by `ProtocolVersion` (7: `Hello` carries the console family, mixing families is
-    refused, and a flags byte offering a mirrored link; `Transfer`/`Reply` carry a `LinkWord`). Bump it when the wire
+  - The message format is versioned by `ProtocolVersion` (8: `Hello` carries the console family, mixing families is
+    refused, and a flags byte: bit 0 offers a mirrored link, bit 1 a console is attached; `Transfer`/`Reply` carry a
+    `LinkWord`). Bump it when the wire
     format changes. `Host`/`Join`/`Connect` take the game's family; the host is player 0. Each link reads on its own
     thread.
   - **Mirrored links** (`LinkMode.Mirrored`, `NetworkLink.Mirror.cs`): when both sides offer it (`AllowMirroring`,
     the "Network link" setting, plus a `MirrorPartnerFactory`, which `EmulatorSession.CreateCopy` supplies) and run the
     same GBA ROM, each side sends its console's state (Brotli, `State` chunks of 16 KB at most) and runs both consoles
     on a fresh `LocalLink` (host = parent), exchanging only buttons `InputDelay` frames ahead (the host picks it from
-    the slowest of ten probed round trips, 1-8). `StateHash`es every 60 frames; a mismatch closes the link with `OutOfStep`. A partner
+    the slowest of ten probed round trips after a warm-up one, 1-12; the state goes out from its own thread, with
+    `MirrorStartProgress`). `StateHash`es every 60 frames; a mismatch closes the link with `OutOfStep`. A partner
     whose `LoadState` fails sends `Decline` and both stay classic. A reset or another game ends a mirrored link.
-    Otherwise the link is classic (the per-word lockstep above). `LinkModeText` gives the status text for both apps.
+    Otherwise the link is classic (the per-word lockstep above). `RequireMirroring` (online and Bluetooth links, set
+    before `Attach`): a GBA link always offers mirroring, never runs classic (`Run` stalls until the session starts)
+    and closes with `NeedsSameGame` or `MirrorDeclined` when it can't mirror; Game Boy links ignore it. `LinkModeText`
+    gives the status text for both apps.
   - `Poll()` must run every loop iteration, even while paused or in a menu.
 - **`Input/`** abstracts controllers behind `IInputBackend`/`IGamepad`:
   - `SdlInput` is the primary backend and `RaylibInput` the fallback when SDL3 fails to load.
@@ -349,8 +355,10 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
 - **`Settings`** is JSON in the per-OS settings directory. Fields added there must also be handled in `Normalize()`/`RestoreDefaults`. Command-line `Options` override settings for a single run only (`--gba-bios` over `Settings.GbaBiosPath`, shown in Settings > GBA BIOS, whose file browser lists every file).
 - **`LinkRules`** (tested in `LinkRulesTests`): the link cable (local, host, join) takes GB and GBA games, a local
   partner must be the same console (`PartnerProblem`), and a link survives loading a game only for the same console
-  (`LinkSurvivesLoad`). The lobby stays Game Boy only (`OnlineAllowed`): GBA games get no `CurrentGame`, `OnlineMenus`
-  (`linkBlocked`) turns off Challenge and Accept, the notification's accept declines, and `StartOnlineMatch` refuses them.
+  (`LinkSurvivesLoad`; an online GBA match keeps no link across a game change). GBA games play online only with the same
+  game: `OnlineGameProblem(ownFamily, ownSha1, theirGame)` gives the reason (the server's `GameInfo` has no console),
+  `OnlineMenus` (`gameProblem`) turns off Challenge and Accept with it, and such a challenge is declined at once.
+  `StartOnlineMatch` sets `RequireMirroring`. GBA matches have no result tracker.
 - **`Ui/`** is an immediate-mode menu toolkit:
   - `MenuSystem` keeps a stack of `MenuScreen`s built from `MenuItem`s (Label/Value/Hint/Enabled/Activate/Adjust).
   - `UiInput` merges keyboard, mouse and every controller.
