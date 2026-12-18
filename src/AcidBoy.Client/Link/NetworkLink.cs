@@ -73,6 +73,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// bit 1: a console is attached)
     /// and is sent again whenever the flags change. <c>State</c> carries a mirrored link's start in chunks, <c>Input</c>
     /// a player's buttons for a frame and <c>Hash</c> both consoles' state hashes after a frame.
+    /// 8: the input delay goes up to 12 frames (a <c>Delay</c> above 8 would leave a protocol 7 joiner waiting).
     /// <para>
     /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 flags][u8 n][n bytes UTF-8
     /// title][20 bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
@@ -87,7 +88,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// stay classic).
     /// </para>
     /// </summary>
-    public const int ProtocolVersion = 7;
+    public const int ProtocolVersion = 8;
 
     /// <summary>The family byte of a <c>Hello</c> sent before a game is attached: it links with either family.</summary>
     private const byte UnknownFamily = 0xFF;

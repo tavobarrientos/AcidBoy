@@ -35,7 +35,7 @@ public sealed partial class NetworkLink
     internal const int Probes = 10;
 
     /// <summary>The input delay's bounds, in frames.</summary>
-    internal const int MinInputDelay = 1, MaxInputDelay = 8;
+    internal const int MinInputDelay = 1, MaxInputDelay = 12;
 
     /// <summary>Frames of buttons kept per player: more than the partner can be ahead (twice the largest delay).</summary>
     private const int InputRing = 64;
