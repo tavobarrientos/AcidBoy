@@ -5,13 +5,17 @@ using AcidBoy.Online;
 namespace AcidBoy.Desktop.Online;
 
 /// <summary>
-/// The "Online" menu screens: sign-in, channels, private rooms, friends and match history. <paramref name="linkBlocked"/>
-/// says why the running game can't play online (a Game Boy Advance game), or null when it can.
+/// The "Online" menu screens: sign-in, channels, private rooms, friends and match history. <paramref name="gameProblem"/>
+/// says why the running game can't link with another player's game (a Game Boy Advance game needs the same game), or
+/// null when it can.
 /// </summary>
 internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings settings, bool serverOverridden, Action<string> showMessage,
-    Action openChat, Func<string?> currentLink, Action unplug, Func<string?>? linkBlocked = null)
+    Action openChat, Func<string?> currentLink, Action unplug, Func<GameInfo?, string?>? gameProblem = null)
 {
-    private string? LinkBlocked => linkBlocked?.Invoke();
+    private string? GameProblem(GameInfo? theirs) => gameProblem?.Invoke(theirs);
+
+    /// <summary>The game a player shows in the current lobby, or null (not in it, or no game).</summary>
+    private GameInfo? GameOf(Guid player) => client.Members.FirstOrDefault(m => m.AccountId == player)?.Game;
 
     private Guid? Me => client.Account?.Id;
 
@@ -543,13 +547,14 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         var screen = new LiveMenuScreen(player.DisplayName, () => client.Version, items =>
         {
             var friendship = client.Friends.FirstOrDefault(f => f.Account.Id == player.Id);
+            string? problem = GameProblem(GameOf(player.Id));
             items.Add(new MenuItem
             {
                 Label = "Challenge to link",
-                Hint = LinkBlocked ?? (currentLink() is null ? "Ask to connect your link cables (for trades, battles, versus games)"
+                Hint = problem ?? (currentLink() is null ? "Ask to connect your link cables (for trades, battles, versus games)"
                     : "Unplug your current link first (Online > Unplug link cable)"),
                 Enabled = () => client.IsOnline && status != PresenceStatus.InMatch && client.OutgoingChallenge is null && currentLink() is null
-                    && LinkBlocked is null,
+                    && problem is null,
                 Activate = () =>
                 {
                     client.Challenge(player);
@@ -804,8 +809,8 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             items.Add(new MenuItem
             {
                 Label = "Accept",
-                Hint = LinkBlocked ?? "Connect your link cables",
-                Enabled = () => LinkBlocked is null,
+                Hint = GameProblem(challenge.FromGame) ?? "Connect your link cables",
+                Enabled = () => GameProblem(challenge.FromGame) is null,
                 Activate = () => client.RespondToChallenge(challenge, accept: true),
             });
             items.Add(new MenuItem

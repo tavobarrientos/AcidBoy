@@ -1595,7 +1595,7 @@ internal sealed class DesktopApp
         {
             CloseLinks();
             ShowMessage("Link cable unplugged");
-        });
+        }, theirs => LinkRules.OnlineGameProblem(CurrentFamily, CurrentGame?.Sha1, theirs));
         _chat = new ChatOverlay(_online, () => KeyName(InputAction.Chat));
         _online.Message += message => _toasts.Show(message);
         _online.RefreshTokenChanged += (server, token) =>
@@ -1609,8 +1609,21 @@ internal sealed class DesktopApp
         _online.ChallengeReceived += challenge =>
         {
             string game = challenge.FromGame?.Title is { Length: > 0 } title ? $" ({title})" : "";
+            if (LinkRules.OnlineGameProblem(CurrentFamily, CurrentGame?.Sha1, challenge.FromGame) is { } problem)
+            {
+                // A GBA game links online only with the same game: declined at once rather than left to fail.
+                _online.RespondToChallenge(challenge, accept: false);
+                _toasts.Show($"Declined {challenge.From.DisplayName}'s challenge{game}: {problem}", 8);
+                return;
+            }
             _toasts.ShowPrompt($"{challenge.From.DisplayName}{game} wants to link with you",
-                () => _online.RespondToChallenge(challenge, accept: true),
+                () =>
+                {
+                    // The game may have changed since the challenge came.
+                    string? problem = LinkRules.OnlineGameProblem(CurrentFamily, CurrentGame?.Sha1, challenge.FromGame);
+                    if (problem is not null) _toasts.Show($"{problem}: declined", 6);
+                    _online.RespondToChallenge(challenge, accept: problem is null);
+                },
                 () => _online.RespondToChallenge(challenge, accept: false),
                 () => _online.IncomingChallenges.Any(c => c.ChallengeId == challenge.ChallengeId),
                 LobbyLimits.ChallengeTimeout.TotalSeconds);
