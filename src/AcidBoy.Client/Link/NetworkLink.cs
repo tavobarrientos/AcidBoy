@@ -1050,10 +1050,11 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     internal byte[]? TakeState() => _statesComplete.TryDequeue(out var state) ? state : null;
 
     /// <summary>
-    /// Sends <paramref name="payload"/> as <c>State</c> chunks. Call it from the main thread, never the read thread: a
-    /// large write could wait for the partner's read thread while it waits on ours.
+    /// Sends <paramref name="payload"/> as <c>State</c> chunks of at most <paramref name="chunk"/> bytes, until
+    /// <paramref name="keepGoing"/> says stop. Never call it from the read thread: a large write could wait for the
+    /// partner's read thread while it waits on ours.
     /// </summary>
-    internal void SendState(ReadOnlySpan<byte> payload)
+    internal void SendState(ReadOnlySpan<byte> payload, int chunk = MaxStateMessage - StateHeader, Func<bool>? keepGoing = null)
     {
         if (payload.Length is 0 or > MaxStatePayload) throw new ArgumentOutOfRangeException(nameof(payload));
         var message = new byte[MaxStateMessage];
@@ -1061,9 +1062,9 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(1), (uint)payload.Length);
         Interlocked.Exchange(ref _stateSent, 0);
         Interlocked.Exchange(ref _stateSendTotal, payload.Length);
-        for (int offset = 0; offset < payload.Length && _state == LinkState.Connected;)
+        for (int offset = 0; offset < payload.Length && _state == LinkState.Connected && (keepGoing?.Invoke() ?? true);)
         {
-            int length = Math.Min(payload.Length - offset, MaxStateMessage - StateHeader);
+            int length = Math.Min(payload.Length - offset, Math.Min(chunk, MaxStateMessage - StateHeader));
             BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(5), (uint)offset);
             BinaryPrimitives.WriteUInt16LittleEndian(message.AsSpan(9), (ushort)length);
             payload.Slice(offset, length).CopyTo(message.AsSpan(StateHeader));

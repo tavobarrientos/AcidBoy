@@ -13,7 +13,7 @@ namespace AcidBoy.Client.Link;
 /// players' buttons, <see cref="InputDelay"/> frames ahead, so a round trip costs input lag instead of speed.
 /// <para>
 /// <b>Start:</b> each side stops its console between frames, switches it to a <see cref="SessionClock"/> starting at
-/// its local time, and sends its state (<see cref="SendState"/>) with that clock's base. Each side builds the partner's
+/// its local time, and sends its state (<see cref="SendState"/>, from a thread of its own) with that clock's base. Each side builds the partner's
 /// console with <see cref="MirrorPartnerFactory"/>, puts it on the partner's session clock, then loads the state (in
 /// that order: the cartridge clock's offset in a state is relative to the clock it followed). The host measures round
 /// trips with <c>Probe</c>s, chooses the input delay and sends it (<c>Delay</c>); the joiner uses the host's value. Each
@@ -136,6 +136,8 @@ public sealed partial class NetworkLink
         public ILinkPort? Partner;
         public LocalLink? Cable;
         public volatile int Delay;
+        /// <summary>This side's state is all written (or its sending stopped): nothing else goes out before it.</summary>
+        public volatile bool StateSent;
         /// <summary>The next frame to run.</summary>
         public int Frame;
         /// <summary>The buttons of player 0 (the host) and player 1 by frame, modulo <see cref="InputRing"/>.</summary>
@@ -388,8 +390,22 @@ public sealed partial class NetworkLink
             states.SaveState(writer);
             payload = MirrorPayload(start, startCycles, writer.Written);
         }
-        SendState(payload);
+        // On a thread of its own: over a slow stream (a relay on a weak uplink) the writes take seconds, and the app's
+        // thread must keep emulating, polling and sending heartbeats meanwhile.
+        var mirror = _mirror!;
+        new Thread(() =>
+        {
+            SendState(payload, StateSendChunk, () => ReferenceEquals(_mirror, mirror));
+            mirror.StateSent = true;
+            _arrived.Release();
+        }) { IsBackground = true, Name = "Network link state" }.Start();
     }
+
+    /// <summary>
+    /// The chunk the state goes out in. The app's thread waits on the stream for at most one chunk's write when it sends
+    /// a heartbeat in between (2 KB is 20 ms at 100 KB/s).
+    /// </summary>
+    private const int StateSendChunk = 2048;
 
     /// <summary>
     /// The <c>State</c> payload: <c>[u8 version][i64 UTC ticks][i16 UTC offset minutes][i64 start cycles]</c>, then the
@@ -467,6 +483,9 @@ public sealed partial class NetworkLink
     /// </summary>
     private void ChooseDelay(Mirror mirror)
     {
+        // Probes, the delay and the first buttons go out after this side's state: queued behind it, a probe would
+        // measure the state's transfer instead of the round trip.
+        if (!mirror.StateSent) return;
         int delay;
         if (IsHost)
         {

@@ -530,6 +530,78 @@ public class MirroredLinkTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A stream whose writes take as long as <paramref name="bytesPerSecond"/> allows, as a socket's do once its buffer is full.</summary>
+    private sealed class Throttled(Stream inner, int bytesPerSecond) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override int Read(Span<byte> buffer) => inner.Read(buffer);
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Thread.Sleep(buffer.Length * 1000 / bytesPerSecond);
+            inner.Write(buffer);
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
+    public void A_Slow_Stream_Does_Not_Hold_Up_The_Apps_Thread_While_The_State_Goes_Out()
+    {
+        // 64 KB of noise in EWRAM: a state that doesn't compress, ~3.5 s at 20 KB/s. Sent from the app's thread, one Poll
+        // took all of it.
+        static GameBoyAdvance Noisy()
+        {
+            var gba = GbaLinkTests.Console();
+            var random = new Random(1);
+            for (uint offset = 0; offset < 64 * 1024; offset += 4) gba.Bus.Write32(0x02000000 + offset, (uint)random.Next(), Access.NonSequential);
+            return gba;
+        }
+
+        var (rawA, rawB) = DuplexStream.CreatePair();
+        var (host, join) = Pair(new Throttled(rawA, 20_000), new Throttled(rawB, 20_000));
+        using (host)
+        using (join)
+        {
+            host.UnresponsiveTimeout = join.UnresponsiveTimeout = TimeSpan.FromSeconds(2); // heartbeats keep both alive meanwhile
+            host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => GbaLinkTests.Console();
+            host.Attach(Noisy());
+            join.Attach(Noisy());
+            var clock = Stopwatch.StartNew();
+            var longest = new double[2];
+            var sides = new[] { host, join };
+            Parallel.For(0, 2, i =>
+            {
+                while (!sides[i].MirrorReady && sides[i].State != LinkState.Closed && clock.ElapsedMilliseconds < 30_000)
+                {
+                    var poll = Stopwatch.StartNew();
+                    sides[i].Poll();
+                    longest[i] = Math.Max(longest[i], poll.Elapsed.TotalMilliseconds);
+                    Thread.Sleep(2);
+                }
+            });
+            output.WriteLine($"ready after {clock.ElapsedMilliseconds} ms; longest Poll {longest[0]:F0} / {longest[1]:F0} ms");
+            Assert.True(host.MirrorReady && join.MirrorReady, $"host {host.State} {host.Error}, join {join.State} {join.Error}");
+            Assert.True(clock.ElapsedMilliseconds > 2500, "the transfer was meant to outlast the timeout");
+            // At most one 2 KB chunk's write (100 ms here) before a heartbeat gets its turn.
+            Assert.All(longest, ms => Assert.True(ms < 250, $"a Poll took {ms:F0} ms"));
+        }
+    }
+
     [Fact]
     public void The_Start_Progress_Rises_To_One()
     {
