@@ -169,7 +169,8 @@ the link is **classic**: the per-word lockstep above, unchanged. Game Boy links 
 3. Each side builds the partner's console with `MirrorPartnerFactory` (the apps use
    `EmulatorSession.CreateCopy`), puts it on the partner's session clock and only then loads the state. Both
    devices join the two consoles on a fresh `LocalLink`, the host's console as the parent (player 0).
-4. The host measures ten round trips (`Probe`/`ProbeReply`, one after another), chooses the **input delay** D from
+4. The host sends one probe it doesn't count (over Bluetooth it waits behind the rest of the state), then measures
+   ten round trips (`Probe`/`ProbeReply`, one after another), chooses the **input delay** D from
    the slowest and sends it (`Delay`); the joiner uses the host's value. D is the frames a message takes one way,
    rounded up, plus one, between 1 and 12: 3 at 20 ms one way, 6 at 80 ms, 10 at 150 ms, 12 from about 185 ms. The
    cap is 12 because a relay adds up to about 200 ms one way. The slowest, not the fastest:
@@ -243,7 +244,7 @@ console's own cycles (Game Boy dots, GBA cycles). A word is `u32` data then `u8`
 
 | Type | Message | Payload | Sent when |
 |---|---|---|---|
-| 1 | `Hello` | `u16 version`, `u8` family (0 Game Boy, 1 Game Boy Advance, 0xFF no game yet), `u8` flags (bit 0: offers a mirrored link; bit 1: a console is attached), `u8 length`, UTF-8 game title, 20-byte ROM SHA-1 (zeros without a game) | On connect, and again when the family or flags change |
+| 1 | `Hello` | `u16 version`, `u8` family (0 Game Boy, 1 Game Boy Advance, 0xFF no game yet), `u8` flags (bit 0: offers a mirrored link; bit 1, since version 8: a console is attached), `u8 length`, UTF-8 game title, 20-byte ROM SHA-1 (zeros without a game) | On connect, and again when the family or flags change |
 | 2 | `Time` | `i64` cycles emulated | After every slice |
 | 3 | `Transfer` | `i64` emulated time the transfer started, word | The master starts a transfer |
 | 4 | `Reply` | word | Answer to a `Transfer` |
@@ -279,7 +280,7 @@ needs no change: `Bye` is still the lone byte 5.
 | 5 | `Lead`: both sides run with the larger lead. `InUse`: the games run freely until both use the cable |
 | 6 | Any console: `Hello` carries the family; `Transfer` and `Reply` carry a word (`u32` + bits); `Time` and `Lead` count the console's own cycles |
 | 7 | Mirrored links: `Hello` carries flags; `State`, `Input`, `Hash`, `Probe`, `ProbeReply`, `Delay` and `Decline` |
-| 8 | The input delay goes up to 12 frames (a version 7 joiner would wait forever on a `Delay` above 8) |
+| 8 | The input delay goes up to 12 frames (a version 7 joiner would wait forever on a `Delay` above 8); `Hello`'s flags bit 1: a console is attached |
 
 ### Liveness
 
@@ -296,6 +297,7 @@ waits for the server's answer.
 |---|---|
 | Bottom-right indicator | Green "Linked: X", yellow "Connecting link...", red "X: no answer" |
 | Top-left while stalled | "X is in the menu; waiting...", "X paused the game", "X has no game loaded", "X is not responding (Ns)" |
+| Link status (GBA, `LinkModeText`) | "Starting fast link... 45%", "Fast link, input delay N frames" or "Classic link" |
 | Notification when it ends | "X unplugged the link cable", or the error |
 | Console log | Every link event with a timestamp (`link: starting / linked with / closed / partner stopped answering`) |
 
@@ -304,8 +306,9 @@ waits for the server's answer.
 ### Threading
 
 All public methods are called from one thread: the desktop's main thread, or the mobile app's emulation
-thread (`EmulatorHost` takes its own lock around every call). Large messages (`State`) and probe answers are
-written from that thread only: two read threads each blocked writing to a full pipe would wait for each other. The read thread queues messages for `Poll()`,
+thread (`EmulatorHost` takes its own lock around every call). Probe answers are written from that thread and the
+`State` chunks from a thread of their own, never from a read thread: two read threads each blocked writing to a full
+pipe would wait for each other. The read thread queues messages for `Poll()`,
 which must run every loop iteration, even while paused or in a menu. `EmulatorHost` keeps polling every 16 ms
 while paused, so heartbeats keep flowing and the partner sees "paused". The `_emulation` lock guards the
 console's link port and the link's clock. The emulating thread holds it while emulating a slice; the read
@@ -363,7 +366,9 @@ The bytes are the unchanged `NetworkLink` protocol. `PacketStream` turns them in
 negotiated MTU minus 3 (Android asks for 247; iOS reports its own), with one packet in flight per direction:
 Android waits for `onNotificationSent`/`onCharacteristicWrite`, iOS for `peripheralManagerIsReady` /
 `peripheralIsReadyToSendWriteWithoutResponse`. Bluetooth always uses the loose (4-frame) sync, because its
-round trips take a connection interval or two, like the internet's.
+round trips take a connection interval or two, like the internet's. GBA games link over Bluetooth only mirrored,
+with the same game on both phones ([links that require mirroring](#links-that-require-mirroring)); the state takes a
+few seconds to cross at Bluetooth speeds, shown as the start progress.
 
 Permissions: Android 12+ asks for **Nearby devices** (scan, connect, advertise; never used for location);
 Android 8-11 asks for location, which those versions need to scan. iOS asks for Bluetooth the first time.
