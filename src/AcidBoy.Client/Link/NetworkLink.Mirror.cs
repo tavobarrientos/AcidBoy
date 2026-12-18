@@ -74,6 +74,34 @@ public sealed partial class NetworkLink
 
     private volatile bool _requireMirroring;
 
+    /// <summary><see cref="RequireMirroring"/> on a GBA game: the only link it changes.</summary>
+    private bool RequiresMirror => _requireMirroring && Family == ConsoleFamily.GameBoyAdvance;
+
+    // The family (-1: no game) and flags of the partner's last Hello, taken by the main thread with its title and hash.
+    private int _helloFamily = -1;
+    private byte _helloFlags;
+
+    /// <summary>
+    /// Whether a mirrored session can start, from the last <c>Hello</c> each side sent with its console attached: the
+    /// same ROM, and both offer mirroring. Null until both announced one (a <c>Hello</c> sent before then says nothing).
+    /// Both sides read the same two <c>Hello</c>s, so they reach the same verdict.
+    /// </summary>
+    private bool? CanMirror()
+    {
+        if (Volatile.Read(ref _announcedFamily) < 0 || (Volatile.Read(ref _announcedFlags) & AttachedFlag) == 0
+            || _helloFamily < 0 || (_helloFlags & AttachedFlag) == 0 || PeerRomHash is null) return null;
+        return SameRom && (Volatile.Read(ref _announcedFlags) & OffersMirroringFlag) != 0 && (_helloFlags & OffersMirroringFlag) != 0;
+    }
+
+    /// <summary>
+    /// A link that requires mirroring closed: the partner may have closed first on a verdict this side reaches too, so
+    /// the player learns why rather than "the connection was lost".
+    /// </summary>
+    private void ExplainRequiredClose()
+    {
+        if (RequiresMirror && _mirror is null && CanMirror() == false) _error = NeedsSameGame;
+    }
+
     /// <summary>
     /// How far a mirrored session's start has come, 0 to 1: the console states sent and received out of their total
     /// (1 once the session runs, 0 when there is none).
@@ -254,6 +282,13 @@ public sealed partial class NetworkLink
     {
         while (_probes.TryDequeue(out long stamp)) SendStamp(Message.ProbeReply, stamp); // answered here, never on the read thread
         if (_state != LinkState.Connected) return;
+        if (_mirror is null && RequiresMirror && CanMirror() == false)
+        {
+            // Online or over Bluetooth a classic GBA link would crawl: rather than run it, the link closes.
+            _error ??= NeedsSameGame;
+            Close();
+            return;
+        }
         if (_mirror is null) TryStartMirror();
         if (_mirror is not { } mirror)
         {

@@ -69,7 +69,8 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// <c>Transfer</c> and <c>Reply</c> carry a <see cref="LinkWord"/> (u32 data, u8 bits: 8, 16 or 32) instead of a
     /// byte; <c>Time</c> and <c>Lead</c> count the console's own cycles (Game Boy dots as before). <c>Hello</c> is sent
     /// again when a console of a family not announced yet is attached.
-    /// 7: mirrored links. <c>Hello</c> carries a flags byte after the family (bit 0: this side offers a mirrored link)
+    /// 7: mirrored links. <c>Hello</c> carries a flags byte after the family (bit 0: this side offers a mirrored link;
+    /// bit 1: a console is attached)
     /// and is sent again whenever the flags change. <c>State</c> carries a mirrored link's start in chunks, <c>Input</c>
     /// a player's buttons for a frame and <c>Hash</c> both consoles' state hashes after a frame.
     /// <para>
@@ -93,6 +94,9 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
 
     /// <summary>Bit 0 of <c>Hello</c>'s flags: the side offers a mirrored link (<see cref="OffersMirroring"/>).</summary>
     private const byte OffersMirroringFlag = 1;
+
+    /// <summary>Bit 1 of <c>Hello</c>'s flags: a console is attached (the family may be known before one is).</summary>
+    private const byte AttachedFlag = 2;
 
     /// <summary>A heartbeat goes out when nothing else was sent for this long.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
@@ -271,7 +275,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         if (_state == LinkState.Connected && Volatile.Read(ref _announcedFlags) != Flags()) SendHello();
     }
 
-    private byte Flags() => OffersMirroring ? OffersMirroringFlag : (byte)0;
+    private byte Flags() => (byte)((OffersMirroring ? OffersMirroringFlag : 0) | (Volatile.Read(ref _port) is not null ? AttachedFlag : 0));
 
     /// <summary>True once the handshake completed and both sides run the exact same ROM.</summary>
     public bool SameRom => PeerRomHash is not null && PeerRomHash.AsSpan().SequenceEqual(_romHash) && _romHash.AsSpan().ContainsAnyExcept((byte)0);
@@ -564,7 +568,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                     ReadExactly(stream, buffer[..length]);
                     string title = Encoding.UTF8.GetString(buffer[..length]);
                     ReadExactly(stream, buffer[..RomHashSize]);
-                    Enqueue(type, version, title, buffer[..RomHashSize].ToArray());
+                    Enqueue(type, (peerFamily + 1) << 8 | _peerFlags, title, buffer[..RomHashSize].ToArray());
                     break;
                 }
                 case Message.Time:
@@ -826,6 +830,8 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                 case Message.Hello:
                     PeerTitle = message.Text;
                     PeerRomHash = message.Hash;
+                    _helloFamily = (int)(message.Value >> 8) - 1;
+                    _helloFlags = (byte)message.Value;
                     break;
                 case Message.Time:
                     UpdatePeerTime(message.Value);
@@ -857,6 +863,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         {
             _closedHandled = true;
             CheckLastHashes();
+            ExplainRequiredClose();
             EndMirror();
             lock (_emulation) _port?.Disconnect(this);
             Closed?.Invoke(this);
@@ -880,10 +887,16 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         var clock = Stopwatch.StartNew();
         long done = 0;
         Stalled = false;
-        if (_mirror is not null)
+        if (_mirror is not null || RequiresMirror)
         {
-            // A mirrored session runs the console through RunMirroredFrame only.
+            // A mirrored session runs the console through RunMirroredFrame only, and a link that requires one never runs
+            // the classic lockstep: the console waits until the session starts (or the link closes).
             Poll();
+            if (_mirror is null && _state == LinkState.Connected)
+            {
+                _arrived.Wait(Math.Min(waitMs, MirrorWaitMs));
+                Poll();
+            }
             Stalled = true;
             return 0;
         }
