@@ -22,6 +22,9 @@ the account is one of its players.
 1. The first player to connect waits up to `Relay:WaitForPartner` (30 s) for the second.
 2. When both are there, `ConnectedAt` is recorded and the relay copies WebSocket messages in both
    directions **unchanged**. Link timing stays entirely in the emulators ([lockstep](../emulator/link-cable.md#lockstep)).
+   Game Boy Advance games link only [mirrored](../emulator/link-cable.md#links-that-require-mirroring) here: both
+   sides run the same game and the relay carries the start state (tens of KB, once) and then buttons, so the relay's
+   latency (up to about 200 ms one way) costs input delay, not speed.
 3. When one side closes, the relay:
    - answers its close (completing the handshake);
    - tells the other side ("The other player left" or "...connection was lost");
