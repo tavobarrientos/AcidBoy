@@ -4,6 +4,7 @@ using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GBA;
 using AcidBoy.Tests.GB;
+using AcidBoy.Tests.GBA;
 
 namespace AcidBoy.Tests.Client;
 
@@ -19,13 +20,13 @@ public class RequiredMirrorTests
     /// <paramref name="joinFactory"/> change the joiner's side before its console is attached.
     /// </summary>
     internal static (NetworkLink Host, NetworkLink Join, GameBoyAdvance Parent, GameBoyAdvance Child) Required(Stream a, Stream b,
-        byte[]? joinHash = null, bool joinFactory = true, bool attachJoin = true)
+        byte[]? joinHash = null, bool joinFactory = true, bool attachJoin = true, Func<IEmulator>? joinCopy = null)
     {
         var host = NetworkLink.Connect(_ => Task.FromResult(a), "HOST", RomHash, isHost: true, "test", ConsoleFamily.GameBoyAdvance);
         var join = NetworkLink.Connect(_ => Task.FromResult(b), "JOIN", joinHash ?? RomHash, isHost: false, "test", ConsoleFamily.GameBoyAdvance);
         host.RequireMirroring = join.RequireMirroring = true;
         host.MirrorPartnerFactory = () => GbaLinkTests.Console();
-        if (joinFactory) join.MirrorPartnerFactory = () => GbaLinkTests.Console();
+        if (joinFactory) join.MirrorPartnerFactory = joinCopy ?? (() => GbaLinkTests.Console());
         GameBoyAdvance parent = GbaLinkTests.Console(), child = GbaLinkTests.Console();
         host.Attach(parent);
         if (attachJoin) join.Attach(child);
@@ -62,6 +63,24 @@ public class RequiredMirrorTests
             Assert.Equal(NetworkLink.NeedsSameGame, joinError);
             Assert.Equal(0, host.LocalTime); // nothing ran on a classic link
             Assert.Null(parent.Cable);
+        }
+    }
+
+    [Fact]
+    public void A_Declined_Start_Closes_Both_Sides()
+    {
+        // The joiner's copy of the host's console refuses its state (another ROM): Decline, and no classic link after it.
+        var other = GbaTestRoms.Create([0xE1A00000, 0xE1A00000, GbaTestRoms.ArmBranchToSelf], title: "OTHER");
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join, _, _) = Required(a, b,
+            joinCopy: () => new GameBoyAdvance(GbaCartridge.Load(other), new EmulatorOptions()));
+        using (host)
+        using (join)
+        {
+            var (hostError, joinError) = WaitForClose(host, join);
+            Assert.Equal(NetworkLink.MirrorDeclined, hostError);
+            Assert.Equal(NetworkLink.MirrorDeclined, joinError);
+            Assert.Equal(LinkMode.Classic, host.Mode);
         }
     }
 
