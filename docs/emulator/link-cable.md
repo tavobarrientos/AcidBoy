@@ -159,6 +159,8 @@ A side offers it (bit 0 of `Hello`'s flags, sent again whenever it changes) when
 "Network link" setting), it has a `MirrorPartnerFactory`, and its console can save states (`ISaveStates`). Otherwise
 the link is **classic**: the per-word lockstep above, unchanged. Game Boy links are always classic.
 
+<img src="../../public/screenshots/link-cable-fast.png" alt="A Game Boy Advance test ROM linked over the network, with 'Linked: GBA Tests (Fast link, input delay 3 frames)' in the bottom-right corner" width="400">
+
 **Start.** As soon as both offer it and both have their game attached:
 1. Each side waits for the answer to a word its console sent on the classic link, if any (the partner answers every
    word it got before its own state; one it never got reads as unplugged), unplugs its console from the classic
@@ -318,7 +320,7 @@ inside the starting console's `TransferStarted`.
 
 ## Direct network play
 
-<img src="../../public/screenshots/link-cable-menu.png" alt="Link cable menu: two games in this window, host, join, port and network sync" width="400">
+<img src="../../public/screenshots/link-cable-menu.png" alt="Link cable menu: two games in this window, host, find games on this network, join, host port, network sync and network link (Fast when possible)" width="400">
 
 1. One player chooses **Host network game** (on a phone: **Host over Wi-Fi**). The menu shows the
    host's addresses; the default port is 5738.
