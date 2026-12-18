@@ -68,21 +68,14 @@ public sealed class LinkPage : ContentPage
             },
         };
 
-        if (Family != ConsoleFamily.GameBoy)
-        {
-            // Not yet for Game Boy Advance games: the section shows why, and the radio is never asked for.
-            stack.Children.Add(Section("Bluetooth"));
-            stack.Children.Add(Hint("Game Boy games only for now. Link Game Boy Advance games on this phone or over Wi-Fi."));
-            var host = Theme.SecondaryButton("Host over Bluetooth", () => { });
-            var find = Theme.SecondaryButton("Find a phone over Bluetooth", () => { });
-            host.IsEnabled = find.IsEnabled = false; // not through Connect, which turns its buttons back on
-            stack.Children.Add(host);
-            stack.Children.Add(find);
-        }
-        else if (_link.Ble.IsSupported)
+        if (_link.Ble.IsSupported)
         {
             stack.Children.Add(Section("Bluetooth"));
             stack.Children.Add(Hint("Two phones close together, Android or iPhone, with no network needed."));
+            if (Family == ConsoleFamily.GameBoyAdvance)
+                // GBA Bluetooth links are always mirrored (LinkManager): each phone sends its console first.
+                stack.Children.Add(Hint("Game Boy Advance games need the same game on both phones. "
+                                        + "Starting takes several seconds; the status shows how far it has come."));
             stack.Children.Add(Connect(Theme.SecondaryButton("Host over Bluetooth", async () => await HostBluetoothAsync())));
             stack.Children.Add(Connect(Theme.SecondaryButton("Find a phone over Bluetooth", async () => await SearchBluetoothAsync())));
             stack.Children.Add(_bleFound);
@@ -270,7 +263,7 @@ public sealed class LinkPage : ContentPage
 
     private static Label Hint(string text) => Theme.Text(text, 13, soft: true);
 
-    /// <summary>The running game's console: the second game must be for it too, and Bluetooth is Game Boy only.</summary>
+    /// <summary>The running game's console: the second game must be for it too.</summary>
     private ConsoleFamily Family => _link.Host.Session.Core.Family;
 
     private static ConsoleFamily FamilyOf(GamePlatform? platform) =>
