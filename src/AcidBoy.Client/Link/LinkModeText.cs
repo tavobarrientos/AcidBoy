@@ -19,16 +19,21 @@ public static class LinkModeText
 
     /// <summary>
     /// The mode of a link that finished its handshake, for Game Boy Advance games (the only ones a link can mirror),
-    /// or null: Game Boy links keep their status as it was.
+    /// or null: Game Boy links keep their status as it was. A GBA link that <paramref name="requiresMirroring"/> is never
+    /// classic: until its session starts it is "Starting fast link...".
     /// </summary>
-    public static string? For(ConsoleFamily? family, LinkMode mode, int inputDelay, bool linked, double progress = 0) =>
-        linked && (family == ConsoleFamily.GameBoyAdvance || mode == LinkMode.Mirrored) ? Describe(mode, inputDelay, progress) : null;
+    public static string? For(ConsoleFamily? family, LinkMode mode, int inputDelay, bool linked, double progress = 0,
+        bool requiresMirroring = false) =>
+        !linked || family != ConsoleFamily.GameBoyAdvance && mode != LinkMode.Mirrored ? null
+        : requiresMirroring && family == ConsoleFamily.GameBoyAdvance ? Describe(LinkMode.Mirrored, inputDelay, progress)
+        : Describe(mode, inputDelay, progress);
 
     /// <summary>
-    /// <see cref="For(ConsoleFamily?, LinkMode, int, bool, double)"/> for a network link. Why a link closed is its
+    /// <see cref="For(ConsoleFamily?, LinkMode, int, bool, double, bool)"/> for a network link. Why a link closed is its
     /// <see cref="NetworkLink.Error"/> (such as <see cref="NetworkLink.NeedsSameGame"/> or
     /// <see cref="NetworkLink.MirrorDeclined"/>), already worded for the player.
     /// </summary>
     public static string? For(NetworkLink link) =>
-        For(link.Family, link.Mode, link.InputDelay, link is { State: LinkState.Connected, PeerTitle: not null }, link.MirrorStartProgress);
+        For(link.Family, link.Mode, link.InputDelay, link is { State: LinkState.Connected, PeerTitle: not null }, link.MirrorStartProgress,
+            link.RequireMirroring);
 }
