@@ -24,6 +24,16 @@ public sealed class LinkModeTextTests
     }
 
     [Fact]
+    public void A_Link_That_Requires_Mirroring_Is_Starting_Until_Its_Session_Runs()
+    {
+        Assert.Equal("Starting fast link... 0%",
+            LinkModeText.For(ConsoleFamily.GameBoyAdvance, LinkMode.Classic, 0, linked: true, requiresMirroring: true));
+        Assert.Equal("Fast link, input delay 3 frames",
+            LinkModeText.For(ConsoleFamily.GameBoyAdvance, LinkMode.Mirrored, 3, linked: true, 1, requiresMirroring: true));
+        Assert.Null(LinkModeText.For(ConsoleFamily.GameBoy, LinkMode.Classic, 0, linked: true, requiresMirroring: true));
+    }
+
+    [Fact]
     public void A_Running_Fast_Link_Shows_Its_Delay_Whatever_The_Progress() =>
         Assert.Equal("Fast link, input delay 12 frames", LinkModeText.Describe(LinkMode.Mirrored, 12, 1));
 
