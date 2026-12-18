@@ -213,7 +213,8 @@ public class MirroredLinkTests(ITestOutputHelper output)
     [Theory]
     [InlineData(20, 3)]
     [InlineData(80, 6)]
-    [InlineData(150, 8)]
+    [InlineData(150, 10)]
+    [InlineData(250, 12)]
     public void The_Host_Chooses_The_Input_Delay_From_Round_Trips(int oneWayMs, int expected)
     {
         var (a, b) = LatencyStream.CreatePair(TimeSpan.FromMilliseconds(oneWayMs));
@@ -526,6 +527,24 @@ public class MirroredLinkTests(ITestOutputHelper output)
             Assert.Equal(localChild.Io.Read16(0x120), child.Io.Read16(0x120)); // SIOMULTI0: the parent's last word
             // Latency costs input lag, not speed: 120 frames take about two seconds even at 150 ms one way.
             Assert.True(seconds < 6, $"{Frames} frames took {seconds:F1} s");
+        }
+    }
+
+    [Fact]
+    public void A_Quarter_Second_Each_Way_Takes_The_Largest_Delay_And_Keeps_Most_Of_The_Speed()
+    {
+        const int Frames = 240;
+        var (a, b) = LatencyStream.CreatePair(TimeSpan.FromMilliseconds(250));
+        var (host, join, _, _) = Linked(a, b, Sender());
+        using (host)
+        using (join)
+        {
+            double seconds = RunMirrored(host, join, Frames);
+            output.WriteLine($"250 ms one way: input delay {host.InputDelay}, {Frames / seconds:F0} frames a second");
+            Assert.Equal(NetworkLink.MaxInputDelay, host.InputDelay);
+            Assert.Equal(12, NetworkLink.MaxInputDelay);
+            // Each side may run 2 x 12 frames per 500 ms round trip: at most 48 a second, 80% of full speed.
+            Assert.True(Frames / seconds > 40, $"{Frames / seconds:F0} frames a second");
         }
     }
 
