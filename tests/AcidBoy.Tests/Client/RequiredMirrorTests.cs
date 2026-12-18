@@ -55,6 +55,7 @@ public class RequiredMirrorTests
         var (host, join, parent, _) = differentRom
             ? Required(a, b, joinHash: Enumerable.Repeat((byte)0xEE, NetworkLink.RomHashSize).ToArray())
             : Required(a, b, joinFactory: false);
+        long requests = parent.TransferRequests;
         using (host)
         using (join)
         {
@@ -62,6 +63,7 @@ public class RequiredMirrorTests
             Assert.Equal(NetworkLink.NeedsSameGame, hostError);
             Assert.Equal(NetworkLink.NeedsSameGame, joinError);
             Assert.Equal(0, host.LocalTime); // nothing ran on a classic link
+            Assert.Equal(requests, parent.TransferRequests);
             Assert.Null(parent.Cable);
         }
     }
