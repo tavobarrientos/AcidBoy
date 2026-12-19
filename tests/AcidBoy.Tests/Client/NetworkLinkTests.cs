@@ -288,6 +288,19 @@ public class NetworkLinkTests
     }
 
     [Fact]
+    public void A_Partner_On_Protocol_7_Is_Refused()
+    {
+        // Protocol 7 has the same Hello, but its joiner would wait forever on an input delay above 8.
+        var (a, b) = DuplexStream.CreatePair();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "A", null, isHost: true, "relay");
+        byte[] hello = [1, 7, 0, 1, 0, 1, (byte)'B', .. new byte[NetworkLink.RomHashSize]];
+        b.Write(hello);
+        WaitFor(() => host.State == LinkState.Closed, host, host);
+        Assert.Contains("link protocol 7, need 8", host.Error);
+        b.Dispose();
+    }
+
+    [Fact]
     public void Same_Rom_Is_Detected()
     {
         var (a, b) = DuplexStream.CreatePair();

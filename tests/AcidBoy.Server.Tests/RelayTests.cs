@@ -1,9 +1,13 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
+using AcidBoy.Core;
 using AcidBoy.GB;
 using AcidBoy.GB.Cartridges;
 using AcidBoy.GB.Hardware;
+using AcidBoy.GBA;
 using AcidBoy.Client.Link;
 using AcidBoy.Online;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -115,6 +119,95 @@ public class RelayTests(ServerFixture server)
         Assert.Equal("POKEMON RED", match.GameTitle);
         Assert.Equal(guest.Id, match.Opponent.Id);
         await host.NextAsync<MemberDto>(LobbyClient.MemberUpdated, m => m.AccountId == host.Id && m.Status == PresenceStatus.Online);
+    }
+
+    /// <summary>
+    /// A GBA ROM (header without the logo, as the client tests build them) whose program copies the keys to IWRAM and
+    /// counts, so the players' buttons change both consoles' states.
+    /// </summary>
+    private static byte[] GbaRom()
+    {
+        var rom = new byte[0x400];
+        BinaryPrimitives.WriteUInt32LittleEndian(rom, 0xEA00002E); // b 0x080000C0
+        "RELAYTEST"u8.CopyTo(rom.AsSpan(0xA0));
+        "ATSE01"u8.CopyTo(rom.AsSpan(0xAC));
+        rom[0xB2] = 0x96;
+        int sum = 0;
+        for (int i = 0xA0; i < 0xBD; i++) sum += rom[i];
+        rom[0xBD] = (byte)(-sum - 0x19);
+        uint[] program =
+        [
+            0xE3A00301, // mov r0, #0x04000000
+            0xE2800F4C, // add r0, r0, #0x130 (KEYINPUT)
+            0xE3A03403, // mov r3, #0x03000000
+            0xE1D020B0, // loop: ldrh r2, [r0]
+            0xE1C320B0, // strh r2, [r3]
+            0xE2844001, // add r4, r4, #1
+            0xE5834004, // str r4, [r3, #4]
+            0xEAFFFFFA, // b loop
+        ];
+        for (int i = 0; i < program.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(rom.AsSpan(0xC0 + i * 4), program[i]);
+        return rom;
+    }
+
+    private static GameBoyAdvance Gba(byte[] rom) => new(GbaCartridge.Load(rom), new EmulatorOptions());
+
+    [DockerFact]
+    public async Task Two_GBA_Games_Run_A_Fast_Link_Through_The_Relay()
+    {
+        var (host, guest, hostReady, guestReady) = await MatchAsync();
+        await using var _ = host;
+        await using var __ = guest;
+        byte[] rom = GbaRom(), hash = SHA1.HashData(rom);
+        NetworkLink Mirrored(MatchReadyDto ready)
+        {
+            var link = NetworkLink.Connect(async ct =>
+            {
+                var socket = await server.ConnectRelayAsync(ready.MatchId, ready.RelayTicket, ct);
+                return WebSocketStream.Create(socket, WebSocketMessageType.Binary, TimeSpan.FromSeconds(2));
+            }, "RELAYTEST", hash, ready.IsHost, "relay", ConsoleFamily.GameBoyAdvance);
+            link.RequireMirroring = true; // as both apps set it on online links
+            link.AllowMirroring = false;  // "Classic only" doesn't apply here
+            link.MirrorPartnerFactory = () => Gba(rom);
+            return link;
+        }
+
+        using var hostLink = Mirrored(hostReady);
+        using var guestLink = Mirrored(guestReady);
+        GameBoyAdvance parent = Gba(rom), child = Gba(rom);
+        hostLink.Attach(parent);
+        guestLink.Attach(child);
+
+        // Each side on its own thread, as two apps would, until both ran 150 frames: hashes compared after 60 and 120.
+        const int Frames = 150;
+        var clock = Stopwatch.StartNew();
+        var ran = new int[2];
+        var sides = new[] { hostLink, guestLink };
+        Parallel.For(0, 2, i =>
+        {
+            var link = sides[i];
+            while ((Volatile.Read(ref ran[0]) < Frames || Volatile.Read(ref ran[1]) < Frames) && clock.ElapsedMilliseconds < 30_000
+                   && link.State == LinkState.Connected)
+            {
+                if (ran[i] == Frames || link.Mode != LinkMode.Mirrored)
+                {
+                    link.Poll(); // still answers its partner
+                    Thread.Sleep(1);
+                    continue;
+                }
+                int buttons = ran[i] % (7 + i) == 0 ? 1 << (int)Button.A + i : 0;
+                if (link.RunMirroredFrame(buttons, out bool complete) && complete) Interlocked.Increment(ref ran[i]);
+            }
+        });
+
+        Assert.True(ran[0] == Frames && ran[1] == Frames,
+            $"ran {ran[0]}/{ran[1]}: host {hostLink.State} {hostLink.Error}, guest {guestLink.State} {guestLink.Error}");
+        WaitFor(() => true, hostLink, guestLink);
+        Assert.Equal((LinkState.Connected, null), (hostLink.State, hostLink.Error));
+        Assert.Equal((LinkState.Connected, null), (guestLink.State, guestLink.Error));
+        Assert.InRange(hostLink.InputDelay, 1, 12);
+        Assert.Equal(StateHash.Of(parent), StateHash.Of((ISaveStates)guestLink.MirrorPartner!));
+        Assert.Equal(StateHash.Of(child), StateHash.Of((ISaveStates)hostLink.MirrorPartner!));
     }
 
     [DockerFact]

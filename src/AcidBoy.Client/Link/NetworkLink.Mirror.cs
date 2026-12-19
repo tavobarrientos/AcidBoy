@@ -13,7 +13,7 @@ namespace AcidBoy.Client.Link;
 /// players' buttons, <see cref="InputDelay"/> frames ahead, so a round trip costs input lag instead of speed.
 /// <para>
 /// <b>Start:</b> each side stops its console between frames, switches it to a <see cref="SessionClock"/> starting at
-/// its local time, and sends its state (<see cref="SendState"/>) with that clock's base. Each side builds the partner's
+/// its local time, and sends its state (<see cref="SendState"/>, from a thread of its own) with that clock's base. Each side builds the partner's
 /// console with <see cref="MirrorPartnerFactory"/>, puts it on the partner's session clock, then loads the state (in
 /// that order: the cartridge clock's offset in a state is relative to the clock it followed). The host measures round
 /// trips with <c>Probe</c>s, chooses the input delay and sends it (<c>Delay</c>); the joiner uses the host's value. Each
@@ -35,7 +35,7 @@ public sealed partial class NetworkLink
     internal const int Probes = 10;
 
     /// <summary>The input delay's bounds, in frames.</summary>
-    internal const int MinInputDelay = 1, MaxInputDelay = 8;
+    internal const int MinInputDelay = 1, MaxInputDelay = 12;
 
     /// <summary>Frames of buttons kept per player: more than the partner can be ahead (twice the largest delay).</summary>
     private const int InputRing = 64;
@@ -49,12 +49,95 @@ public sealed partial class NetworkLink
     /// <summary>The error a link closes with when the two devices' consoles differ.</summary>
     internal const string OutOfStep = "The two games went out of step";
 
+    /// <summary>The error a link that requires mirroring closes with when the two sides run different games.</summary>
+    public const string NeedsSameGame = "Online and Bluetooth GBA links need the same game on both sides";
+
+    /// <summary>The error a link that requires mirroring closes with when a side couldn't start the mirrored session.</summary>
+    public const string MirrorDeclined = "The fast link couldn't start on one of the two devices";
+
+    /// <summary>
+    /// Whether a GBA link must be mirrored (online and Bluetooth links, where a classic link would crawl): this side
+    /// always offers mirroring, the classic lockstep never runs, and the link closes with <see cref="NeedsSameGame"/> or
+    /// <see cref="MirrorDeclined"/> when a mirrored session can't start. Game Boy links ignore it. Set before
+    /// connecting, and before <see cref="Attach"/>. It overrides <see cref="AllowMirroring"/> ("Classic only" applies only
+    /// where a classic link can run).
+    /// </summary>
+    public bool RequireMirroring
+    {
+        get => _requireMirroring;
+        set
+        {
+            _requireMirroring = value;
+            AnnounceFlags();
+        }
+    }
+
+    private volatile bool _requireMirroring;
+
+    /// <summary><see cref="RequireMirroring"/> on a GBA game: the only link it changes.</summary>
+    private bool RequiresMirror => _requireMirroring && Family == ConsoleFamily.GameBoyAdvance;
+
+    // The family (-1: no game) and flags of the partner's last Hello, taken by the main thread with its title and hash.
+    private int _helloFamily = -1;
+    private byte _helloFlags;
+
+    /// <summary>
+    /// Whether a mirrored session can start, from the last <c>Hello</c> each side sent with its console attached: the
+    /// same ROM, and both offer mirroring. Null until both announced one (a <c>Hello</c> sent before then says nothing).
+    /// Both sides read the same two <c>Hello</c>s, so they reach the same verdict.
+    /// </summary>
+    private bool? CanMirror()
+    {
+        if (Volatile.Read(ref _announcedFamily) < 0 || (Volatile.Read(ref _announcedFlags) & AttachedFlag) == 0
+            || _helloFamily < 0 || (_helloFlags & AttachedFlag) == 0 || PeerRomHash is null) return null;
+        return SameRom && (Volatile.Read(ref _announcedFlags) & OffersMirroringFlag) != 0 && (_helloFlags & OffersMirroringFlag) != 0;
+    }
+
+    /// <summary>
+    /// A link that requires mirroring closed: the partner may have closed first on a verdict this side reaches too, so
+    /// the player learns why rather than "the connection was lost".
+    /// </summary>
+    private void ExplainRequiredClose()
+    {
+        if (!RequiresMirror) return;
+        if (_declineSent || Volatile.Read(ref _peerDeclined)) _error = MirrorDeclined;
+        else if (_mirror is null && CanMirror() == false) _error = NeedsSameGame;
+    }
+
+    private bool _declineSent; // main thread: this side sent Decline
+
+    /// <summary>
+    /// How far a mirrored session's start has come, 0 to 1: the console states sent and received out of their total
+    /// (1 once the session runs, 0 when there is none). Until the partner's state begins to arrive it counts as the size
+    /// of this side's; the bytes all moved, it stays just under 1 while the host measures round trips. Any thread may
+    /// read it.
+    /// </summary>
+    public double MirrorStartProgress
+    {
+        get
+        {
+            if (_mirror is not { } mirror) return 0;
+            if (mirror is { Partner: not null, Delay: > 0 }) return 1;
+            long sendTotal = Interlocked.Read(ref _stateSendTotal), receiveTotal = Interlocked.Read(ref _stateReceiveTotal);
+            long total = sendTotal + (receiveTotal > 0 ? receiveTotal : sendTotal);
+            if (total == 0) return 0;
+            double moved = Interlocked.Read(ref _stateSent) + Interlocked.Read(ref _stateReceivedBytes);
+            return Math.Min(moved / total, 0.99);
+        }
+    }
+
+    // The State payload's bytes this side sent and their total (the sending thread), and those received of the
+    // partner's (the read thread), for MirrorStartProgress.
+    private long _stateSent, _stateSendTotal, _stateReceivedBytes, _stateReceiveTotal;
+
     private sealed class Mirror(ILinkPort own)
     {
         public readonly ILinkPort Own = own;
         public ILinkPort? Partner;
         public LocalLink? Cable;
         public volatile int Delay;
+        /// <summary>This side's state is all written (or its sending stopped): nothing else goes out before it.</summary>
+        public volatile bool StateSent;
         /// <summary>The next frame to run.</summary>
         public int Frame;
         /// <summary>The buttons of player 0 (the host) and player 1 by frame, modulo <see cref="InputRing"/>.</summary>
@@ -223,6 +306,13 @@ public sealed partial class NetworkLink
     {
         while (_probes.TryDequeue(out long stamp)) SendStamp(Message.ProbeReply, stamp); // answered here, never on the read thread
         if (_state != LinkState.Connected) return;
+        if (_mirror is null && RequiresMirror && CanMirror() == false)
+        {
+            // Online or over Bluetooth a classic GBA link would crawl: rather than run it, the link closes.
+            _error ??= NeedsSameGame;
+            Close();
+            return;
+        }
         if (_mirror is null) TryStartMirror();
         if (_mirror is not { } mirror)
         {
@@ -235,8 +325,10 @@ public sealed partial class NetworkLink
                 {
                     Send(Message.Decline, 0);
                     declined = true;
+                    _declineSent = true;
                 }
             if (Volatile.Read(ref _peerDeclined)) _mirrorDeclined = true;
+            if (RequiresMirror && _mirrorDeclined | declined) RevertToClassic(); // closes the link
             return;
         }
         if (Volatile.Read(ref _peerDeclined))
@@ -298,8 +390,22 @@ public sealed partial class NetworkLink
             states.SaveState(writer);
             payload = MirrorPayload(start, startCycles, writer.Written);
         }
-        SendState(payload);
+        // On a thread of its own: over a slow stream (a relay on a weak uplink) the writes take seconds, and the app's
+        // thread must keep emulating, polling and sending heartbeats meanwhile.
+        var mirror = _mirror!;
+        new Thread(() =>
+        {
+            SendState(payload, StateSendChunk, () => ReferenceEquals(_mirror, mirror));
+            mirror.StateSent = true;
+            _arrived.Release();
+        }) { IsBackground = true, Name = "Network link state" }.Start();
     }
+
+    /// <summary>
+    /// The chunk the state goes out in. The app's thread waits on the stream for at most one chunk's write when it sends
+    /// a heartbeat in between (2 KB is 20 ms at 100 KB/s).
+    /// </summary>
+    private const int StateSendChunk = 2048;
 
     /// <summary>
     /// The <c>State</c> payload: <c>[u8 version][i64 UTC ticks][i16 UTC offset minutes][i64 start cycles]</c>, then the
@@ -350,6 +456,7 @@ public sealed partial class NetworkLink
         {
             Debug.WriteLine($"Mirrored link declined: {ex.Message}");
             Send(Message.Decline, 0);
+            _declineSent = true;
             RevertToClassic();
             return false;
         }
@@ -376,17 +483,22 @@ public sealed partial class NetworkLink
     /// </summary>
     private void ChooseDelay(Mirror mirror)
     {
+        // Probes, the delay and the first buttons go out after this side's state: queued behind it, a probe would
+        // measure the state's transfer instead of the round trip.
+        if (!mirror.StateSent) return;
         int delay;
         if (IsHost)
         {
             while (_probeReplies.TryDequeue(out long stamp))
                 if (stamp == mirror.ProbeSentAt)
                 {
-                    mirror.WorstRoundTrip = Math.Max(mirror.WorstRoundTrip, Stopwatch.GetTimestamp() - stamp);
+                    // The first probe isn't counted: a packet transport (Bluetooth) may still be sending this side's
+                    // state, queued ahead of it, which would make it a measure of the state's transfer.
+                    if (mirror.ProbesDone > 0) mirror.WorstRoundTrip = Math.Max(mirror.WorstRoundTrip, Stopwatch.GetTimestamp() - stamp);
                     mirror.ProbesDone++;
                     mirror.ProbeSentAt = 0;
                 }
-            if (mirror.ProbesDone < Probes)
+            if (mirror.ProbesDone < Probes + 1) // a first one, not counted, then the measured ones
             {
                 if (mirror.ProbeSentAt == 0)
                 {
@@ -429,11 +541,21 @@ public sealed partial class NetworkLink
         Write(message);
     }
 
-    /// <summary>A session that never ran a frame is called off: this side's console goes back on the classic cable.</summary>
+    /// <summary>
+    /// A session that never ran a frame is called off: this side's console goes back on the classic cable, or, on a
+    /// link that requires mirroring, the link closes with <see cref="MirrorDeclined"/>.
+    /// </summary>
     private void RevertToClassic()
     {
+        bool required = RequiresMirror; // before EndMirror: the family is the attached console's
         EndMirror();
         _mirrorDeclined = true;
+        if (required)
+        {
+            _error ??= MirrorDeclined;
+            Close();
+            return;
+        }
         lock (_emulation)
             if (_port is { } port && _state == LinkState.Connected)
             {

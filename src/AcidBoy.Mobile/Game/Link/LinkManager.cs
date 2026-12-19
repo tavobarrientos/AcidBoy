@@ -115,7 +115,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         Disconnect();
         string name = BleUuids.AdvertisedName(Title);
         var link = NetworkLink.Connect(ct => Ble.HostAsync(name, ct), Title, RomHash, isHost: true, HostingBluetooth, Family);
-        Attach(link);
+        Attach(link, requireMirroring: true);
         _hosting = Hosting.Bluetooth;
         _hosted = link;
     }
@@ -129,7 +129,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
         Disconnect();
         var match = new OnlineMatch(ready, host.Session.Media is Cartridge cartridge ? GameResultTrackers.For(cartridge.Header, ready.IsHost) : null);
         Attach(NetworkLink.Connect(ct => client.OpenRelayAsync(ready, ct), Title, RomHash, ready.IsHost, OnlinePrefix + ready.Opponent.DisplayName, Family),
-            match.FrameDone);
+            match.FrameDone, requireMirroring: true);
         _match = match;
     }
 
@@ -143,16 +143,20 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     public void JoinBluetooth(BleHost peer)
     {
         Disconnect();
-        Attach(NetworkLink.Connect(ct => Ble.ConnectAsync(peer, ct), Title, RomHash, isHost: false, $"Bluetooth with {peer.Name}", Family));
+        Attach(NetworkLink.Connect(ct => Ble.ConnectAsync(peer, ct), Title, RomHash, isHost: false, $"Bluetooth with {peer.Name}", Family),
+            requireMirroring: true);
     }
 
     /// <summary>
     /// A phone always uses the loose (4-frame) sync. A Wi-Fi round trip takes 5-30 ms and Bluetooth LE's a connection
     /// interval or two, while the LAN sync lets a console run only half a frame (8 ms) ahead: both games would stall on
     /// every frame. Both sides run with the larger lead, so a desktop on the LAN setting follows the phone's.
+    /// Online and Bluetooth links require a mirrored link for GBA games (<paramref name="requireMirroring"/>): a classic
+    /// one would crawl there, so the link closes with the reason instead. Game Boy links ignore it.
     /// </summary>
-    private void Attach(NetworkLink link, Action<IEmulator>? frameDone = null)
+    private void Attach(NetworkLink link, Action<IEmulator>? frameDone = null, bool requireMirroring = false)
     {
+        link.RequireMirroring = requireMirroring; // before AllowMirroring, which announces this side's offer
         link.AllowMirroring = MobileSettings.FastNetworkLink;
         link.MaxLead = LinkStepping.MaxLead(internet: true, (host.Session.Emulator as ILinkPort)?.CyclesPerFrame ?? Ppu.DotsPerFrame);
         host.AttachNetwork(link, frameDone);
@@ -231,6 +235,8 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     {
         if (host.Network is not { State: LinkState.Connected } net) return null;
         string partner = net.PeerTitle ?? "the other player";
+        // A mirrored link's start sends the consoles' states first: seconds over Bluetooth, so the progress shows at once.
+        if (net is { Mode: LinkMode.Mirrored, MirrorStartProgress: < 1 } && LinkModeText.For(net) is { } starting) return starting;
         if (net.PeerLagging) return $"{partner} is not responding ({(int)net.Silence.TotalSeconds}s)...";
         if (stalledFor <= TimeSpan.FromSeconds(1)) return null;
         return net.PeerActivity switch

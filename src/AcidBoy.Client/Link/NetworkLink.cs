@@ -72,6 +72,8 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// 7: mirrored links. <c>Hello</c> carries a flags byte after the family (bit 0: this side offers a mirrored link)
     /// and is sent again whenever the flags change. <c>State</c> carries a mirrored link's start in chunks, <c>Input</c>
     /// a player's buttons for a frame and <c>Hash</c> both consoles' state hashes after a frame.
+    /// 8: the input delay goes up to 12 frames (a <c>Delay</c> above 8 would leave a protocol 7 joiner waiting);
+    /// <c>Hello</c>'s flags bit 1: a console is attached.
     /// <para>
     /// Messages (little-endian; the type byte first): Hello <c>[1][u16 version][u8 family][u8 flags][u8 n][n bytes UTF-8
     /// title][20 bytes ROM SHA-1]</c>, family 0 Game Boy, 1 Game Boy Advance, 0xFF not known yet (no game); Time
@@ -86,13 +88,16 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// stay classic).
     /// </para>
     /// </summary>
-    public const int ProtocolVersion = 7;
+    public const int ProtocolVersion = 8;
 
     /// <summary>The family byte of a <c>Hello</c> sent before a game is attached: it links with either family.</summary>
     private const byte UnknownFamily = 0xFF;
 
     /// <summary>Bit 0 of <c>Hello</c>'s flags: the side offers a mirrored link (<see cref="OffersMirroring"/>).</summary>
     private const byte OffersMirroringFlag = 1;
+
+    /// <summary>Bit 1 of <c>Hello</c>'s flags: a console is attached (the family may be known before one is).</summary>
+    private const byte AttachedFlag = 2;
 
     /// <summary>A heartbeat goes out when nothing else was sent for this long.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
@@ -256,10 +261,11 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     private volatile Func<IEmulator>? _mirrorPartnerFactory;
 
     /// <summary>
-    /// This side offers a mirrored link now: <see cref="AllowMirroring"/>, a <see cref="MirrorPartnerFactory"/>, and an
-    /// attached console that can save states. The partner learns it from <c>Hello</c>, sent again when it changes.
+    /// This side offers a mirrored link now: <see cref="AllowMirroring"/> (or <see cref="RequireMirroring"/>), a
+    /// <see cref="MirrorPartnerFactory"/>, and an attached console that can save states. The partner learns it from
+    /// <c>Hello</c>, sent again when it changes.
     /// </summary>
-    internal bool OffersMirroring => _allowMirroring && _mirrorPartnerFactory is not null && Volatile.Read(ref _port) is ISaveStates;
+    internal bool OffersMirroring => (_allowMirroring || _requireMirroring) &&_mirrorPartnerFactory is not null && Volatile.Read(ref _port) is ISaveStates;
 
     /// <summary>The partner offered a mirrored link in its last <c>Hello</c>.</summary>
     internal bool PeerOffersMirroring => (_peerFlags & OffersMirroringFlag) != 0;
@@ -270,7 +276,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         if (_state == LinkState.Connected && Volatile.Read(ref _announcedFlags) != Flags()) SendHello();
     }
 
-    private byte Flags() => OffersMirroring ? OffersMirroringFlag : (byte)0;
+    private byte Flags() => (byte)((OffersMirroring ? OffersMirroringFlag : 0) | (Volatile.Read(ref _port) is not null ? AttachedFlag : 0));
 
     /// <summary>True once the handshake completed and both sides run the exact same ROM.</summary>
     public bool SameRom => PeerRomHash is not null && PeerRomHash.AsSpan().SequenceEqual(_romHash) && _romHash.AsSpan().ContainsAnyExcept((byte)0);
@@ -563,7 +569,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                     ReadExactly(stream, buffer[..length]);
                     string title = Encoding.UTF8.GetString(buffer[..length]);
                     ReadExactly(stream, buffer[..RomHashSize]);
-                    Enqueue(type, version, title, buffer[..RomHashSize].ToArray());
+                    Enqueue(type, (peerFamily + 1) << 8 | _peerFlags, title, buffer[..RomHashSize].ToArray());
                     break;
                 }
                 case Message.Time:
@@ -825,6 +831,8 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                 case Message.Hello:
                     PeerTitle = message.Text;
                     PeerRomHash = message.Hash;
+                    _helloFamily = (int)(message.Value >> 8) - 1;
+                    _helloFlags = (byte)message.Value;
                     break;
                 case Message.Time:
                     UpdatePeerTime(message.Value);
@@ -856,6 +864,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         {
             _closedHandled = true;
             CheckLastHashes();
+            ExplainRequiredClose();
             EndMirror();
             lock (_emulation) _port?.Disconnect(this);
             Closed?.Invoke(this);
@@ -879,10 +888,16 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         var clock = Stopwatch.StartNew();
         long done = 0;
         Stalled = false;
-        if (_mirror is not null)
+        if (_mirror is not null || RequiresMirror)
         {
-            // A mirrored session runs the console through RunMirroredFrame only.
+            // A mirrored session runs the console through RunMirroredFrame only, and a link that requires one never runs
+            // the classic lockstep: the console waits until the session starts (or the link closes).
             Poll();
+            if (_mirror is null && _state == LinkState.Connected)
+            {
+                _arrived.Wait(Math.Min(waitMs, MirrorWaitMs));
+                Poll();
+            }
             Stalled = true;
             return 0;
         }
@@ -1013,12 +1028,18 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         int length = BinaryPrimitives.ReadUInt16LittleEndian(buffer[8..]);
         if (total is 0 or > MaxStatePayload || length > MaxStateMessage - StateHeader)
             throw new InvalidDataException("The other player sent a state that is too large");
-        if (offset == 0) (_stateIncoming, _stateReceived) = (new byte[total], 0);
+        if (offset == 0)
+        {
+            (_stateIncoming, _stateReceived) = (new byte[total], 0);
+            Interlocked.Exchange(ref _stateReceivedBytes, 0);
+            Interlocked.Exchange(ref _stateReceiveTotal, total);
+        }
         Volatile.Write(ref _peerStateStarted, true);
         if (_stateIncoming is null || _stateIncoming.Length != total || offset != _stateReceived || length > total - offset)
             throw new InvalidDataException("The other player's state arrived out of order");
         ReadExactly(stream, _stateIncoming.AsSpan(_stateReceived, length));
         _stateReceived += length;
+        Interlocked.Exchange(ref _stateReceivedBytes, _stateReceived);
         if (_stateReceived < total) return;
         _statesComplete.Enqueue(_stateIncoming);
         _stateIncoming = null;
@@ -1029,23 +1050,27 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     internal byte[]? TakeState() => _statesComplete.TryDequeue(out var state) ? state : null;
 
     /// <summary>
-    /// Sends <paramref name="payload"/> as <c>State</c> chunks. Call it from the main thread, never the read thread: a
-    /// large write could wait for the partner's read thread while it waits on ours.
+    /// Sends <paramref name="payload"/> as <c>State</c> chunks of at most <paramref name="chunk"/> bytes, until
+    /// <paramref name="keepGoing"/> says stop. Never call it from the read thread: a large write could wait for the
+    /// partner's read thread while it waits on ours.
     /// </summary>
-    internal void SendState(ReadOnlySpan<byte> payload)
+    internal void SendState(ReadOnlySpan<byte> payload, int chunk = MaxStateMessage - StateHeader, Func<bool>? keepGoing = null)
     {
         if (payload.Length is 0 or > MaxStatePayload) throw new ArgumentOutOfRangeException(nameof(payload));
         var message = new byte[MaxStateMessage];
         message[0] = (byte)Message.State;
         BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(1), (uint)payload.Length);
-        for (int offset = 0; offset < payload.Length && _state == LinkState.Connected;)
+        Interlocked.Exchange(ref _stateSent, 0);
+        Interlocked.Exchange(ref _stateSendTotal, payload.Length);
+        for (int offset = 0; offset < payload.Length && _state == LinkState.Connected && (keepGoing?.Invoke() ?? true);)
         {
-            int length = Math.Min(payload.Length - offset, MaxStateMessage - StateHeader);
+            int length = Math.Min(payload.Length - offset, Math.Min(chunk, MaxStateMessage - StateHeader));
             BinaryPrimitives.WriteUInt32LittleEndian(message.AsSpan(5), (uint)offset);
             BinaryPrimitives.WriteUInt16LittleEndian(message.AsSpan(9), (ushort)length);
             payload.Slice(offset, length).CopyTo(message.AsSpan(StateHeader));
             Write(message.AsSpan(0, StateHeader + length));
             offset += length;
+            Interlocked.Exchange(ref _stateSent, offset);
         }
     }
 

@@ -79,8 +79,7 @@ Files the emulator can't run are refused with the reason, such as an unsupported
   runs at the **Fast-forward speed** setting, 5x by default; the sound keeps its normal pitch.
 - **Pause:** the round button in the top-right corner, the phone's back button, or the controller's
   home/menu button. The pause menu has **Resume**, **Reset**, **Save state**, **Load state**, **Directions** (D-pad or joystick), **Skin** (this game's), **Link cable**, **Online**, **Settings** and **Quit to library**,
-  and shows the link's status. AcidBoy Online works with Game Boy games only for now: in a Game Boy Advance game
-  **Online** is grayed out with the reason, and the game isn't shown to the online lobby.
+  and shows the link's status.
 - **Save states:** **Save state** in the pause menu lists slots 1 to 9 with a picture of the game and the date each
   was saved; tap one to save there (saving over a state asks first). **Load state** lists the same slots plus
   **Auto**, the state written when you last left the game, and asks before loading. The game carries on once it is
@@ -128,16 +127,17 @@ buttons and a 3:2 screen, made for Game Boy Advance games). You can import more 
 ### Link cable
 
 **Pause → Link cable** opens the link page. The game stays paused there; go back to play. Game Boy and Game Boy
-Advance games link, two players, each with a game for the same console: on this phone and over Wi-Fi for both,
-over Bluetooth for Game Boy games only (a Game Boy Advance game shows the Bluetooth buttons grayed out). Game Boy
-Advance games link in Multiplayer mode (Pokémon's Cable Club, most two-player games) and Normal mode.
+Advance games link, two players, each with a game for the same console: on this phone, over Wi-Fi and over
+Bluetooth. Over Bluetooth, Game Boy Advance games need the same game on both phones (see
+[Fast and classic links](#fast-and-classic-links)). Game Boy Advance games link in Multiplayer mode (Pokémon's
+Cable Club, most two-player games) and Normal mode.
 
 | Choice | What happens |
 |---|---|
 | **Two games on this phone** | Pick a second game for the same console from the library (the same one is fine: its second copy keeps its own save, `saves/<sha1>.2.sav`). The screen splits: side by side in landscape, stacked in portrait with the top half turned round for a player sitting opposite. Each half has its own buttons (L and R too in Game Boy Advance games, each pair for its own half's game); tap a picture to hear that game |
 | **Host over Wi-Fi** | Waits for a player on the **Host port** (5738). The page shows this phone's address. If the other player leaves, the phone waits again, so they can rejoin |
 | Found players / **Join by address** | The page lists players hosting on the same Wi-Fi (phones and computers) as it opens; tap one to join, or type an address such as `192.168.1.5` or `name:port` |
-| **Host over Bluetooth** | Waits for a nearby phone, with no network needed. Like Wi-Fi, it waits again if the other player leaves. Game Boy games only for now |
+| **Host over Bluetooth** | Waits for a nearby phone, with no network needed. Like Wi-Fi, it waits again if the other player leaves |
 | **Find a phone over Bluetooth** | Lists phones hosting over Bluetooth; tap one to join |
 | **Disconnect** | Unplugs the cable. On the host it also stops hosting |
 
@@ -147,12 +147,17 @@ that it is still hosting.
 
 #### Fast and classic links
 
-When both players run the same Game Boy Advance game (the exact same ROM) over Wi-Fi, the link is **fast**: each
+When both players run the same Game Boy Advance game (the exact same ROM), the link is **fast**: each
 device runs both games and only button presses travel, a couple of frames ahead, so a Wi-Fi round trip costs a
 little input lag instead of speed (Pokémon Emerald's Cable Club runs at full speed). Other links are **classic**:
 every transfer waits for the network. The link page and the pause menu say "Fast link, input delay N frames" or
 "Classic link". **Settings → Link cable → Network link: Classic only** turns fast links off, like the desktop's
 setting; a link is fast only when both sides allow it. See [Link cable](link-cable.md).
+
+Over Bluetooth and AcidBoy Online, Game Boy Advance links are always fast, whatever the setting: a classic link
+would be far too slow there. So both players need the same game. With different games, the link closes and says
+why. A fast link starts by sending each game's state to the other side. Over Bluetooth this takes several seconds;
+the status shows how far it has come ("Starting fast link... 45%"), and so does the game screen.
 
 #### How linked games keep time
 
@@ -202,13 +207,15 @@ Play with people anywhere through an AcidBoy Online server, as in the desktop ap
 - **Meeting players:** once signed in, join a **channel** (a public lobby) or a **private room** (create one, or join with its
   6-character invite code). The page lists the players there and the game each has open. Tap **Challenge** next to
   one.
-- **Game Boy games only:** a Game Boy Advance game isn't shown to the lobby and gets no challenges.
+- **Game Boy Advance games:** they link online only with the same game (the exact same ROM), as a fast link. In
+  the lobby, **Challenge** is off for players with another game, and the page says why. A challenge from a player
+  with another game is declined at once, with a note on your side; the other player only sees that you declined.
 - **Challenges:** a challenge to you pops up wherever you are in the app. When both agree, the cable plugs into the
   server's relay, the app returns to the game, and the game runs linked as over Wi-Fi. Accepting a challenge unplugs
   any other link first.
 - **Results:** in the games AcidBoy follows ([Win detection](win-detection.md)), trades, battles and versus sets are
   reported to the server and shown over the game for a few seconds. They count in the match history and the
-  leaderboards, which you see in the desktop app for now.
+  leaderboards, which you see in the desktop app for now. Game Boy Advance games report no results yet.
 - **Your game in the lobby:** the lobby sees the game you have open while a game is open.
 
 <table>
@@ -388,7 +395,9 @@ flowchart TB
   `NetworkLink` (`AttachNetwork`): freely while the cable is idle, in lockstep while both games use it. It calls the
   link only on its emulation thread. Buttons are kept
   per player. `LinkManager` (in the app) opens the links, always with the 4-frame lead, and hosts again when a
-  guest leaves (`HostAgain`); Wi-Fi uses TCP, and Bluetooth uses `IBleLink`, which wraps each platform's GATT code
+  guest leaves (`HostAgain`). Online and Bluetooth links set `NetworkLink.RequireMirroring`, so GBA ones are
+  mirrored or close with the reason. `OnlineGames.Problem` is the phone's copy of the desktop's same-game rule.
+  Wi-Fi uses TCP, and Bluetooth uses `IBleLink`, which wraps each platform's GATT code
   in a `PacketStream`.
 - **AcidBoy Online:** the desktop's `OnlineClient` and result trackers live in `AcidBoy.Online.Client`, shared by
   both apps. `OnlineService` holds one client for the app, polls it on the main thread, keeps the servers in the

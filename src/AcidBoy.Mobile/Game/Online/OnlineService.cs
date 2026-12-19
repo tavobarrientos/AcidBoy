@@ -22,11 +22,7 @@ internal sealed class OnlineService
         var current = CurrentServer;
         Client = new OnlineClient(current is null ? null : new Uri(current.Url));
         Client.RefreshTokenChanged += (server, token) => _ = SaveTokenAsync(server, token);
-        Client.Message += message =>
-        {
-            LastMessage = message;
-            Message?.Invoke(message);
-        };
+        Client.Message += Notify;
 
         _timer = dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(33);
@@ -43,6 +39,13 @@ internal sealed class OnlineService
 
     /// <summary>Raised on the main thread with each of the client's messages.</summary>
     public event Action<string>? Message;
+
+    /// <summary>Tells the player something about AcidBoy Online, like the client's own messages (on the main thread).</summary>
+    public void Notify(string message)
+    {
+        LastMessage = message;
+        Message?.Invoke(message);
+    }
 
     /// <summary>The saved server in use, or null.</summary>
     public static SavedOnlineServer? CurrentServer =>

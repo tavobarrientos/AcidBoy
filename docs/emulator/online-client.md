@@ -70,6 +70,8 @@ Settings from before the server list carry over: the old server and its sign-in 
 - **Players:** the screen lists the players in your channel or room with their loaded game and status (Linked).
 - **Player actions:** pick a player to **Challenge to link**, **Add friend**, **Invite to my room** (friends) or remove them.
 - **Restriction while linked:** you can't challenge while you are linked; unplug first.
+- **Game Boy Advance games:** with a GBA game loaded, you can challenge only players who show the same game (the
+  same ROM, by its SHA-1). For anyone else, **Challenge to link** is off, and the reason shows under the player's name.
 
 <table>
   <tr>
@@ -83,6 +85,30 @@ Settings from before the server list carry over: the old server and its sign-in 
 1. The challenged player gets a pop-up: "X (POKEMON RED) wants to link with you", **Y** accepts and **N** declines.
 2. It expires after 30 seconds.
 3. On accept, both emulators plug their cable into the server's relay and the link starts. Online links always use the Internet sync setting.
+4. With a GBA game loaded, a challenge from a player with another game (or none) is declined at once. A pop-up gives
+   the reason: "Game Boy Advance games link online only with the same game".
+
+### Game Boy Advance matches
+
+An online GBA match is always a fast (mirrored) link, whatever the **Network link** setting says:
+- **Same game:** both players need the exact same ROM. If the games differ, or the other side can't load your
+  game's state, the link closes and says why.
+- **Start:** each side sends its console's state through the relay. The link status shows the progress.
+- **Input delay:** both sides then run both games, and only button presses travel. The delay (1 to 12 frames) comes
+  from the slowest of ten round trips. The corner indicator shows "Fast link, input delay N frames".
+- **Loading a game** during the match unplugs the cable.
+- **No results yet:** GBA matches appear in the match history, with no rounds, score or leaderboard entries.
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/online-lobby-gba.png" alt="The General channel with a GBA game loaded: Alex (you) and Robin play GBA Tests, Sam plays ARM Tests" width="400"><br><sub>A lobby with GBA games</sub></td>
+    <td align="center"><img src="../../public/screenshots/online-player-gba.png" alt="Sam's player screen: Challenge to link is grayed out, and under the name: Can't challenge: Game Boy Advance games link online only with the same game" width="400"><br><sub>Another game: no challenge</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/online-linked-gba.png" alt="A GBA test ROM linked online, with 'Linked: Robin (Fast link, input delay 2 frames)' in the bottom-right corner" width="400"><br><sub>A fast link through the relay</sub></td>
+    <td align="center"><img src="../../public/screenshots/online-declined-gba.png" alt="A pop-up: Declined Jo's challenge (GBA Tests): Game Boy Advance games link online only with the same game" width="400"><br><sub>A challenge with another game, declined</sub></td>
+  </tr>
+</table>
 
 <table>
   <tr>

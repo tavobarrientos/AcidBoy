@@ -449,9 +449,11 @@ internal sealed class DesktopApp
             bool linked = _net is not null || _partner is not null;
             if (linked && !LinkRules.LinkSurvivesLoad(before, session.Emulator.Family, online: _onlineMatch is not null))
             {
-                // The partner still plays the other console's game, and online matches are Game Boy only.
+                // The partner still plays the other console's game, and an online GBA match needs the game it began with.
                 CloseLinks();
-                _toasts.Show($"Link cable unplugged: {session.DisplayName} is a {LinkRules.Name(session.Emulator.Family)} game", 6);
+                _toasts.Show(before == session.Emulator.Family || before is null
+                    ? $"Link cable unplugged: {LinkRules.OnlineSameGame}"
+                    : $"Link cable unplugged: {session.DisplayName} is a {LinkRules.Name(session.Emulator.Family)} game", 6);
             }
             _states.Open(session);
             _resumeUnanswered = _states.ResumeOffer(StatesLinked) is not null;
@@ -1574,9 +1576,9 @@ internal sealed class DesktopApp
 
     // ------------------------------------------------------------------ online
 
-    /// <summary>The game shown to the lobby; only Game Boy games can be challenged (AcidBoy Online is Game Boy only).</summary>
+    /// <summary>The game shown to the lobby (its SHA-1 lets GBA players find the same game).</summary>
     private GameInfo? CurrentGame =>
-        _session is null || !LinkRules.OnlineAllowed(CurrentFamily) ? null : new GameInfo(_session.DisplayName, Convert.ToHexStringLower(_session.RomSha1));
+        _session is null ? null : new GameInfo(_session.DisplayName, Convert.ToHexStringLower(_session.RomSha1));
 
     private void SetUpOnline()
     {
@@ -1593,7 +1595,7 @@ internal sealed class DesktopApp
         {
             CloseLinks();
             ShowMessage("Link cable unplugged");
-        }, () => LinkRules.OnlineAllowed(CurrentFamily) ? null : LinkRules.OnlineGameBoyOnly);
+        }, theirs => LinkRules.OnlineGameProblem(CurrentFamily, CurrentGame?.Sha1, theirs));
         _chat = new ChatOverlay(_online, () => KeyName(InputAction.Chat));
         _online.Message += message => _toasts.Show(message);
         _online.RefreshTokenChanged += (server, token) =>
@@ -1607,13 +1609,20 @@ internal sealed class DesktopApp
         _online.ChallengeReceived += challenge =>
         {
             string game = challenge.FromGame?.Title is { Length: > 0 } title ? $" ({title})" : "";
+            if (LinkRules.OnlineGameProblem(CurrentFamily, CurrentGame?.Sha1, challenge.FromGame) is { } problem)
+            {
+                // A GBA game links online only with the same game: declined at once rather than left to fail.
+                _online.RespondToChallenge(challenge, accept: false);
+                _toasts.Show($"Declined {challenge.From.DisplayName}'s challenge{game}: {problem}", 8);
+                return;
+            }
             _toasts.ShowPrompt($"{challenge.From.DisplayName}{game} wants to link with you",
                 () =>
                 {
-                    // A Game Boy Advance game can't play online: the challenge is declined rather than left to fail.
-                    bool allowed = LinkRules.OnlineAllowed(CurrentFamily);
-                    if (!allowed) _toasts.Show($"{LinkRules.OnlineGameBoyOnly}: declined", 6);
-                    _online.RespondToChallenge(challenge, accept: allowed);
+                    // The game may have changed since the challenge came.
+                    string? problem = LinkRules.OnlineGameProblem(CurrentFamily, CurrentGame?.Sha1, challenge.FromGame);
+                    if (problem is not null) _toasts.Show($"{problem}: declined", 6);
+                    _online.RespondToChallenge(challenge, accept: problem is null);
                 },
                 () => _online.RespondToChallenge(challenge, accept: false),
                 () => _online.IncomingChallenges.Any(c => c.ChallengeId == challenge.ChallengeId),
@@ -1631,20 +1640,16 @@ internal sealed class DesktopApp
     /// <summary>Both players accepted: plug the cable into the server's relay.</summary>
     private void StartOnlineMatch(MatchReadyDto ready)
     {
-        if (!LinkRules.OnlineAllowed(CurrentFamily))
-        {
-            // Only reachable by accepting a challenge while a Game Boy Advance game runs: the cable stays unplugged.
-            LogLink($"online match with {ready.Opponent.DisplayName} refused: not a Game Boy game");
-            _toasts.Show($"{LinkRules.OnlineGameBoyOnly}: load a Game Boy game to link with {ready.Opponent.DisplayName}", 8);
-            return;
-        }
         if (_net is not null) LogLink("replaced by a new online match");
         CloseLinks();
         _onlineMatch = ready;
         _resultSequence = 0;
         _resultTracker = _session?.Media is Cartridge cartridge ? GameResultTrackers.For(cartridge.Header, ready.IsHost) : null;
-        SetUpNetworkLink(NetworkLink.Connect(ct => _online.OpenRelayAsync(ready, ct), LinkTitle, _session?.RomSha1, ready.IsHost,
-            $"Online with {ready.Opponent.DisplayName}", _session?.Emulator.Family));
+        var link = NetworkLink.Connect(ct => _online.OpenRelayAsync(ready, ct), LinkTitle, _session?.RomSha1, ready.IsHost,
+            $"Online with {ready.Opponent.DisplayName}", _session?.Emulator.Family);
+        // A classic GBA link would crawl through the relay: online GBA links are always mirrored (Game Boy links ignore it).
+        link.RequireMirroring = true;
+        SetUpNetworkLink(link);
         _menu.CloseAll();
         ShowMessage($"Connecting the link cable to {ready.Opponent.DisplayName}...");
     }

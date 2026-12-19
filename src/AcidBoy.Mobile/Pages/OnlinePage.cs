@@ -21,6 +21,7 @@ internal sealed class OnlinePage : ContentPage
     private readonly IDispatcherTimer _timer;
     private int _shownVersion = -1;
     private bool _shownLinked;
+    private string? _shownLinkStatus;
     private OnlineState _shownState = (OnlineState)(-1);
 
     public OnlinePage(LinkManager link)
@@ -78,9 +79,11 @@ internal sealed class OnlinePage : ContentPage
         _status.Text = StatusText();
         _message.IsVisible = _message.Text is { Length: > 0 } message && !_status.Text.Contains(message, StringComparison.Ordinal);
         bool linked = _link.Host.Linked;
-        if (!force && Client.Version == _shownVersion && linked == _shownLinked && Client.State == _shownState) return;
+        string? linkStatus = OnlineLink is null ? null : _link.Status; // the Linked row follows the mode and start progress
+        if (!force && Client.Version == _shownVersion && linked == _shownLinked && Client.State == _shownState && linkStatus == _shownLinkStatus)
+            return;
         if (Client.State == OnlineState.Online && _shownState != OnlineState.Online && Client.Lobby is null) Client.LoadChannels();
-        (_shownVersion, _shownLinked, _shownState) = (Client.Version, linked, Client.State);
+        (_shownVersion, _shownLinked, _shownState, _shownLinkStatus) = (Client.Version, linked, Client.State, linkStatus);
         _body.Children.Clear();
         if (Client.Server is null) BuildNoServer();
         else if (Client.State is OnlineState.SigningIn or OnlineState.Connecting)
@@ -183,9 +186,13 @@ internal sealed class OnlinePage : ContentPage
 
     // ------------------------------------------------------------------ online
 
+    /// <summary>The cable's AcidBoy Online link, or null.</summary>
+    private NetworkLink? OnlineLink =>
+        _link.Host.Network is { } net && net.Description.StartsWith(LinkManager.OnlinePrefix, StringComparison.Ordinal) ? net : null;
+
     private void BuildOnline(bool linked)
     {
-        if (_link.Host.Network is { } net && net.Description.StartsWith(LinkManager.OnlinePrefix, StringComparison.Ordinal))
+        if (OnlineLink is not null)
             _body.Children.Add(ListRows.Group([ListRows.Row("Linked", _link.Status, ListRows.SmallButton("Unplug", () => _link.Disconnect()))]));
 
         if (Client.IncomingChallenges.Count > 0 || Client.OutgoingChallenge is not null)
@@ -287,6 +294,7 @@ internal sealed class OnlinePage : ContentPage
             : "Challenge a player to link your games, for trades, battles and versus games."));
 
         var rows = new List<View>();
+        bool otherGames = false;
         foreach (var member in Client.Members.OrderBy(m => m.AccountId == Me ? 0 : 1).ThenBy(m => m.DisplayName, StringComparer.CurrentCultureIgnoreCase))
         {
             bool me = member.AccountId == Me;
@@ -298,13 +306,17 @@ internal sealed class OnlinePage : ContentPage
             }
             var m = member;
             var challenge = ListRows.SmallButton("Challenge", () => Client.Challenge(new AccountDto(m.AccountId, m.DisplayName, null)), primary: true);
-            challenge.IsEnabled = m.Status != PresenceStatus.InMatch && Client.OutgoingChallenge is null && !linked;
+            // A GBA game links online only with the same game (the link is mirrored): the others can't be challenged.
+            bool sameGameRule = OnlineGames.Problem(_link.Host.Session.Core.Family, _link.Host.Session.RomSha1, m.Game) is not null;
+            otherGames |= sameGameRule;
+            challenge.IsEnabled = m.Status != PresenceStatus.InMatch && Client.OutgoingChallenge is null && !linked && !sameGameRule;
             if (!challenge.IsEnabled) challenge.Opacity = 0.4;
             rows.Add(ListRows.Row(member.DisplayName, game, challenge));
         }
         rows.Add(ListRows.Row(lobby.InviteCode is null ? "Leave the channel" : "Leave the room", trailing: new ContentView(),
             destructive: true, tap: Client.LeaveLobby));
         _body.Children.Add(ListRows.Group(rows));
+        if (otherGames) _body.Children.Add(Hint($"{OnlineGames.SameGame}: players with another game can't be challenged."));
     }
 
     // ------------------------------------------------------------------ building blocks

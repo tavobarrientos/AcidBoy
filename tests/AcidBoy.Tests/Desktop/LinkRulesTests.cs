@@ -1,5 +1,6 @@
 using AcidBoy.Core;
 using AcidBoy.Desktop;
+using AcidBoy.Online;
 
 namespace AcidBoy.Tests.Desktop;
 
@@ -28,13 +29,26 @@ public sealed class LinkRulesTests
         Assert.NotNull(LinkRules.PartnerProblem(Gb, Gba));
     }
 
+    private const string Sha = "0123456789abcdef0123456789abcdef01234567";
+
     [Fact]
-    public void Online_Is_Refused_For_Game_Boy_Advance_Games()
+    public void A_Game_Boy_Game_Or_No_Game_Can_Be_Challenged_By_Anyone()
     {
-        Assert.True(LinkRules.OnlineAllowed(null));
-        Assert.True(LinkRules.OnlineAllowed(Gb));
-        Assert.False(LinkRules.OnlineAllowed(Gba));
-        Assert.Contains("Game Boy games only", LinkRules.OnlineGameBoyOnly);
+        Assert.Null(LinkRules.OnlineGameProblem(Gb, Sha, new GameInfo("Other", "ffff")));
+        Assert.Null(LinkRules.OnlineGameProblem(Gb, Sha, null));
+        Assert.Null(LinkRules.OnlineGameProblem(null, null, new GameInfo("Other", "ffff")));
+    }
+
+    [Fact]
+    public void A_Game_Boy_Advance_Game_Links_Online_Only_With_The_Same_Game()
+    {
+        Assert.Null(LinkRules.OnlineGameProblem(Gba, Sha, new GameInfo("Same", Sha)));
+        Assert.Null(LinkRules.OnlineGameProblem(Gba, Sha, new GameInfo("Same", Sha.ToUpperInvariant())));
+
+        Assert.Equal(LinkRules.OnlineSameGame, LinkRules.OnlineGameProblem(Gba, Sha, new GameInfo("Other", "ffff")));
+        Assert.Equal(LinkRules.OnlineSameGame, LinkRules.OnlineGameProblem(Gba, Sha, new GameInfo("No hash", null)));
+        Assert.Equal(LinkRules.OnlineSameGame, LinkRules.OnlineGameProblem(Gba, Sha, null));
+        Assert.Contains("only with the same game", LinkRules.OnlineSameGame);
     }
 
     [Theory]
@@ -45,7 +59,8 @@ public sealed class LinkRulesTests
     [InlineData(Gba, Gb, false, false)]
     [InlineData(Gb, Gb, true, true)]    // an online match goes on with another Game Boy game
     [InlineData(null, Gb, true, true)]
-    [InlineData(null, Gba, true, false)] // online is Game Boy only
+    [InlineData(null, Gba, true, false)] // an online GBA match is mirrored: it needs the game it started with
+    [InlineData(Gba, Gba, true, false)]
     public void A_Link_Survives_Loading_A_Game_Of_The_Same_Console(ConsoleFamily? before, ConsoleFamily after, bool online, bool survives) =>
         Assert.Equal(survives, LinkRules.LinkSurvivesLoad(before, after, online));
 }

@@ -29,8 +29,8 @@ Load your games, link up with a friend across the room or across the world, and 
 
 - **Accurate emulation.** It passes Blargg's CPU and timing tests, `dmg-acid2` and `cgb-acid2`.
 - **Four consoles in one.** Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2-4 player multi-tap, and Game Boy Advance games with sound, saves and the cartridge clock.
-- **Link cable.** Play two games side by side in one window or on one phone, over your network (phones and computers together), or over Bluetooth between phones (Game Boy games). Game Boy Advance games link too, locally and over your network, where two copies of the same game use a fast link that turns network delay into a little input lag.
-- **AcidBoy Online.** Sign in with GitHub, Discord or Google, then chat, add friends and challenge players without forwarding ports.
+- **Link cable.** Play two games side by side in one window or on one phone, over your network (phones and computers together), or over Bluetooth between phones. Game Boy Advance games link too. Two copies of the same GBA game use a fast link, which turns network delay into a little input lag.
+- **AcidBoy Online.** Sign in with GitHub, Discord or Google, then chat, add friends and challenge players without forwarding ports. Game Boy and Game Boy Advance games both play online.
 - **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
 - **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
 - **Retro video effects.** Scanlines, LCD grid, CRT curvature, frame blending and color correction for the Game Boy Color and Game Boy Advance screens.
@@ -112,10 +112,10 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64   --self-contained -p
 | SGB | Command packets, palettes and per-cell attributes, VRAM transfers, 256x224 border, MASK_EN, 2-4 player multi-tap |
 | APU | 2 square channels (one with sweep), wave, noise; stereo panning; high-pass output filter |
 | Timer, Joypad, Serial (link cable: local and network), OAM DMA | Yes |
-| AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results |
+| AcidBoy Online | Accounts (GitHub / Discord / Google sign-in), public channels, private rooms, chat, friends, challenges, link cable relayed through the server, match history with Pokémon trade and battle results. Game Boy Advance games play online with the same game on both sides, over a fast link, with no results yet |
 | Admin dashboard | Web dashboard at `/admin` for staff (GitHub sign-in): live view, stats, players, chat, kick/mute/ban, channels, roles, audit log |
 | Game Boy Advance | Plays games with sound and saves in both apps: `.gba` files open like Game Boy games. The core (`AcidBoy.GBA`) has the ARM7TDMI (ARM and Thumb), the memory map and its waitstates, interrupts, timers, DMA, the keypad and an HLE BIOS; the full picture (tile and bitmap backgrounds, sprites, windows, blending, mosaic); sound (the four PSG channels, Direct Sound A and B, the mixer); SRAM, flash and EEPROM saves written as `.sav` files; and the game pak's real-time clock. It passes jsmolka's CPU, system, PPU and save tests, and Pokémon Emerald plays from its intro through a new game to an in-game save that CONTINUE brings back. The desktop file browser lists `.gba` files, the mobile library takes them (up to 32 MiB, names and covers from the GBA database, its own label), L and R are mapped (keys, controller shoulders, touch buttons), the mobile app has a GBA skin, and color correction has a GBA mode. A built-in BIOS runs by default; you can choose your own BIOS file in the settings (none is included). GBA games run at full speed on a mid-range phone (Pokémon Emerald about 4.5x real time, unthrottled, on a Galaxy A17) and at about 20x on a desktop PC. The link cable (Multiplayer and Normal modes) links two GBA games in one window, on one phone or
-over LAN/Wi-Fi (a fast, mirrored link when both players run the same game); Bluetooth and AcidBoy Online are Game Boy only for now. See [Game Boy Advance core](docs/emulator/gba-core.md) |
+over LAN/Wi-Fi (a fast, mirrored link when both players run the same game). Over Bluetooth and AcidBoy Online, GBA games link only with the same game, always with a fast link. See [Game Boy Advance core](docs/emulator/gba-core.md) |
 | Save states | Game Boy, Game Boy Color, Super Game Boy and Game Boy Advance games, in both apps: slots 1-9 with a picture and the date, and an auto slot written when you leave a game and offered when you open it again. States export and import as files, to move them between the desktop and the phone. A state includes the battery save; the first load in a session backs up the `.sav` to `.sav.bak`. States are off during link cable and online play. See [Save states](docs/emulator/save-states.md) |
 | Cartridges | **ROM ONLY**, **MBC1**, **MBC3** (incl. real-time clock and MBC30's 4 MiB ROMs) and **MBC5** (incl. rumble). RAM banking and battery saves for all. Other mappers are rejected with a clear error. |
 
@@ -208,7 +208,7 @@ Press **Esc** or **F1** to pause and open the menu. On a gamepad, press Guide, o
 | **Recent ROMs** | Your last 10 games |
 | **Save state...** / **Load state...** | Choose a slot (1-9, plus Auto for loading), each shown with its picture and date. See [Save states](#save-states) |
 | **Export state...** / **Import state...** | Copy a state to a folder, or put a `.state` file (from another computer or the phone) into a slot. See [Save states](#save-states) |
-| **Link cable...** / **Online...** | Play with someone else (see below). The link cable takes Game Boy and Game Boy Advance games; Online is for Game Boy games only |
+| **Link cable...** / **Online...** | Play with someone else (see below). Both take Game Boy and Game Boy Advance games; online, a GBA game links only with the same game |
 | **Settings** | Hardware model, DMG palette (Green, Gray, Pocket, Light) and SGB border (these three apply to Game Boy games), GBA BIOS (optional, see below), window scale, fullscreen, volume, fast-forward speed and Auto resume |
 | **Reset game** / **Quit** | Restart the game, or close AcidBoy |
 
@@ -287,7 +287,7 @@ input delay N frames" or "Classic link". **Link cable → Network link: Classic 
 phone) turns fast links off; a link is fast only when both sides allow it.
 
 The mobile app links too, from **Pause → Link cable**: two games on one phone (split screen), Wi-Fi with a phone
-or a computer, or Bluetooth with another phone (Game Boy games only), Android and iPhone alike. See [Mobile app](docs/emulator/mobile-app.md#link-cable).
+or a computer, or Bluetooth with another phone (GBA games: the same game on both phones), Android and iPhone alike. See [Mobile app](docs/emulator/mobile-app.md#link-cable).
 It plays online too, from **Pause → Online**: sign in, meet players in a channel or private room and challenge them
 ([Mobile app › AcidBoy Online](docs/emulator/mobile-app.md#acidboy-online)).
 
@@ -316,7 +316,7 @@ A permanent indicator in the bottom-right corner shows the link state. Fast forw
 ## AcidBoy Online
 
 Choose **Online...** in the main menu to find other players without swapping IP addresses or forwarding
-ports (with Game Boy games: a Game Boy Advance game isn't shown to the lobby). Anyone can run an AcidBoy server, so the emulator has none built in: add the ones you play on
+ports. Anyone can run an AcidBoy server, so the emulator has none built in: add the ones you play on
 under **Online > Servers**, each with its own sign-in (or use `--server` for one run). The emulator
 checks that an address is an AcidBoy server of the same online version before adding it. To run
 your own, see [Running your own server](docs/server/self-hosting.md).
@@ -328,6 +328,7 @@ your own, see [Running your own server](docs/server/self-hosting.md).
 | **Chat** | Press **T** to chat over the game, which keeps running with its buttons released. See the details below. |
 | **Private rooms** | Only for players with the room's 6-character invite code, plus a password if the room has one. Friends can be invited directly. |
 | **Challenges** | Challenge anyone in your channel or room, or any online friend. When they accept, your link cables connect through the server's relay, with **Internet** sync. Challenges and invites pop up in the top-right corner, even mid-game. Press **Y** to accept or **N** to decline. |
+| **Game Boy Advance games** | They link online only with the same game (the exact same ROM). You can't challenge a player with another game, and such a challenge to you is declined with the reason. The link is always a fast link: both sides run both games and only button presses travel. The input delay (1 to 12 frames) comes from the slowest of ten round trips, and the corner shows it. There are no results, match scores or leaderboards for GBA games yet. |
 | **Friends** | Search players by name, send and accept requests, and see who is online or linked. |
 | **Match history** | Who you linked with, the games, the duration and how the session ended, with a W/L/D badge and the score. Open a match to see every round, battle and trade. |
 | **Records and leaderboards** | **My records** shows your wins, losses and draws in each game. **Leaderboards** ranks players per game by verified match wins. |
@@ -675,9 +676,10 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Mode 3 has a fixed length (no sprite or scroll penalties), so effects that depend on exact mid-scanline timing may be slightly off.
 - There is no CGB compatibility mode. Monochrome games on the CGB/AGB models use the CGB-mode feature set instead of the boot ROM's colorization. Run them on `dmg` or `mgb` (the default).
 - There is no MBC1 multicart (MBC1M) detection yet.
-- Game Boy Advance games link two players, in this window or over a network (LAN/Wi-Fi), in Multiplayer and Normal modes. They have no Bluetooth link, no AcidBoy Online, no UART or JOY Bus transfers, no MultiBoot (single-cartridge play) and no 3-4 player link yet. Two copies of the same game link in fast mode over Wi-Fi, at full speed with a couple of frames of input lag. Different games (Ruby with Emerald, for example) link in classic mode, where each Multiplayer word waits for a round trip, so they still need a fast LAN: Pokémon's Cable Club runs at full speed with round trips of about 2 ms and slows down a lot over Wi-Fi.
+- Game Boy Advance games link two players in Multiplayer and Normal modes. They have no UART or JOY Bus transfers, no MultiBoot (single-cartridge play) and no 3-4 player link yet. Two copies of the same game link in fast mode, at full speed with a few frames of input lag. Different games (Ruby with Emerald, for example) link only on a LAN or Wi-Fi, in classic mode: each Multiplayer word waits for a round trip, so Pokémon's Cable Club runs at full speed on a fast LAN (round trips of about 2 ms) and slows down a lot over Wi-Fi. Over Bluetooth and AcidBoy Online, GBA games need the same game on both sides.
+- AcidBoy Online records no results, scores or leaderboards for Game Boy Advance games yet.
 - The link cable transfers whole words (a byte on the Game Boy); the bits are not clocked individually.
-- Network play needs both sides to use the same AcidBoy version (link protocol 6) and games for the same console.
+- Network play needs both sides to use the same AcidBoy version and games for the same console.
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.

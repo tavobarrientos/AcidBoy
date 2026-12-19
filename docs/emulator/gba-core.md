@@ -582,8 +582,9 @@ frame's end or between slices.
 - **Timing:** Stop has no low-power state.
 - **Serial port:** UART, General Purpose and JOY Bus modes move no data (so no GameCube link), MultiBoot fails,
   the cable carries two players, not four, and the Wireless Adapter isn't emulated.
-- **Apps:** GBA games link in one app and over LAN/Wi-Fi, but Bluetooth and AcidBoy Online stay Game Boy-only
-  (the options are shown grayed out for GBA games).
+- **Apps:** GBA games link everywhere Game Boy games do, but online and over Bluetooth only as fast (mirrored)
+  links, so both sides need the same game; GBA matches report no results yet (see
+  [Link cable](link-cable.md)).
 
 ## Test ROMs
 

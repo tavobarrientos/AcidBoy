@@ -213,7 +213,8 @@ public class MirroredLinkTests(ITestOutputHelper output)
     [Theory]
     [InlineData(20, 3)]
     [InlineData(80, 6)]
-    [InlineData(150, 8)]
+    [InlineData(150, 10)]
+    [InlineData(250, 12)]
     public void The_Host_Chooses_The_Input_Delay_From_Round_Trips(int oneWayMs, int expected)
     {
         var (a, b) = LatencyStream.CreatePair(TimeSpan.FromMilliseconds(oneWayMs));
@@ -243,7 +244,7 @@ public class MirroredLinkTests(ITestOutputHelper output)
         using (join)
         {
             WaitFor(() => host.MirrorReady && join.MirrorReady, host, join, 10_000);
-            Assert.Equal(NetworkLink.Probes, Volatile.Read(ref answers));
+            Assert.Equal(NetworkLink.Probes + 1, Volatile.Read(ref answers)); // the first one isn't counted
             // At least 110 ms: 55 ms one way is 4 frames, plus one.
             Assert.InRange(host.InputDelay, 5, NetworkLink.MaxInputDelay);
             Assert.Equal(host.InputDelay, join.InputDelay);
@@ -388,6 +389,23 @@ public class MirroredLinkTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void A_Link_That_Requires_Mirroring_Mirrors_Even_When_Classic_Only_Is_Set()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        var (host, join, _, _) = Linked(a, b);
+        host.AllowMirroring = join.AllowMirroring = false; // "Classic only" means nothing where classic can't run
+        host.RequireMirroring = join.RequireMirroring = true;
+        using (host)
+        using (join)
+        {
+            Assert.True(host.OffersMirroring);
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join);
+            Assert.Equal(LinkMode.Mirrored, host.Mode);
+            Assert.Equal(LinkMode.Mirrored, join.Mode);
+        }
+    }
+
     /// <summary>
     /// One ROM for both players. The console marked by <see cref="SetSender"/> (a word in IWRAM) is a Multiplayer
     /// parent that sends a counting word, waits for the transfer and pauses a little, over and over (as Emerald's Cable
@@ -509,6 +527,146 @@ public class MirroredLinkTests(ITestOutputHelper output)
             Assert.Equal(localChild.Io.Read16(0x120), child.Io.Read16(0x120)); // SIOMULTI0: the parent's last word
             // Latency costs input lag, not speed: 120 frames take about two seconds even at 150 ms one way.
             Assert.True(seconds < 6, $"{Frames} frames took {seconds:F1} s");
+        }
+    }
+
+    /// <summary>A stream whose writes take as long as <paramref name="bytesPerSecond"/> allows, as a socket's do once its buffer is full.</summary>
+    private sealed class Throttled(Stream inner, int bytesPerSecond) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanWrite => true;
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override int Read(Span<byte> buffer) => inner.Read(buffer);
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Thread.Sleep(buffer.Length * 1000 / bytesPerSecond);
+            inner.Write(buffer);
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
+    public void A_Slow_Stream_Does_Not_Hold_Up_The_Apps_Thread_While_The_State_Goes_Out()
+    {
+        // 64 KB of noise in EWRAM: a state that doesn't compress, ~3.5 s at 20 KB/s. Sent from the app's thread, one Poll
+        // took all of it.
+        static GameBoyAdvance Noisy()
+        {
+            var gba = GbaLinkTests.Console();
+            var random = new Random(1);
+            for (uint offset = 0; offset < 64 * 1024; offset += 4) gba.Bus.Write32(0x02000000 + offset, (uint)random.Next(), Access.NonSequential);
+            return gba;
+        }
+
+        var (rawA, rawB) = DuplexStream.CreatePair();
+        var (host, join) = Pair(new Throttled(rawA, 20_000), new Throttled(rawB, 20_000));
+        using (host)
+        using (join)
+        {
+            host.UnresponsiveTimeout = join.UnresponsiveTimeout = TimeSpan.FromSeconds(2); // heartbeats keep both alive meanwhile
+            host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => GbaLinkTests.Console();
+            host.Attach(Noisy());
+            join.Attach(Noisy());
+            var clock = Stopwatch.StartNew();
+            var longest = new double[2];
+            var sides = new[] { host, join };
+            Parallel.For(0, 2, i =>
+            {
+                while (!sides[i].MirrorReady && sides[i].State != LinkState.Closed && clock.ElapsedMilliseconds < 30_000)
+                {
+                    var poll = Stopwatch.StartNew();
+                    sides[i].Poll();
+                    longest[i] = Math.Max(longest[i], poll.Elapsed.TotalMilliseconds);
+                    Thread.Sleep(2);
+                }
+            });
+            output.WriteLine($"ready after {clock.ElapsedMilliseconds} ms; longest Poll {longest[0]:F0} / {longest[1]:F0} ms");
+            Assert.True(host.MirrorReady && join.MirrorReady, $"host {host.State} {host.Error}, join {join.State} {join.Error}");
+            Assert.True(clock.ElapsedMilliseconds > 2500, "the transfer was meant to outlast the timeout");
+            // At most one 2 KB chunk's write (100 ms here) before a heartbeat gets its turn.
+            Assert.All(longest, ms => Assert.True(ms < 250, $"a Poll took {ms:F0} ms"));
+        }
+    }
+
+    [Fact]
+    public void A_State_Still_Queued_In_A_Packet_Transport_Does_Not_Raise_The_Input_Delay()
+    {
+        // Bluetooth LE: 244-byte packets, 12 ms each. PacketStream queues writes, so the host's state (64 KB of noise
+        // that doesn't compress) is still going out when the joiner's arrived and the host starts probing.
+        PacketStream? a = null, b = null;
+        a = new PacketStream(async (packet, ct) => { await Task.Delay(12, ct); b!.Receive(packet.Span); }, 244);
+        b = new PacketStream(async (packet, ct) => { await Task.Delay(12, ct); a.Receive(packet.Span); }, 244);
+        var (host, join) = Pair(a, b);
+        using (host)
+        using (join)
+        {
+            host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => GbaLinkTests.Console();
+            var noisy = GbaLinkTests.Console();
+            var random = new Random(1);
+            for (uint offset = 0; offset < 64 * 1024; offset += 4) noisy.Bus.Write32(0x02000000 + offset, (uint)random.Next(), Access.NonSequential);
+            host.Attach(noisy);
+            join.Attach(GbaLinkTests.Console());
+            WaitFor(() => host.MirrorReady && join.MirrorReady, host, join, 30_000);
+            output.WriteLine($"input delay {host.InputDelay}");
+            Assert.InRange(host.InputDelay, NetworkLink.MinInputDelay, 4); // 12 when the first probe waited behind the state
+        }
+    }
+
+    [Fact]
+    public void The_Start_Progress_Rises_To_One()
+    {
+        var (a, b) = LatencyStream.CreatePair(TimeSpan.FromMilliseconds(40));
+        var (host, join) = Pair(a, b);
+        using (host)
+        using (join)
+        {
+            Assert.Equal(0, host.MirrorStartProgress); // no session
+            host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => Gba();
+            host.Attach(Gba());
+            join.Attach(Gba());
+            var seen = new List<double>();
+            WaitFor(() =>
+            {
+                seen.Add(host.MirrorStartProgress);
+                seen.Add(join.MirrorStartProgress);
+                return host.MirrorReady && join.MirrorReady;
+            }, host, join, 10_000);
+            Assert.All(seen, p => Assert.InRange(p, 0, 1));
+            Assert.Contains(seen, p => p is > 0 and < 1); // the states were on their way
+            Assert.Equal(1, host.MirrorStartProgress);
+            Assert.Equal(1, join.MirrorStartProgress);
+        }
+    }
+
+    [Fact]
+    public void A_Quarter_Second_Each_Way_Takes_The_Largest_Delay_And_Keeps_Most_Of_The_Speed()
+    {
+        const int Frames = 240;
+        var (a, b) = LatencyStream.CreatePair(TimeSpan.FromMilliseconds(250));
+        var (host, join, _, _) = Linked(a, b, Sender());
+        using (host)
+        using (join)
+        {
+            double seconds = RunMirrored(host, join, Frames);
+            output.WriteLine($"250 ms one way: input delay {host.InputDelay}, {Frames / seconds:F0} frames a second");
+            Assert.Equal(NetworkLink.MaxInputDelay, host.InputDelay);
+            Assert.Equal(12, NetworkLink.MaxInputDelay);
+            // Each side may run 2 x 12 frames per 500 ms round trip: at most 48 a second, 80% of full speed.
+            Assert.True(Frames / seconds > 40, $"{Frames / seconds:F0} frames a second");
         }
     }
 
