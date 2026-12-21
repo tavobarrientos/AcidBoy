@@ -101,7 +101,7 @@ Files the emulator can't run are refused with the reason, such as an unsupported
 <table>
   <tr>
     <td align="center"><img src="../../public/screenshots/mobile-play.png" alt="dmg-acid2 running in portrait, with the D-pad, A, B, Select and Start below the screen and fast-forward and pause above it" width="260"><br><sub>Playing</sub></td>
-    <td align="center"><img src="../../public/screenshots/mobile-pause.png" alt="The pause menu: Resume, Reset, Directions, Skin, Link cable, Online, Settings and Quit to library" width="260"><br><sub>Pause menu</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-pause.png" alt="The pause menu of a Game Boy Advance test ROM in the AcidBoy Advance skin: Resume, Reset, Save state, Load state, Directions, Skin, Link cable, Online, Settings and Quit to library" width="260"><br><sub>Pause menu</sub></td>
   </tr>
 </table>
 
@@ -158,6 +158,13 @@ Over Bluetooth and AcidBoy Online, Game Boy Advance links are always fast, whate
 would be far too slow there. So both players need the same game. With different games, the link closes and says
 why. A fast link starts by sending each game's state to the other side. Over Bluetooth this takes several seconds;
 the status shows how far it has come ("Starting fast link... 45%"), and so does the game screen.
+
+<table>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/mobile-link-fast.png" alt="The top of the link page while linked: Linked with GBA Tests (online with Robin); Fast link, input delay 2 frames, with Disconnect below" width="300"><br><sub>A fast link's status</sub></td>
+    <td align="center"><img src="../../public/screenshots/mobile-link-bluetooth.png" alt="The Bluetooth part of the link page for a Game Boy Advance game: a note that both phones need the same game and that starting takes several seconds, then Host over Bluetooth and Find a phone over Bluetooth" width="300"><br><sub>Bluetooth with a Game Boy Advance game</sub></td>
+  </tr>
+</table>
 
 #### How linked games keep time
 
@@ -228,6 +235,9 @@ Play with people anywhere through an AcidBoy Online server, as in the desktop ap
     <td align="center"><img src="../../public/screenshots/mobile-online-lobby.png" alt="The General channel: Alex, marked You, and two other players, Robin and Sam, each with the game they have open and a Challenge button" width="260"><br><sub>A channel</sub></td>
     <td align="center"><img src="../../public/screenshots/mobile-online-challenge.png" alt="A Link challenge prompt: Robin wants to link with you, with Decline and Accept" width="260"><br><sub>A challenge</sub></td>
     <td align="center"><img src="../../public/screenshots/mobile-online-linked.png" alt="The game after accepting, with a Linking with Robin banner above the screen" width="260"><br><sub>Linked through the server</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/mobile-online-lobby-gba.png" alt="The General channel with a Game Boy Advance test ROM open: Robin has the same game and a Challenge button; Jo has another game and a dimmed Challenge button, and a note says Game Boy Advance games link online only with the same game" width="260"><br><sub>Game Boy Advance games in a channel</sub></td>
   </tr>
 </table>
 
@@ -309,6 +319,9 @@ games, saves, imported skins, each game's own skin and your online servers stay.
     <td align="center"><img src="../../public/screenshots/mobile-settings.png" alt="The Settings page: Emulation, Picture, Sound, Controls and Library cards, each with its current values" width="260"><br><sub>Settings</sub></td>
     <td align="center"><img src="../../public/screenshots/mobile-settings-picture.png" alt="The Picture page: Filter, Effect strength, Frame blending and GBC color correction" width="260"><br><sub>Picture</sub></td>
     <td align="center"><img src="../../public/screenshots/mobile-crt.png" alt="cgb-acid2 with the CRT filter: curved screen, scanlines and a vignette" width="260"><br><sub>Filter: CRT</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../../public/screenshots/mobile-settings-link.png" alt="The Link cable settings page: Host port 5738, and Network link set to Fast when possible, with its explanation" width="260"><br><sub>Link cable</sub></td>
   </tr>
 </table>
 
