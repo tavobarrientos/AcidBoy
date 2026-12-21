@@ -298,7 +298,7 @@ and no game library.
 | Skins | Import skin… / Delete | Installs a skin from a `.zip`, or removes an imported one ([Mobile skins](mobile-skins.md#importing)) | |
 | Library | Find names and covers | Look up game names and download box art (see [Adding games](#adding-games)) | On |
 | Link cable | Host port | The TCP port to wait on when hosting over Wi-Fi | 5738 |
-| Link cable | Network link | **Fast when possible**: two copies of the same Game Boy Advance game link in fast mode (see [Fast and classic links](#fast-and-classic-links)). **Classic only**: every link is classic. Applies to the next link | Fast when possible |
+| Link cable | Network link | **Fast when possible**: two copies of the same Game Boy Advance game link in fast mode (see [Fast and classic links](#fast-and-classic-links)). **Classic only**: links on this phone's Wi-Fi are classic; Game Boy Advance links over Bluetooth and AcidBoy Online stay fast. Applies to the next link | Fast when possible |
 | Online | Servers | The AcidBoy Online servers you added, and the one in use (see [AcidBoy Online](#acidboy-online)) | None |
 
 **Restore defaults**, under the categories, puts every setting back (deleting the copy of a chosen GBA BIOS). Your
