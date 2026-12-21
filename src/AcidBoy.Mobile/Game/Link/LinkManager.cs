@@ -219,7 +219,8 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
             return net.State switch
             {
                 LinkState.Connected when net.PeerTitle is null => "Connected; saying hello...",
-                LinkState.Connected => $"Linked with {net.PeerTitle} ({net.Description.ToLowerInvariant()})"
+                // Only the first letter goes lower case: the description may end with a player's or a phone's name.
+                LinkState.Connected => $"Linked with {net.PeerTitle} ({LowerFirst(net.Description)})"
                     + (LinkModeText.For(net) is { } mode ? $"; {mode}" : ""),
                 LinkState.Connecting when net.Description == HostingBluetooth => "Waiting for a player over Bluetooth...",
                 LinkState.Connecting when net.IsHost =>
@@ -229,6 +230,8 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
             };
         }
     }
+
+    private static string LowerFirst(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
 
     /// <summary>Why the game is waiting on the network partner, for the play screen (null when it is not).</summary>
     public string? WaitText(TimeSpan stalledFor)
