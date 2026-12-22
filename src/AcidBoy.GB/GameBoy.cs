@@ -24,7 +24,7 @@ public sealed class GameBoyOptions
 /// A complete Game Boy system for any <see cref="HardwareModel"/> (DMG, MGB, CGB, AGB, SGB, SGB2 or a
 /// custom model). The emulator starts in the state the boot ROM leaves behind (no boot ROM image is required).
 /// </summary>
-public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector, ISaveStates, ILinkPort
+public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector, ISaveStates, ILinkPort, ISessionClock
 {
     public const int ScreenWidth = Ppu.Width;
     public const int ScreenHeight = Ppu.Height;
@@ -187,6 +187,15 @@ public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMem
     void ILinkPort.SetReply(LinkWord reply) => Serial.SetReply((byte)reply.Data);
 
     void ILinkPort.Disconnect(ILinkCable cable) => Serial.Disconnect(cable);
+
+    /// <summary>
+    /// Does nothing: the Game Boy needs no session clock. The MBC3 clock counts the console's own dots
+    /// (<see cref="RealTimeClock.Tick"/>) and is whole in the state, so a console and a copy loaded from its state read
+    /// the same time on any host. The host's time is read only to stamp the .sav and to catch up when one is loaded,
+    /// which a mirrored link never does to a copy, and the stamp stays the host's so the next session catches up on the
+    /// real time that passed.
+    /// </summary>
+    public void UseSessionClock(SessionClock? clock) { }
 
     /// <summary>
     /// Writes a header chunk ("GB  ": model, title, global checksum, cartridge type, RAM size), then one chunk per
