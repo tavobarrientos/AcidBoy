@@ -699,7 +699,10 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         if (_mirror is not null)
         {
             // The console runs on the mirrored session's cable: words of the classic link still in flight are dropped.
-            _pendingTransfers.Clear();
+            // Not those that came after the partner's Decline: it is back on the classic link and so will this side be,
+            // and its words must find this console there (or the partner waits for their answers forever). The read
+            // thread marks the Decline before it queues anything later, so a word seen while no Decline is is older.
+            while (_pendingTransfers.TryPeek(out _) && !Volatile.Read(ref _peerDeclined)) _pendingTransfers.TryDequeue(out _);
             Interlocked.Exchange(ref _pendingReply, -1);
             return;
         }
