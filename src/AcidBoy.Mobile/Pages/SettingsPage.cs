@@ -291,9 +291,10 @@ public sealed class SettingsPage : ContentPage
                     MobileSettings.LinkPort = value;
                     return true;
                 })),
-            Row("Network link", "Fast when possible: when both players run the same GBA game, each device runs both "
-                + "games and only buttons travel, so Wi-Fi delays cost a little input delay instead of speed. Classic only "
-                + "sends every link transfer over the network. Applies to the next link.",
+            Row("Network link", "Fast when possible: when both players run the same game, each device runs both games and only "
+                + "buttons travel, so network delays cost a little input delay instead of speed. Classic only sends every "
+                + "link transfer over the network, except Game Boy Advance links online and over Bluetooth, which are always "
+                + "fast. Applies to the next link.",
                 MakePicker(networkLink, networkLink[MobileSettings.FastNetworkLink ? 0 : 1], i => MobileSettings.FastNetworkLink = i == 0)),
         ];
     }
