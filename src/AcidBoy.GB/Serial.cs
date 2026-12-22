@@ -56,30 +56,43 @@ public sealed class Serial
     /// <summary>How many times the game has requested a transfer (written SC with bit 7 set), even briefly.</summary>
     public long TransferRequests { get; private set; }
 
+    /// <summary>
+    /// The registers, the transfer under way and (version 2) the partner's byte for it if it already came: a cable in
+    /// the same process answers as the transfer starts, so a console loaded from a state taken during one must finish
+    /// it with that byte, as the original does (a mirrored link's copy).
+    /// </summary>
     internal void Save(StateWriter w)
     {
-        w.BeginChunk("SER ", 1);
+        w.BeginChunk("SER ", 2);
         w.Write(_data);
         w.Write(_control);
         w.Write(_remaining);
         w.Write(_transferring);
         w.Write(TransferRequests);
+        w.Write(_reply.HasValue);
+        w.Write(_reply ?? 0);
         w.EndChunk();
     }
 
     /// <summary>
-    /// States are used without a cable: a transfer in progress keeps its remaining time, but a reply
-    /// or a wait for the partner is dropped, so it completes as if nothing were plugged in.
+    /// A transfer in progress keeps its remaining time and the reply it already got. A wait for the partner is
+    /// dropped: with no cable the transfer completes as if nothing were plugged in, with one it waits again.
     /// </summary>
     internal void Load(StateReader r)
     {
-        r.OpenChunk("SER ", 1);
+        ushort version = r.OpenChunk("SER ", 2);
         _data = r.ReadByte();
         _control = r.ReadByte();
         _remaining = r.ReadInt32();
         _transferring = r.ReadBool();
         TransferRequests = r.ReadInt64();
         _reply = null;
+        if (version >= 2)
+        {
+            bool hasReply = r.ReadBool();
+            byte reply = r.ReadByte();
+            if (hasReply && _transferring) _reply = reply;
+        }
         WaitingForLink = false;
         r.EndChunk();
     }
