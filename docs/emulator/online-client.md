@@ -97,7 +97,9 @@ An online GBA match is always a fast (mirrored) link, whatever the **Network lin
 - **Input delay:** both sides then run both games, and only button presses travel. The delay (1 to 12 frames) comes
   from the slowest of ten round trips. The corner indicator shows "Fast link, input delay N frames".
 - **Loading a game** during the match unplugs the cable.
-- **No results yet:** GBA matches appear in the match history, with no rounds, score or leaderboard entries.
+- **Results:** Pokémon Emerald (English) reports link battles and trades like the Game Boy Pokémon games
+  ([Win detection](win-detection.md)). Other GBA matches appear in the match history with no rounds, score or
+  leaderboard entries.
 
 <table>
   <tr>

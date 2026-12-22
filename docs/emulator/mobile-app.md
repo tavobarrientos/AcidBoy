@@ -222,7 +222,7 @@ Play with people anywhere through an AcidBoy Online server, as in the desktop ap
   any other link first.
 - **Results:** in the games AcidBoy follows ([Win detection](win-detection.md)), trades, battles and versus sets are
   reported to the server and shown over the game for a few seconds. They count in the match history and the
-  leaderboards, which you see in the desktop app for now. Game Boy Advance games report no results yet.
+  leaderboards, which you see in the desktop app for now. Of the Game Boy Advance games, Pokémon Emerald reports results.
 - **Your game in the lobby:** the lobby sees the game you have open while a game is open.
 
 <table>
