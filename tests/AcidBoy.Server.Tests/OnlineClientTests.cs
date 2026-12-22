@@ -215,4 +215,38 @@ public class OnlineClientTests(ServerFixture server)
         guest.JoinRoom(owner.Lobby.InviteCode!, "pw");
         WaitFor(() => owner.Members.Count == 2, owner, guest);
     }
+
+    [DockerFact]
+    public void Players_Who_Join_At_Once_All_See_Each_Other()
+    {
+        const int Guests = 5, Rounds = 4;
+        for (int round = 0; round < Rounds; round++)
+        {
+            var clients = Enumerable.Range(0, Guests + 1).Select(_ => Create()).ToArray();
+            try
+            {
+                foreach (var client in clients) client.SignInDev("crowd-" + Guid.NewGuid().ToString("N")[..8]);
+                WaitFor(() => clients.All(c => c.IsOnline), clients);
+                clients[0].CreateRoom(null);
+                WaitFor(() => clients[0].Lobby?.InviteCode is not null, clients);
+
+                // Every guest asks at the same moment, so joins cross the replies to the others' joins.
+                foreach (var guest in clients[1..]) guest.JoinRoom(clients[0].Lobby!.InviteCode!, null);
+                var everyone = clients.Select(c => c.Account!.Id).Order().ToArray();
+                bool AllSeeEveryone() => clients.All(c => c.Members.Select(m => m.AccountId).Order().SequenceEqual(everyone));
+                try
+                {
+                    WaitFor(AllSeeEveryone, clients);
+                }
+                catch (TimeoutException)
+                {
+                    Assert.Fail($"round {round}: " + string.Join("; ", clients.Select(c => $"{c.Account!.DisplayName} sees {c.Members.Count}")));
+                }
+            }
+            finally
+            {
+                foreach (var client in clients) client.Dispose();
+            }
+        }
+    }
 }

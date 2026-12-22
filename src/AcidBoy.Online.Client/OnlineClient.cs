@@ -33,6 +33,14 @@ internal sealed class OnlineClient : IDisposable
     private DateTimeOffset _accessExpires;
     private string? _refreshToken;
     private string? _roomPassword;
+    /// <summary>Member events between the server's <see cref="LobbyClient.EnteringLobby"/> and
+    /// <see cref="LobbyClient.LobbyEntered"/>, to apply on top of its member list; null when no join is under way.</summary>
+    private List<Action>? _entering;
+    /// <summary>Counts <see cref="LobbyClient.LobbyEntered"/> events shown. The join's reply can overtake them (SignalR
+    /// handles replies apart from events), so a reply that finds its lobby already shown by one leaves it alone.</summary>
+    private int _lobbiesEntered;
+    /// <summary>Set by <see cref="LeaveLobby"/> until the next join: a join's late events must not bring the lobby back.</summary>
+    private bool _leftLobby;
     private GameInfo? _game;
 
     /// <param name="server">Base URL of the AcidBoy server; null until the player adds one.</param>
@@ -567,13 +575,27 @@ internal sealed class OnlineClient : IDisposable
             .WithAutomaticReconnect()
             .Build();
 
-        hub.On<MemberDto>(LobbyClient.MemberJoined, m => Post(() =>
+        hub.On<string>(LobbyClient.EnteringLobby, _ => Post(() => _entering = []));
+        hub.On<LobbyDto>(LobbyClient.LobbyEntered, lobby => Post(() =>
+        {
+            // Joins and leaves that came after EnteringLobby, in the order they happened, on top of the member list
+            // (applying one the list already has changes nothing).
+            var crossed = _entering;
+            _entering = null;
+            if (_leftLobby) return;
+            _lobbiesEntered++;
+            if (lobby.Target != Lobby?.Target) _roomPassword = null; // the join's reply sets it
+            ShowLobby(lobby);
+            crossed?.ForEach(apply => apply());
+            Changed();
+        }));
+        hub.On<MemberDto>(LobbyClient.MemberJoined, m => PostMemberEvent(() =>
         {
             if (Members.All(x => x.AccountId != m.AccountId)) AddNotice($"{m.DisplayName} joined");
             UpsertMember(m);
         }));
-        hub.On<MemberDto>(LobbyClient.MemberUpdated, m => Post(() => UpsertMember(m)));
-        hub.On<Guid>(LobbyClient.MemberLeft, id => Post(() =>
+        hub.On<MemberDto>(LobbyClient.MemberUpdated, m => PostMemberEvent(() => UpsertMember(m)));
+        hub.On<Guid>(LobbyClient.MemberLeft, id => PostMemberEvent(() =>
         {
             if (Members.Find(m => m.AccountId == id) is { } member) AddNotice($"{member.DisplayName} left");
             Members.RemoveAll(m => m.AccountId == id);
@@ -637,6 +659,7 @@ internal sealed class OnlineClient : IDisposable
             Post(() =>
             {
                 if (_hub != hub) return;
+                _entering = null; // a join under way is lost with the connection
                 State = OnlineState.Connecting;
                 Changed();
             });
@@ -723,25 +746,37 @@ internal sealed class OnlineClient : IDisposable
     public void JoinRoom(string code, string? password, Action? joined = null, Action<string>? failed = null) => EnterLobby(
         (hub, ct) => hub.InvokeAsync<LobbyDto>(LobbyServer.JoinRoom, code, string.IsNullOrEmpty(password) ? null : password, ct), password, joined, failed);
 
-    private void EnterLobby(Func<HubConnection, CancellationToken, Task<LobbyDto>> enter, string? password, Action? joined, Action<string>? failed = null) =>
+    private void EnterLobby(Func<HubConnection, CancellationToken, Task<LobbyDto>> enter, string? password, Action? joined, Action<string>? failed = null)
+    {
+        _leftLobby = false;
+        int entered = _lobbiesEntered;
         Hub(async (hub, ct) =>
         {
             var lobby = await enter(hub, ct);
             Post(() =>
             {
-                Lobby = lobby;
+                // Servers that send LobbyEntered show the lobby through it, with the member events since on top; the
+                // reply shows it only when it came first (the event follows) or the server sends none.
+                if (_lobbiesEntered == entered || Lobby?.Target != lobby.Target) ShowLobby(lobby);
                 _roomPassword = lobby.InviteCode is null ? null : password;
-                Members.Clear();
-                Members.AddRange(lobby.Members);
-                Chat.Clear();
-                Chat.AddRange(lobby.RecentChat);
                 Changed();
                 joined?.Invoke();
             });
         }, failed);
+    }
+
+    private void ShowLobby(LobbyDto lobby)
+    {
+        Lobby = lobby;
+        Members.Clear();
+        Members.AddRange(lobby.Members);
+        Chat.Clear();
+        Chat.AddRange(lobby.RecentChat);
+    }
 
     public void LeaveLobby()
     {
+        _leftLobby = true;
         ClearLobbyState();
         Changed();
         Invoke(LobbyServer.LeaveLobby);
@@ -805,8 +840,16 @@ internal sealed class OnlineClient : IDisposable
         Changed();
     }
 
+    /// <summary>Applies a lobby member event on the main thread, or keeps it for the lobby of a join under way (<see cref="LobbyClient.LobbyEntered"/>).</summary>
+    private void PostMemberEvent(Action apply) => Post(() =>
+    {
+        if (_entering is { } pending) pending.Add(apply);
+        else apply();
+    });
+
     private void ClearLobbyState()
     {
+        _entering = null;
         Lobby = null;
         _roomPassword = null;
         Members.Clear();
