@@ -431,6 +431,33 @@ public class SaveStateTests(ITestOutputHelper output)
         Assert.Equal(expected, fresh.Joypad.Read() & 0x0F);
     }
 
+    /// <summary>
+    /// Serial state version 2 carries the partner's byte for a transfer under way (a cable in the same process answers
+    /// at once); from a version 1 state the transfer ends as if nothing were plugged in.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 0x5A)]
+    [InlineData(1, 0xFF)]
+    public void A_Reply_Under_Way_Comes_From_A_Version_2_State(int version, int expected)
+    {
+        var master = new GameBoy(Cartridge.Load(DmgRom()), new GameBoyOptions { Model = HardwareModel.Dmg });
+        var slave = new GameBoy(Cartridge.Load(DmgRom()), new GameBoyOptions { Model = HardwareModel.Dmg });
+        _ = new AcidBoy.GB.Link.LocalLink(master, slave);
+        slave.Serial.Write(0xFF01, 0x5A);
+        slave.Serial.Write(0xFF02, 0x80); // armed, external clock
+        master.Serial.Write(0xFF01, 0x33);
+        master.Serial.Write(0xFF02, 0x81); // start: the slave answers at once
+        byte[] state = Save(master);
+        int at = state.AsSpan().IndexOf("SER "u8);
+        state[at + 4] = (byte)version;
+
+        var fresh = new GameBoy(Cartridge.Load(DmgRom()), new GameBoyOptions { Model = HardwareModel.Dmg });
+        Load(fresh, state);
+        fresh.Serial.Tick(8 * 512);
+        Assert.False(fresh.Serial.TransferRequested);
+        Assert.Equal(expected, fresh.Serial.Read(0xFF01));
+    }
+
     [Theory]
     [InlineData(5)]
     [InlineData(100)]
