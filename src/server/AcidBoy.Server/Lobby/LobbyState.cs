@@ -214,6 +214,7 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
                 await hub.Groups.RemoveFromGroupAsync(connection, target);
             throw;
         }
+        await hub.Clients.Clients(connections).SendAsync(LobbyClient.LobbyEntered, dto);
         await hub.Clients.GroupExcept(target, connections).SendAsync(LobbyClient.MemberJoined, member);
         return dto;
     }

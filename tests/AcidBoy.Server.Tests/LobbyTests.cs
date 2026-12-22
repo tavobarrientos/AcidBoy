@@ -23,6 +23,11 @@ public class LobbyTests(ServerFixture server)
         var redLobby = await red.Hub.InvokeAsync<LobbyDto>(LobbyServer.JoinChannel, "pokemon-gen1");
         Assert.Equal("channel:pokemon-gen1", redLobby.Target);
         Assert.Contains(redLobby.Members, m => m.AccountId == red.Id && m.Game!.Title == "POKEMON RED");
+        // The join also comes as events, in order with the lobby's member events.
+        Assert.Equal("channel:pokemon-gen1", await red.NextAsync<string>(LobbyClient.EnteringLobby, _ => true));
+        var entered = await red.NextAsync<LobbyDto>(LobbyClient.LobbyEntered, _ => true);
+        Assert.Equal(redLobby.Target, entered.Target);
+        Assert.Equal(redLobby.Members.Select(m => m.AccountId), entered.Members.Select(m => m.AccountId));
 
         var blueLobby = await blue.Hub!.InvokeAsync<LobbyDto>(LobbyServer.JoinChannel, "pokemon-gen1");
         Assert.Contains(blueLobby.Members, m => m.AccountId == red.Id);
