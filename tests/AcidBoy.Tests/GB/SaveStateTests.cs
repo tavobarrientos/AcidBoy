@@ -394,6 +394,26 @@ public class SaveStateTests(ITestOutputHelper output)
         Assert.Contains("newer", error.Message);
     }
 
+    /// <summary>Joypad state version 2 carries the buttons held; a version 1 state keeps the ones the host holds.</summary>
+    [Theory]
+    [InlineData(2, 0x0E)] // A, as saved
+    [InlineData(1, 0x0D)] // B, held on this host
+    public void The_Buttons_Held_Come_From_A_Version_2_State(int version, int expected)
+    {
+        var gb = new GameBoy(Cartridge.Load(DmgRom()), new GameBoyOptions { Model = HardwareModel.Dmg });
+        Run(gb, 2);
+        gb.SetButton(Button.A, true);
+        byte[] state = Save(gb);
+        int at = state.AsSpan().IndexOf("JOYP"u8);
+        state[at + 4] = (byte)version;
+
+        var fresh = new GameBoy(Cartridge.Load(DmgRom()), new GameBoyOptions { Model = HardwareModel.Dmg });
+        fresh.SetButton(Button.B, true);
+        Load(fresh, state);
+        fresh.Joypad.Write(0x10); // the action buttons
+        Assert.Equal(expected, fresh.Joypad.Read() & 0x0F);
+    }
+
     [Theory]
     [InlineData(5)]
     [InlineData(100)]

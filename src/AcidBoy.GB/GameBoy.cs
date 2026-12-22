@@ -190,7 +190,7 @@ public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMem
 
     /// <summary>
     /// Writes a header chunk ("GB  ": model, title, global checksum, cartridge type, RAM size), then one chunk per
-    /// component. Settings (the DMG palette, the SGB border switch, the sample rate) and the buttons held are not saved.
+    /// component. Settings (the DMG palette, the SGB border switch, the sample rate) are not saved; the buttons held are.
     /// Call it between frames.
     /// </summary>
     public void SaveState(StateWriter writer)
