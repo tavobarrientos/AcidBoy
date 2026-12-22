@@ -583,8 +583,8 @@ frame's end or between slices.
 - **Serial port:** UART, General Purpose and JOY Bus modes move no data (so no GameCube link), MultiBoot fails,
   the cable carries two players, not four, and the Wireless Adapter isn't emulated.
 - **Apps:** GBA games link everywhere Game Boy games do, but online and over Bluetooth only as fast (mirrored)
-  links, so both sides need the same game; GBA matches report no results yet (see
-  [Link cable](link-cable.md)).
+  links, so both sides need the same game (see [Link cable](link-cable.md)); of the GBA games, only Pokémon Emerald
+  (English) reports results ([Win detection](win-detection.md)).
 
 ## Test ROMs
 
