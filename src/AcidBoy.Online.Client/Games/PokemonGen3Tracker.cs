@@ -22,6 +22,15 @@ internal static class EmeraldRam
 
     public const int PartySize = 6;
 
+    /// <summary>
+    /// <c>gSelectedTradeMonPositions</c> (u8[2]): this side's party slot, then the partner's as 6-11 (src/trade.c); 255
+    /// in the first once the trade is over (<c>CB2_TryLinkTradeEvolution</c>).
+    /// </summary>
+    public const uint SelectedTradeMonPositions = 0x02032298;
+
+    /// <summary><c>gReceivedRemoteLinkPlayers</c> (u8, IWRAM): set only while a link session is up (src/link.c).</summary>
+    public const uint ReceivedRemoteLinkPlayers = 0x03003124;
+
     public const uint Link = 1 << 1, LinkInBattle = 1 << 5, Multi = 1 << 6, TowerLinkMulti = 1 << 23,
         Recorded = 1 << 24, RecordedLink = 1 << 25;
 
@@ -76,7 +85,14 @@ internal static class Gen3Mon
 }
 
 /// <summary>
-/// Detects finished link battles in Pokémon Emerald (English), like <see cref="PokemonTracker"/> does for Gen 1 and 2.
+/// Detects finished link trades and battles in Pokémon Emerald (English), like <see cref="PokemonTracker"/> does for
+/// Gen 1 and 2.
+/// <para>
+/// <b>Trades:</b> <c>TradeMons</c> (src/trade.c) swaps <c>gPlayerParty[mine]</c> with <c>gEnemyParty[theirs]</c> in
+/// one go. While a link is up and both slots are chosen, the two Pokémon are fingerprinted (personality and OT ID,
+/// which are not encrypted) every frame; when they trade places, the trade happened. Both are read right then,
+/// before a trade evolution can change the one received. In-game trades have no link, so they don't count.
+/// </para>
 /// <para>
 /// <b>Battles:</b> <c>BATTLE_TYPE_LINK_IN_BATTLE</c> is set when a link battle starts, once both parties have been
 /// exchanged (src/battle_main.c, <c>CB2_HandleStartBattle</c>), and cleared when it ends
@@ -93,6 +109,7 @@ internal sealed class PokemonGen3Tracker(bool isHost) : GameResultTracker(isHost
     private bool _wasInBattle;
     private BattleLeads? _leads;
     private int _myWins, _theirWins;
+    private (int Mine, int Theirs, ulong MyMon, ulong TheirMon)? _trade;
 
     public override string GameKey => GameKeys.PokemonGen3;
 
@@ -106,8 +123,43 @@ internal sealed class PokemonGen3Tracker(bool isHost) : GameResultTracker(isHost
         _isEnglishEmerald ??= memory.Peek(EmeraldRam.GameCode) == 'B' && memory.Peek(EmeraldRam.GameCode + 1) == 'P'
             && memory.Peek(EmeraldRam.GameCode + 2) == 'E' && memory.Peek(EmeraldRam.GameCode + 3) == 'E';
         if (_isEnglishEmerald == false) return;
+        UpdateTrade(memory);
         UpdateBattle(memory);
     }
+
+    private void UpdateTrade(IMemoryInspector memory)
+    {
+        int mine = memory.Peek(EmeraldRam.SelectedTradeMonPositions);
+        int theirs = memory.Peek(EmeraldRam.SelectedTradeMonPositions + 1) - EmeraldRam.PartySize;
+        if (memory.Peek(EmeraldRam.ReceivedRemoteLinkPlayers) == 0
+            || mine >= EmeraldRam.PartySize || theirs is < 0 or >= EmeraldRam.PartySize)
+        {
+            _trade = null;
+            return;
+        }
+        uint myMon = EmeraldRam.PlayerParty + (uint)(mine * Gen3Mon.Size);
+        uint theirMon = EmeraldRam.EnemyParty + (uint)(theirs * Gen3Mon.Size);
+        var now = (Mine: mine, Theirs: theirs, MyMon: Fingerprint(memory, myMon), TheirMon: Fingerprint(memory, theirMon));
+        if (_trade is { } before && before.Mine == mine && before.Theirs == theirs && before.MyMon != before.TheirMon
+            && now.MyMon == before.TheirMon && now.TheirMon == before.MyMon)
+        {
+            // What this side sent is now in the partner's slot, and what it received is in its own.
+            if (Traded(memory, theirMon) is { } sent && Traded(memory, myMon) is { } received)
+            {
+                var (host, guest) = Sides(sent, received);
+                Enqueue(ResultKind.Trade, new TradePayload(host, guest));
+            }
+        }
+        _trade = now;
+    }
+
+    private static ulong Fingerprint(IMemoryInspector memory, uint mon) =>
+        (ulong)Gen3Mon.Read32(memory, mon) << 32 | Gen3Mon.Read32(memory, mon + 4);
+
+    private static TradedMon? Traded(IMemoryInspector memory, uint mon) =>
+        Gen3Mon.TryRead(memory, mon, out int species, out int level, out _, out int otId)
+            ? new TradedMon(species, Name(species), level, otId)
+            : null;
 
     private void UpdateBattle(IMemoryInspector memory)
     {
