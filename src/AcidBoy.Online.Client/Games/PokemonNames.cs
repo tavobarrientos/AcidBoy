@@ -1,9 +1,11 @@
 namespace AcidBoy.Online.Games;
 
 /// <summary>
-/// Pokémon species names, generated from pret's disassemblies (pokered data/pokemon/names.asm and
-/// pokecrystal data/pokemon/names.asm). Gen 1 games store species by an internal index (1 = Rhydon);
-/// Gen 2 by Pokédex number (1 = Bulbasaur; 253 = Egg).
+/// Pokémon species names, generated from pret's disassemblies (pokered data/pokemon/names.asm,
+/// pokecrystal data/pokemon/names.asm and pokeemerald include/constants/species.h). Gen 1 games store
+/// species by an internal index (1 = Rhydon); Gen 2 by Pokédex number (1 = Bulbasaur; 253 = Egg); Gen 3
+/// by Pokédex number up to Celebi (251), then 25 unused "?" slots, then the Hoenn Pokémon in their own
+/// order from 277 (Treecko) to 411 (Chimecho), and 412 = Egg.
 /// </summary>
 internal static class PokemonNames
 {
@@ -73,8 +75,43 @@ internal static class PokemonNames
         "Lugia", "Ho-Oh", "Celebi", "?????", "Egg", "?????", "?????", "?????"
     ];
 
+    /// <summary>Gen 3 internal species index 277..411 (SPECIES_TREECKO..SPECIES_CHIMECHO).</summary>
+    private static readonly string[] Gen3Hoenn =
+    [
+        "Treecko", "Grovyle", "Sceptile", "Torchic", "Combusken", "Blaziken", "Mudkip", "Marshtomp",
+        "Swampert", "Poochyena", "Mightyena", "Zigzagoon", "Linoone", "Wurmple", "Silcoon", "Beautifly",
+        "Cascoon", "Dustox", "Lotad", "Lombre", "Ludicolo", "Seedot", "Nuzleaf", "Shiftry",
+        "Nincada", "Ninjask", "Shedinja", "Taillow", "Swellow", "Shroomish", "Breloom", "Spinda",
+        "Wingull", "Pelipper", "Surskit", "Masquerain", "Wailmer", "Wailord", "Skitty", "Delcatty",
+        "Kecleon", "Baltoy", "Claydol", "Nosepass", "Torkoal", "Sableye", "Barboach", "Whiscash",
+        "Luvdisc", "Corphish", "Crawdaunt", "Feebas", "Milotic", "Carvanha", "Sharpedo", "Trapinch",
+        "Vibrava", "Flygon", "Makuhita", "Hariyama", "Electrike", "Manectric", "Numel", "Camerupt",
+        "Spheal", "Sealeo", "Walrein", "Cacnea", "Cacturne", "Snorunt", "Glalie", "Lunatone",
+        "Solrock", "Azurill", "Spoink", "Grumpig", "Plusle", "Minun", "Mawile", "Meditite",
+        "Medicham", "Swablu", "Altaria", "Wynaut", "Duskull", "Dusclops", "Roselia", "Slakoth",
+        "Vigoroth", "Slaking", "Gulpin", "Swalot", "Tropius", "Whismur", "Loudred", "Exploud",
+        "Clamperl", "Huntail", "Gorebyss", "Absol", "Shuppet", "Banette", "Seviper", "Zangoose",
+        "Relicanth", "Aron", "Lairon", "Aggron", "Castform", "Volbeat", "Illumise", "Lileep",
+        "Cradily", "Anorith", "Armaldo", "Ralts", "Kirlia", "Gardevoir", "Bagon", "Shelgon",
+        "Salamence", "Beldum", "Metang", "Metagross", "Regirock", "Regice", "Registeel", "Kyogre",
+        "Groudon", "Rayquaza", "Latias", "Latios", "Jirachi", "Deoxys", "Chimecho"
+    ];
+
+    private const int Gen3Celebi = 251, Gen3FirstHoenn = 277, Gen3Chimecho = 411, Gen3Egg = 412;
+
     public static string Name(int generation, int species)
     {
+        if (generation == 3)
+        {
+            return species switch
+            {
+                >= 1 and <= Gen3Celebi => Gen2[species - 1],
+                > Gen3Celebi and < Gen3FirstHoenn => "?",
+                >= Gen3FirstHoenn and <= Gen3Chimecho => Gen3Hoenn[species - Gen3FirstHoenn],
+                Gen3Egg => "Egg",
+                _ => $"#{species}",
+            };
+        }
         var table = generation == 1 ? Gen1 : Gen2;
         return species >= 1 && species <= table.Length ? table[species - 1] : $"#{species}";
     }
