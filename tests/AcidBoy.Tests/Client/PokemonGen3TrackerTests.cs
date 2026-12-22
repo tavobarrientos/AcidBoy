@@ -167,6 +167,82 @@ public class PokemonGen3TrackerTests
         Assert.False(tracker.TryTake(out _, out _));
     }
 
+    private static void SetTradeSlots(GameBoyAdvance gba, byte mine, byte theirs, bool linked = true)
+    {
+        Ram(gba, EmeraldRam.SelectedTradeMonPositions, 2)[0] = mine;
+        Ram(gba, EmeraldRam.SelectedTradeMonPositions, 2)[1] = theirs;
+        Ram(gba, EmeraldRam.ReceivedRemoteLinkPlayers, 1)[0] = linked ? (byte)1 : (byte)0;
+    }
+
+    /// <summary>Runs a trade of party slot <paramref name="mine"/> for the partner's <paramref name="theirs"/> as <c>TradeMons</c> does.</summary>
+    private static (PokemonGen3Tracker Tracker, GameBoyAdvance Gba) Trade(bool host, Mon[] own, Mon[] partner, int mine, int theirs, bool linked = true)
+    {
+        var gba = Console();
+        var tracker = new PokemonGen3Tracker(host);
+        WriteParty(gba, EmeraldRam.PlayerParty, own);
+        WriteParty(gba, EmeraldRam.EnemyParty, partner);
+        SetTradeSlots(gba, 255, 0, linked); // trade menu: nothing chosen yet
+        tracker.Update(gba);
+        SetTradeSlots(gba, (byte)mine, (byte)(theirs + EmeraldRam.PartySize), linked); // CB_WaitToStartTrade
+        tracker.Update(gba);
+        tracker.Update(gba);
+        Assert.False(tracker.TryTake(out _, out _));
+
+        WriteMon(gba, EmeraldRam.PlayerParty + (uint)(mine * Gen3Mon.Size), partner[theirs]);
+        WriteMon(gba, EmeraldRam.EnemyParty + (uint)(theirs * Gen3Mon.Size), own[mine]);
+        tracker.Update(gba);
+        return (tracker, gba);
+    }
+
+    [Fact]
+    public void Both_Players_Report_The_Same_Trade()
+    {
+        string Observe(bool host, Mon[] own, Mon[] partner, int mine, int theirs)
+        {
+            var (tracker, gba) = Trade(host, own, partner, mine, theirs);
+            Assert.True(tracker.TryTake(out var kind, out string payload));
+            Assert.Equal(ResultKind.Trade, kind);
+            // A trade evolution changes the received Pokémon afterwards, and the slots are cleared: no second report.
+            WriteMon(gba, EmeraldRam.PlayerParty + (uint)(mine * Gen3Mon.Size), partner[theirs] with { Species = 1 });
+            tracker.Update(gba);
+            SetTradeSlots(gba, 255, (byte)(theirs + EmeraldRam.PartySize));
+            tracker.Update(gba);
+            Assert.False(tracker.TryTake(out _, out _));
+            return payload;
+        }
+
+        // The host trades its Pikachu (slot 1) for the guest's Rayquaza (slot 0).
+        string hostView = Observe(true, HostParty, GuestParty, 1, 0);
+        string guestView = Observe(false, GuestParty, HostParty, 0, 1);
+        Assert.Equal(hostView, guestView);
+
+        var json = JsonSerializer.Deserialize<JsonElement>(hostView);
+        Assert.Equal(25, json.GetProperty("host").GetProperty("species").GetInt32());
+        Assert.Equal("Pikachu", json.GetProperty("host").GetProperty("name").GetString());
+        Assert.Equal(12, json.GetProperty("host").GetProperty("level").GetInt32());
+        Assert.Equal(0x1111, json.GetProperty("host").GetProperty("otId").GetInt32());
+        Assert.Equal("Rayquaza", json.GetProperty("guest").GetProperty("name").GetString());
+        Assert.Equal(0x2222, json.GetProperty("guest").GetProperty("otId").GetInt32());
+    }
+
+    [Fact]
+    public void Eggs_Trade_As_Eggs()
+    {
+        var (tracker, _) = Trade(true, HostParty, GuestParty, 0, 1);
+        Assert.True(tracker.TryTake(out _, out string payload));
+        var json = JsonSerializer.Deserialize<JsonElement>(payload);
+        Assert.Equal("Egg", json.GetProperty("host").GetProperty("name").GetString());
+        Assert.Equal("Bulbasaur", json.GetProperty("guest").GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public void In_Game_Trades_Are_Not_Reported()
+    {
+        // CB2_InitInGameTrade puts the NPC's Pokémon in gEnemyParty[0] (position 6) with no link up.
+        var (tracker, _) = Trade(true, HostParty, GuestParty, 1, 0, linked: false);
+        Assert.False(tracker.TryTake(out _, out _));
+    }
+
     [Fact]
     public void Encrypted_Species_Decrypt_For_Every_Substructure_Order()
     {
