@@ -155,7 +155,8 @@ public sealed class TestPlayer(ServerFixture server, HttpClient http, TokenRespo
                 LobbyClient.PresenceChanged => [typeof(PresenceDto)],
                 LobbyClient.FriendUpdated => [typeof(FriendDto)],
                 LobbyClient.RoomInvite => [typeof(RoomInviteDto)],
-                LobbyClient.Notice => [typeof(string)],
+                LobbyClient.Notice or LobbyClient.EnteringLobby => [typeof(string)],
+                LobbyClient.LobbyEntered => [typeof(LobbyDto)],
                 _ => Type.EmptyTypes,
             };
             hub.On(method, types, args =>
