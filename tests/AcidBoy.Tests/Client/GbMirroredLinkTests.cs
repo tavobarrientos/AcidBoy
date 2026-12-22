@@ -112,4 +112,31 @@ public class GbMirroredLinkTests
         Assert.NotEqual(0, master.Bus.Peek(0xC010)); // the slave's bytes came over the classic link
         Assert.Equal((LinkMode.Classic, LinkMode.Classic), (host.Mode, join.Mode));
     }
+
+    [Fact]
+    public void Classic_Only_Holds_For_Game_Boy_Links_Even_When_Mirroring_Is_Required()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "HOST", hash, isHost: true, "test", ConsoleFamily.GameBoy);
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "JOIN", hash, isHost: false, "test", ConsoleFamily.GameBoy);
+        host.RequireMirroring = join.RequireMirroring = true; // as the apps set it on every online link
+        host.AllowMirroring = false;                          // "Classic only" on one side
+        GameBoy master = Console(master: true), slave = Console();
+        host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => Console();
+        host.Attach(master);
+        join.Attach(slave);
+        Assert.False(host.OffersMirroring);
+        Assert.True(join.OffersMirroring);
+        MirroredLinkTests.WaitFor(() => host.PeerRomHash is not null && join.PeerRomHash is not null, host, join);
+        var clock = Stopwatch.StartNew();
+        while (master.Bus.Peek(0xC010) == 0 && clock.ElapsedMilliseconds < 5000)
+        {
+            host.Run(master, 70224 / 2, 5);
+            join.Run(slave, 70224 / 2, 5);
+        }
+        Assert.NotEqual(0, master.Bus.Peek(0xC010));
+        Assert.Equal((LinkMode.Classic, LinkMode.Classic), (host.Mode, join.Mode));
+        Assert.Equal((LinkState.Connected, null), (host.State, host.Error));
+    }
 }
