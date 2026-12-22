@@ -13,13 +13,13 @@ namespace AcidBoy.Tests.Client;
 public class GbMirroredLinkTests
 {
     /// <summary>
-    /// One ROM for both roles, like Tetris: with 1 at 0xC000 it is the master (keeps the partner's byte at 0xC010 and
+    /// One ROM for both roles, like Tetris: with 1 at 0xC020 it is the master (keeps the partner's byte at 0xC010 and
     /// sends a new one whenever its last transfer ended), otherwise the slave (keeps it at 0xC011, puts DIV in SB and
     /// arms for the partner's clock).
     /// </summary>
     private static readonly byte[] Rom = SaveStateTests.Rom(loopExtra:
     [
-        0xFA, 0x00, 0xC0,                   // LD A,(0xC000)
+        0xFA, 0x20, 0xC0,                   // LD A,(0xC020): the loop body writes 0xC000
         0xB7,                               // OR A
         0x28, 0x14,                         // JR Z,slave
         0xF0, 0x02, 0xCB, 0x7F, 0x20, 0x0C, // master: SC busy: skip
@@ -36,7 +36,7 @@ public class GbMirroredLinkTests
     private static GameBoy Console(bool master = false)
     {
         var gb = new GameBoy(Cartridge.Load(Rom), new GameBoyOptions { Model = HardwareModel.Dmg });
-        if (master) gb.Bus.Write(0xC000, 1);
+        if (master) gb.Bus.Write(0xC020, 1);
         return gb;
     }
 
@@ -89,6 +89,7 @@ public class GbMirroredLinkTests
         Assert.Equal(StateHash.Of(slave), StateHash.Of((ISaveStates)host.MirrorPartner!));
         Assert.False(master.Serial.WaitingForLink);
         Assert.NotEqual(received, master.Bus.Peek(0xC010)); // the bytes kept flowing
+        Assert.NotEqual(0, slave.Bus.Peek(0xC011));         // both ways
     }
 
     [Fact]
@@ -104,12 +105,13 @@ public class GbMirroredLinkTests
         join.Attach(slave);
         MirroredLinkTests.WaitFor(() => host.PeerRomHash is not null && join.PeerRomHash is not null, host, join);
         var clock = Stopwatch.StartNew();
-        while (master.Bus.Peek(0xC010) == 0 && clock.ElapsedMilliseconds < 5000)
+        while ((master.Bus.Peek(0xC010) == 0 || slave.Bus.Peek(0xC011) == 0) && clock.ElapsedMilliseconds < 5000)
         {
             host.Run(master, 70224 / 2, 5);
             join.Run(slave, 70224 / 2, 5);
         }
         Assert.NotEqual(0, master.Bus.Peek(0xC010)); // the slave's bytes came over the classic link
+        Assert.NotEqual(0, slave.Bus.Peek(0xC011));  // and the master's the other way
         Assert.Equal((LinkMode.Classic, LinkMode.Classic), (host.Mode, join.Mode));
     }
 
@@ -130,12 +132,13 @@ public class GbMirroredLinkTests
         Assert.True(join.OffersMirroring);
         MirroredLinkTests.WaitFor(() => host.PeerRomHash is not null && join.PeerRomHash is not null, host, join);
         var clock = Stopwatch.StartNew();
-        while (master.Bus.Peek(0xC010) == 0 && clock.ElapsedMilliseconds < 5000)
+        while ((master.Bus.Peek(0xC010) == 0 || slave.Bus.Peek(0xC011) == 0) && clock.ElapsedMilliseconds < 5000)
         {
             host.Run(master, 70224 / 2, 5);
             join.Run(slave, 70224 / 2, 5);
         }
         Assert.NotEqual(0, master.Bus.Peek(0xC010));
+        Assert.NotEqual(0, slave.Bus.Peek(0xC011));
         Assert.Equal((LinkMode.Classic, LinkMode.Classic), (host.Mode, join.Mode));
         Assert.Equal((LinkState.Connected, null), (host.State, host.Error));
     }
