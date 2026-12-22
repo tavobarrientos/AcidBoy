@@ -52,6 +52,7 @@ public static class GameKeys
     public const string Tetris = "tetris";
     public const string PokemonGen1 = "pokemon-gen1";
     public const string PokemonGen2 = "pokemon-gen2";
+    public const string PokemonGen3 = "pokemon-gen3";
     public const string DrMario = "dr-mario";
 
     public static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>
@@ -59,6 +60,7 @@ public static class GameKeys
         [Tetris] = "Tetris",
         [PokemonGen1] = "Pokémon Gen 1",
         [PokemonGen2] = "Pokémon Gen 2",
+        [PokemonGen3] = "Pokémon Gen 3",
         [DrMario] = "Dr. Mario",
     };
 

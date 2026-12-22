@@ -75,6 +75,7 @@ public sealed class MatchService(AcidBoyDb db, TimeProvider time, LeaderboardCac
     {
         "POKEMON RED" or "POKEMON BLUE" or "POKEMON YELLOW" => GameKeys.PokemonGen1,
         "POKEMON_GLD" or "POKEMON_SLV" or "PM_CRYSTAL" => GameKeys.PokemonGen2,
+        "POKEMON EMER" => GameKeys.PokemonGen3,
         "TETRIS" => GameKeys.Tetris,
         "DR.MARIO" or "DR. MARIO" => GameKeys.DrMario,
         _ => "unknown",
