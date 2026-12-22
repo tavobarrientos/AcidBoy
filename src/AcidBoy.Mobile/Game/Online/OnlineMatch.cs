@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using AcidBoy.Core;
-using AcidBoy.GB;
 using AcidBoy.Online;
 using AcidBoy.Online.Games;
 
@@ -18,11 +17,11 @@ internal sealed class OnlineMatch(MatchReadyDto ready, IGameResultTracker? track
 
     public MatchReadyDto Ready => ready;
 
-    /// <summary>On the emulation thread, after each frame run in lockstep with the other player. Trackers read Game Boy games only.</summary>
+    /// <summary>On the emulation thread, after each frame run in lockstep with the other player (or mirrored).</summary>
     public void FrameDone(IEmulator emulator)
     {
-        if (tracker is null || emulator is not GameBoy gb) return;
-        tracker.Update(gb);
+        if (tracker is null) return;
+        tracker.Update(emulator);
         while (tracker.TryTake(out var kind, out string payload)) _results.Enqueue((kind, payload));
     }
 

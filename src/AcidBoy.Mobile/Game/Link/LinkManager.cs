@@ -3,7 +3,6 @@ using AcidBoy.Client;
 using AcidBoy.Client.Link;
 using AcidBoy.Core;
 using AcidBoy.GB;
-using AcidBoy.GB.Cartridges;
 using AcidBoy.Mobile.Game.Online;
 using AcidBoy.Online;
 using AcidBoy.Online.Games;
@@ -127,7 +126,7 @@ public sealed class LinkManager(EmulatorHost host) : IDisposable
     internal void StartOnline(MatchReadyDto ready, OnlineClient client)
     {
         Disconnect();
-        var match = new OnlineMatch(ready, host.Session.Media is Cartridge cartridge ? GameResultTrackers.For(cartridge.Header, ready.IsHost) : null);
+        var match = new OnlineMatch(ready, GameResultTrackers.For(host.Session.Media, ready.IsHost));
         Attach(NetworkLink.Connect(ct => client.OpenRelayAsync(ready, ct), Title, RomHash, ready.IsHost, OnlinePrefix + ready.Opponent.DisplayName, Family),
             match.FrameDone, requireMirroring: true);
         _match = match;

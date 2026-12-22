@@ -1,4 +1,4 @@
-using AcidBoy.GB;
+using AcidBoy.Core;
 using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Online.Games;
@@ -20,9 +20,9 @@ internal sealed class TetrisTracker(bool isHost) : RoundCounterTracker(isHost, W
     public override string GameKey => GameKeys.Tetris;
 
     // Only the 2-player states use these counters; outside them the tracker just waits.
-    protected override bool InVersusGame(GameBoy gb) => true;
-    protected override byte State(GameBoy gb) => Read(gb, GameState);
-    protected override (int Mine, int Theirs) Wins(GameBoy gb) => (Read(gb, OurWins), Read(gb, TheirWins));
+    protected override bool InVersusGame(IMemoryInspector memory) => true;
+    protected override byte State(IMemoryInspector memory) => Read(memory, GameState);
+    protected override (int Mine, int Theirs) Wins(IMemoryInspector memory) => (Read(memory, OurWins), Read(memory, TheirWins));
     protected override bool IsDeciding(byte state) => state is EndOfGame or InitVictory or InitDefeat;
     protected override bool IsRoundOver(byte state) => state is VictoryScreen or DefeatScreen;
 }
@@ -44,9 +44,9 @@ internal sealed class DrMarioTracker(bool isHost) : RoundCounterTracker(isHost, 
 
     public override string GameKey => GameKeys.DrMario;
 
-    protected override bool InVersusGame(GameBoy gb) => Read(gb, TwoPlayer) != 0;
-    protected override byte State(GameBoy gb) => Read(gb, GameState);
-    protected override (int Mine, int Theirs) Wins(GameBoy gb) => (Read(gb, Wins1), Read(gb, Wins2));
+    protected override bool InVersusGame(IMemoryInspector memory) => Read(memory, TwoPlayer) != 0;
+    protected override byte State(IMemoryInspector memory) => Read(memory, GameState);
+    protected override (int Mine, int Theirs) Wins(IMemoryInspector memory) => (Read(memory, Wins1), Read(memory, Wins2));
     protected override bool IsDeciding(byte state) => state is RoundEndSync or LevelCleared or RoundDraw or GameOver;
     protected override bool IsRoundOver(byte state) => state == RoundOver;
 }

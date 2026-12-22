@@ -186,6 +186,20 @@ public class VersusTrackerTests
     }
 
     [Fact]
+    public void Trackers_Are_Picked_From_The_Loaded_Media()
+    {
+        var rom = TestRoms.Create(0x00, 2);
+        rom.AsSpan(0x134, 16).Clear();
+        "TETRIS"u8.CopyTo(rom.AsSpan(0x134));
+        byte checksum = 0;
+        for (int i = 0x134; i <= 0x14C; i++) checksum = (byte)(checksum - rom[i] - 1);
+        rom[0x14D] = checksum;
+
+        Assert.Equal(GameKeys.Tetris, GameResultTrackers.For(Cartridge.Load(rom), isHost: false)?.GameKey);
+        Assert.Null(GameResultTrackers.For(Cartridge.Load(TestRoms.Create(0x00, 2)), isHost: false));
+    }
+
+    [Fact]
     public void Set_Results_Are_Announced_From_The_Players_Side()
     {
         const string set = """{"game":"tetris","round":8,"winner":"guest","score":{"host":3,"guest":5}}""";

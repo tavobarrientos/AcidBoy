@@ -269,7 +269,7 @@ internal sealed class DesktopApp
             // Both consoles run here and only buttons cross the network; this player sees and hears their own console.
             if (!mirrored.RunMirroredFrame(ButtonMask(inputPlayer: 0, out _), out complete)) return false;
             _view.PushFrame(emulator, _settings.FrameBlending);
-            if (emulator is GameBoy gb) TrackGameResults(gb);
+            TrackGameResults(emulator);
             return true;
         }
         // Consoles without a link port run alone.
@@ -281,7 +281,7 @@ internal sealed class DesktopApp
             if (ran > 0)
             {
                 _view.PushFrame(emulator, _settings.FrameBlending);
-                if (emulator is GameBoy gb) TrackGameResults(gb); // the result trackers read Game Boy games only
+                TrackGameResults(emulator);
             }
             return ran > 0;
         }
@@ -1645,7 +1645,7 @@ internal sealed class DesktopApp
         CloseLinks();
         _onlineMatch = ready;
         _resultSequence = 0;
-        _resultTracker = _session?.Media is Cartridge cartridge ? GameResultTrackers.For(cartridge.Header, ready.IsHost) : null;
+        _resultTracker = _session is { } session ? GameResultTrackers.For(session.Media, ready.IsHost) : null;
         var link = NetworkLink.Connect(ct => _online.OpenRelayAsync(ready, ct), LinkTitle, _session?.RomSha1, ready.IsHost,
             $"Online with {ready.Opponent.DisplayName}", _session?.Emulator.Family);
         // A classic GBA link would crawl through the relay: online GBA links are always mirrored (Game Boy links ignore it).
@@ -1677,10 +1677,10 @@ internal sealed class DesktopApp
     }
 
     /// <summary>Reports trades and battles seen in the linked game to the match history.</summary>
-    private void TrackGameResults(GameBoy gb)
+    private void TrackGameResults(IEmulator emulator)
     {
         if (_resultTracker is not { } tracker || _onlineMatch is not { } match) return;
-        tracker.Update(gb);
+        tracker.Update(emulator);
         while (tracker.TryTake(out var kind, out string payload))
         {
             _online.ReportResult(match.MatchId, new ReportResultRequest(_resultSequence++, kind, payload));

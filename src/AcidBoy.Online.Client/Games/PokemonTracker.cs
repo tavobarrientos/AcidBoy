@@ -1,4 +1,4 @@
-using AcidBoy.GB;
+using AcidBoy.Core;
 using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Online.Games;
@@ -95,20 +95,20 @@ internal sealed class PokemonTracker(PokemonLayout layout, bool isHost) : GameRe
 
     private string Name(int species) => PokemonNames.Name(layout.Generation, species);
 
-    public override void Update(GameBoy gb)
+    protected override void Update(IMemoryInspector memory)
     {
         if (_disabled) return;
-        byte state = Read(gb, layout.LinkState);
+        byte state = Read(memory, layout.LinkState);
 
         if (state == layout.Trading)
         {
-            var party = ReadParty(gb);
+            var party = ReadParty(memory);
             if (party is null)
             {
                 _disabled = true; // not the layout we expected (another language or revision)
                 return;
             }
-            if (_party is not null && !party.SameAs(_party)) CheckTrade(gb, _party, party);
+            if (_party is not null && !party.SameAs(_party)) CheckTrade(memory, _party, party);
             _party = party;
         }
         else
@@ -116,15 +116,15 @@ internal sealed class PokemonTracker(PokemonLayout layout, bool isHost) : GameRe
             _party = null;
         }
 
-        bool inBattle = state == layout.Battling && Read(gb, layout.InBattle) != 0;
+        bool inBattle = state == layout.Battling && Read(memory, layout.InBattle) != 0;
         if (inBattle && !_wasInBattle)
         {
-            var (host, guest) = Sides(Name(Read(gb, layout.PartySpecies)), Name(Read(gb, layout.EnemyPartySpecies)));
+            var (host, guest) = Sides(Name(Read(memory, layout.PartySpecies)), Name(Read(memory, layout.EnemyPartySpecies)));
             _leads = new BattleLeads(new LeadMon(host), new LeadMon(guest));
         }
         if (_wasInBattle && !inBattle && state == layout.Battling)
         {
-            int result = Read(gb, layout.BattleResult) & 0x3F; // Gen 2 keeps flags in bits 6-7
+            int result = Read(memory, layout.BattleResult) & 0x3F; // Gen 2 keeps flags in bits 6-7
             bool? iWon = result switch { 0 => true, 1 => false, _ => null };
             if (result <= 2)
             {
@@ -137,16 +137,16 @@ internal sealed class PokemonTracker(PokemonLayout layout, bool isHost) : GameRe
         _wasInBattle = inBattle;
     }
 
-    private void CheckTrade(GameBoy gb, Party before, Party after)
+    private void CheckTrade(IMemoryInspector memory, Party before, Party after)
     {
         if (after.Species.Length != before.Species.Length) return; // one out, one in: the count stays the same
-        int receivedSpecies = Read(gb, layout.TradedEnemySpecies);
-        int receivedOtId = Read16BigEndian(gb, layout.TradedEnemyOtId);
+        int receivedSpecies = Read(memory, layout.TradedEnemySpecies);
+        int receivedOtId = Read16BigEndian(memory, layout.TradedEnemyOtId);
         int last = after.Species.Length - 1;
         if (last < 0 || after.Species[last] != receivedSpecies || after.OtIds[last] != receivedOtId) return;
 
-        int sentSpecies = Read(gb, layout.TradedPlayerSpecies);
-        int sentOtId = Read16BigEndian(gb, layout.TradedPlayerOtId);
+        int sentSpecies = Read(memory, layout.TradedPlayerSpecies);
+        int sentOtId = Read16BigEndian(memory, layout.TradedPlayerOtId);
         int sentIndex = Enumerable.Range(0, before.Species.Length)
             .FirstOrDefault(i => before.Species[i] == sentSpecies && before.OtIds[i] == sentOtId, -1);
         if (sentIndex < 0) return;
@@ -158,21 +158,21 @@ internal sealed class PokemonTracker(PokemonLayout layout, bool isHost) : GameRe
     }
 
     /// <summary>Reads the party, or null if the memory does not look like a party list.</summary>
-    private Party? ReadParty(GameBoy gb)
+    private Party? ReadParty(IMemoryInspector memory)
     {
-        int count = Read(gb, layout.PartyCount);
+        int count = Read(memory, layout.PartyCount);
         if (count > 6) return null;
-        if (Read(gb, (ushort)(layout.PartySpecies + count)) != 0xFF) return null; // the species list ends with $FF
+        if (Read(memory, (ushort)(layout.PartySpecies + count)) != 0xFF) return null; // the species list ends with $FF
         var species = new int[count];
         var levels = new int[count];
         var otIds = new int[count];
         for (int i = 0; i < count; i++)
         {
             ushort mon = (ushort)(layout.PartyMons + i * layout.MonSize);
-            species[i] = Read(gb, mon);
-            if (species[i] != Read(gb, (ushort)(layout.PartySpecies + i))) return null; // mid-update; try next frame
-            levels[i] = Read(gb, (ushort)(mon + layout.LevelOffset));
-            otIds[i] = Read16BigEndian(gb, (ushort)(mon + layout.OtIdOffset));
+            species[i] = Read(memory, mon);
+            if (species[i] != Read(memory, (ushort)(layout.PartySpecies + i))) return null; // mid-update; try next frame
+            levels[i] = Read(memory, (ushort)(mon + layout.LevelOffset));
+            otIds[i] = Read16BigEndian(memory, (ushort)(mon + layout.OtIdOffset));
         }
         return new Party(species, levels, otIds);
     }
