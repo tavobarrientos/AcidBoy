@@ -33,9 +33,9 @@ public class GbMirroredLinkTests
         0x3E, 0x80, 0xE0, 0x02,             // arm, external clock
     ]);
 
-    private static GameBoy Console(bool master = false)
+    private static GameBoy Console(bool master = false, HardwareModel? model = null)
     {
-        var gb = new GameBoy(Cartridge.Load(Rom), new GameBoyOptions { Model = HardwareModel.Dmg });
+        var gb = new GameBoy(Cartridge.Load(Rom), new GameBoyOptions { Model = model ?? HardwareModel.Dmg });
         if (master) gb.Bus.Write(0xC020, 1);
         return gb;
     }
@@ -142,4 +142,38 @@ public class GbMirroredLinkTests
         Assert.Equal((LinkMode.Classic, LinkMode.Classic), (host.Mode, join.Mode));
         Assert.Equal((LinkState.Connected, null), (host.State, host.Error));
     }
+
+    [Fact]
+    public void Players_Who_Forced_Different_Hardware_Models_Fall_Back_To_Classic()
+    {
+        // A Game Boy and a Game Boy Pocket: the same memory layout, but each side's copy of the other is its own model,
+        // so the partner's state is refused ("another hardware model"), the side declines and both stay classic.
+        var (a, b) = DuplexStream.CreatePair();
+        byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "HOST", hash, isHost: true, "test", ConsoleFamily.GameBoy);
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "JOIN", hash, isHost: false, "test", ConsoleFamily.GameBoy);
+        host.AllowMirroring = join.AllowMirroring = true;
+        GameBoy master = Console(master: true, HardwareModel.Dmg), slave = Console(model: HardwareModel.Mgb);
+        host.MirrorPartnerFactory = () => Console(model: HardwareModel.Dmg);
+        join.MirrorPartnerFactory = () => Console(model: HardwareModel.Mgb);
+        host.Attach(master);
+        join.Attach(slave);
+        var clock = Stopwatch.StartNew();
+        while (master.Serial.TransferRequests < 50 && clock.ElapsedMilliseconds < 10_000)
+        {
+            host.Run(master, 70224 / 2, 5);
+            join.Run(slave, 70224 / 2, 5);
+        }
+        // A session was tried and refused, and the classic link then carried the bytes both ways.
+        Assert.True(Field<bool>(host, "_mirrorDeclined") && Field<bool>(join, "_mirrorDeclined"));
+        Assert.True(Field<bool>(host, "_declineSent") || Field<bool>(join, "_declineSent"));
+        Assert.Equal((LinkMode.Classic, LinkMode.Classic), (host.Mode, join.Mode));
+        Assert.Equal((LinkState.Connected, null), (host.State, host.Error));
+        Assert.Equal((LinkState.Connected, null), (join.State, join.Error));
+        Assert.True(master.Serial.TransferRequests >= 50, $"only {master.Serial.TransferRequests} bytes");
+        Assert.NotEqual(0, slave.Bus.Peek(0xC011));
+    }
+
+    private static T Field<T>(NetworkLink link, string name) =>
+        (T)typeof(NetworkLink).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(link)!;
 }
