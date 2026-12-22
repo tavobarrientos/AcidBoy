@@ -171,32 +171,49 @@ public sealed class LobbyState(IHubContext<LobbyHub> hub, TimeProvider time, ILo
     private async Task<LobbyDto> JoinAsync(Guid accountId, string target, Func<LobbyRoom>? create, string? password)
     {
         await LeaveLobbyAsync(accountId);
-        LobbyDto dto;
-        MemberDto member;
         string[] connections;
         lock (_lock)
         {
             if (!_users.TryGetValue(accountId, out var user)) throw new HubException("You are not connected.");
-            if (!_lobbies.TryGetValue(target, out var lobby))
-            {
-                if (create is null) throw new HubException("No room has that invite code.");
-                _lobbies[target] = lobby = create();
-            }
-            if (lobby.IsRoom)
-            {
-                if (lobby.Members.Count >= LobbyLimits.MaxRoomMembers) throw new HubException("That room is full.");
-                if (lobby.PasswordHash is not null
-                    && (password is null || !CryptographicOperations.FixedTimeEquals(HashPassword(password, lobby.PasswordSalt!), lobby.PasswordHash)))
-                    throw new HubException("Wrong room password.");
-            }
-            lobby.Members.Add(accountId);
-            user.Lobby = target;
-            member = user.ToMember();
             connections = [.. user.Connections];
-            dto = ToDto(lobby);
         }
+        // The player hears the lobby's events before the member list is taken, so a member who joins or leaves at the
+        // same moment is in the list, in an event, or both; never in neither. The marker goes first, so the client can
+        // tell these events from the old lobby's.
+        await hub.Clients.Clients(connections).SendAsync(LobbyClient.EnteringLobby, target);
         foreach (string connection in connections)
             await hub.Groups.AddToGroupAsync(connection, target);
+        LobbyDto dto;
+        MemberDto member;
+        try
+        {
+            lock (_lock)
+            {
+                if (!_users.TryGetValue(accountId, out var user)) throw new HubException("You are not connected.");
+                if (!_lobbies.TryGetValue(target, out var lobby))
+                {
+                    if (create is null) throw new HubException("No room has that invite code.");
+                    _lobbies[target] = lobby = create();
+                }
+                if (lobby.IsRoom)
+                {
+                    if (lobby.Members.Count >= LobbyLimits.MaxRoomMembers) throw new HubException("That room is full.");
+                    if (lobby.PasswordHash is not null
+                        && (password is null || !CryptographicOperations.FixedTimeEquals(HashPassword(password, lobby.PasswordSalt!), lobby.PasswordHash)))
+                        throw new HubException("Wrong room password.");
+                }
+                lobby.Members.Add(accountId);
+                user.Lobby = target;
+                member = user.ToMember();
+                dto = ToDto(lobby);
+            }
+        }
+        catch
+        {
+            foreach (string connection in connections)
+                await hub.Groups.RemoveFromGroupAsync(connection, target);
+            throw;
+        }
         await hub.Clients.GroupExcept(target, connections).SendAsync(LobbyClient.MemberJoined, member);
         return dto;
     }

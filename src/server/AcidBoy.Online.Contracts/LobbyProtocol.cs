@@ -38,6 +38,10 @@ public static class LobbyClient
     public const string MemberLeft = "MemberLeft";
     /// <summary>(MemberDto) a member's game or status changed.</summary>
     public const string MemberUpdated = "MemberUpdated";
+    /// <summary>(string target) sent to the joining player's connections before the join's reply: member events from
+    /// here on are the new lobby's, and those arriving before the reply belong on top of its member list. Clients
+    /// without a handler ignore it.</summary>
+    public const string EnteringLobby = "EnteringLobby";
     /// <summary>(ChatMessageDto)</summary>
     public const string Chat = "Chat";
     /// <summary>(ChallengeDto)</summary>
