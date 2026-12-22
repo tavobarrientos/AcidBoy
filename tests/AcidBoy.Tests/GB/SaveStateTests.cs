@@ -58,7 +58,7 @@ public class SaveStateTests(ITestOutputHelper output)
     ];
 
     /// <summary>The program at 0x150: <paramref name="setup"/>, then a loop of the body and <paramref name="loopExtra"/>; RETI handlers at 0x40 and 0x50.</summary>
-    private static byte[] Rom(byte cartridgeType = 0x00, int romBanks = 2, byte ramSizeCode = 0, byte cgbFlag = 0, bool sgb = false,
+    internal static byte[] Rom(byte cartridgeType = 0x00, int romBanks = 2, byte ramSizeCode = 0, byte cgbFlag = 0, bool sgb = false,
         byte[]? setup = null, byte[]? loopExtra = null)
     {
         byte[] loop = [.. LoopBody, .. loopExtra ?? []];
@@ -140,7 +140,7 @@ public class SaveStateTests(ITestOutputHelper output)
     }
 
     /// <summary>Sends an SGB command like a game: reset pulse, 128 bits LSB first, stop bit.</summary>
-    private static void Send(Bus bus, params byte[] bytes)
+    internal static void Send(Bus bus, params byte[] bytes)
     {
         int packets = (bytes.Length + 15) / 16;
         var data = new byte[packets * 16];
@@ -160,7 +160,7 @@ public class SaveStateTests(ITestOutputHelper output)
         }
     }
 
-    private static byte Header(SgbCommand command, int packets = 1) => (byte)(((int)command << 3) | packets);
+    internal static byte Header(SgbCommand command, int packets = 1) => (byte)(((int)command << 3) | packets);
 
     // ------------------------------------------------------------------ round trips
 
