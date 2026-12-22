@@ -115,7 +115,11 @@ implements `IEmulatorCore`, `GameBoy` implements `IEmulator` and the capabilitie
     word's IRQ first; a waiting GBA master takes a word at once (two masters starting together would hang).
   - Transfers move whole bytes; individual bits are not clocked.
 - **Save states:** `GameBoy` implements `ISaveStates`. A component's state lives in its Save/Load; adding a field means
-  adding it there and bumping that chunk's version. States restore in place, never by replaying IO writes.
+  adding it there and bumping that chunk's version. States restore in place, never by replaying IO writes. As for the
+  GBA, a console restored from its state must run bit-identically to the original (mirrored links;
+  `GB/RestoreEquivalenceTests`, `Client/GbMirroredPairTests`): held buttons are in the state (`JOYP` v2), and so is a
+  reply already received mid-transfer (`SER ` v2); a hash leaves out the PPU's RGBA buffers (painted with the host's
+  palette). `ISessionClock` is a no-op: the MBC3 clock counts the console's own dots and is whole in the state.
 
 ### GBA core (`src/AcidBoy.GBA`)
 
@@ -337,14 +341,15 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
     thread.
   - **Mirrored links** (`LinkMode.Mirrored`, `NetworkLink.Mirror.cs`): when both sides offer it (`AllowMirroring`,
     the "Network link" setting, plus a `MirrorPartnerFactory`, which `EmulatorSession.CreateCopy` supplies) and run the
-    same GBA ROM, each side sends its console's state (Brotli, `State` chunks of 16 KB at most) and runs both consoles
+    same ROM (GB or GBA), each side sends its console's state (Brotli, `State` chunks of 16 KB at most) and runs both consoles
     on a fresh `LocalLink` (host = parent), exchanging only buttons `InputDelay` frames ahead (the host picks it from
     the slowest of ten probed round trips after a warm-up one, 1-12; the state goes out from its own thread, with
     `MirrorStartProgress`). `StateHash`es every 60 frames; a mismatch closes the link with `OutOfStep`. A partner
     whose `LoadState` fails sends `Decline` and both stay classic. A reset or another game ends a mirrored link.
     Otherwise the link is classic (the per-word lockstep above). `RequireMirroring` (online and Bluetooth links, set
     before `Attach`): a GBA link always offers mirroring, never runs classic (`Run` stalls until the session starts)
-    and closes with `NeedsSameGame` or `MirrorDeclined` when it can't mirror; Game Boy links ignore it. `LinkModeText`
+    and closes with `NeedsSameGame` or `MirrorDeclined` when it can't mirror. Game Boy links ignore it: they offer mirroring only when allowed and fall back to classic
+    (different ROMs, or a state from another forced hardware model that won't load). `LinkModeText`
     gives the status text for both apps.
   - `Poll()` must run every loop iteration, even while paused or in a menu.
 - **`Input/`** abstracts controllers behind `IInputBackend`/`IGamepad`:
