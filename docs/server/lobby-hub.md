@@ -48,6 +48,8 @@ Refusals are `HubException`s whose message is meant for the player.
 
 | Method | Arguments | When |
 |---|---|---|
+| `EnteringLobby` | `target` | You are joining that lobby: its events follow (see below) |
+| `LobbyEntered` | `LobbyDto` | The lobby you joined, the same as the join's reply, in order with its events (see below) |
 | `MemberJoined` / `MemberLeft` / `MemberUpdated` | `MemberDto` / `accountId` / `MemberDto` | Changes in your lobby (game loaded, linked) |
 | `Chat` | `ChatMessageDto` | A message in your lobby |
 | `ChallengeReceived` | `ChallengeDto` | Someone challenged you |
@@ -57,6 +59,14 @@ Refusals are `HubException`s whose message is meant for the player.
 | `FriendUpdated` | `FriendDto` | A friend request arrived or a friendship changed |
 | `RoomInvite` | `RoomInviteDto` | A friend invited you to their room |
 | `Notice` | `string` | A server or moderator message: kicked, muted, banned, channel closed |
+
+**Joining at the same moment as someone else.** The server adds your connections to the lobby's group before it
+takes the member list for the reply, so a player who joins or leaves at the same time is in the list, in an event,
+or both. The .NET SignalR client handles a reply apart from the events, so the reply can overtake events sent before
+it; `LobbyEntered` carries the same lobby in order with them. A client keeps the member events it gets between
+`EnteringLobby` and `LobbyEntered`, then applies them in order on top of `LobbyEntered`'s list (`OnlineClient` does,
+and shows the reply only when it comes first or the server sends no `LobbyEntered`). Events before `EnteringLobby`
+belong to the lobby you left. Clients that don't handle the two events ignore them.
 
 ## A challenge, end to end
 
