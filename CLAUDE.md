@@ -76,8 +76,8 @@ tried in that order; both apps load ROMs through it.
   cycles (`RunCycles`, `Cycles`, `CyclesPerFrame`, `CyclesPerSecond`) and moves `LinkWord`s (data plus 8, 16 or 32
   bits): the clocking side calls its `ILinkCable.TransferStarted`, the partner's `Receive` answers and the answer comes
   back through `SetReply` (`WaitingForLink` until then). The cable sets `PlayerId` (0 parent, 1 child). `LocalLink`,
-  `NetworkLink` and `LinkStepping` work on it, so both ends must be the same family. The online result trackers still
-  take the concrete `AcidBoy.GB.GameBoy` (the frame hook passes an `IEmulator`; they do nothing for other consoles).
+  `NetworkLink` and `LinkStepping` work on it, so both ends must be the same family. The online result trackers
+  read any console through `IMemoryInspector` (the frame hook passes an `IEmulator`).
 
 ### Game Boy core (`src/AcidBoy.GB`)
 
@@ -363,7 +363,7 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   (`LinkSurvivesLoad`; an online GBA match keeps no link across a game change). GBA games play online only with the same
   game: `OnlineGameProblem(ownFamily, ownSha1, theirGame)` gives the reason (the server's `GameInfo` has no console),
   `OnlineMenus` (`gameProblem`) turns off Challenge and Accept with it, and such a challenge is declined at once.
-  `StartOnlineMatch` sets `RequireMirroring`. GBA matches have no result tracker.
+  `StartOnlineMatch` sets `RequireMirroring`. Of GBA games, only Pokémon Emerald has a result tracker.
 - **`Ui/`** is an immediate-mode menu toolkit:
   - `MenuSystem` keeps a stack of `MenuScreen`s built from `MenuItem`s (Label/Value/Hint/Enabled/Activate/Adjust).
   - `UiInput` merges keyboard, mouse and every controller.
@@ -380,11 +380,13 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - Test hooks in the constructor take an HTTP handler, a relay connector and hub transport options.
   - `OAuthLoopback` does the browser sign-in: a loopback TCP listener plus PKCE.
   - On `MatchReady`, `DesktopApp.StartOnlineMatch` builds a `NetworkLink.Connect` over `OpenRelayAsync`, a `WebSocketStream`.
-  - **`Games/`** (in `AcidBoy.Online.Client`) holds the result trackers, registered in `GameResultTrackers.For` by header title:
+  - **`Games/`** (in `AcidBoy.Online.Client`) holds the result trackers, picked by `GameResultTrackers.For(IGameMedia, isHost)` (Game Boy games by header title):
     - `GameResultTracker` is the base class. It turns this console's "I won" into host/guest payloads so both players' reports are byte-identical. Results are `Battle` (a round) or `Set`.
     - `RoundCounterTracker` handles games with per-side win counters: Tetris and Dr. Mario.
     - `PokemonTracker` handles battles and trades, with names from `PokemonNames`.
-    - Memory is read through `Bus.Peek`, which covers WRAM banks and HRAM.
+    - `PokemonGen3Tracker` does the same for Pokémon Emerald (English, `BPEE`; key `pokemon-gen3`): link battles by
+      `gBattleTypeFlags`/`gBattleOutcome`, trades by the two Pokémon swapping places, decrypting the party data (`Gen3Mon`).
+    - Memory is read through `IMemoryInspector.Peek` (on the Game Boy, `Bus.Peek`: WRAM banks and HRAM).
     - Addresses come from public disassemblies, which are cited in each tracker.
   - **Adding a game:** dump RAM with F9 (Debug builds), compare dumps with `--ram-diff`, add a tracker and its key in `GameKeys`, then add tests that drive the memory through the game's states (`VersusTrackerTests`).
 - `NetworkLink` works over any `Stream`. Disposing closes the stream on a background task, because a WebSocket close waits for the server.
