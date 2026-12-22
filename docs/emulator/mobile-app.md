@@ -147,11 +147,11 @@ that it is still hosting.
 
 #### Fast and classic links
 
-When both players run the same Game Boy Advance game (the exact same ROM), the link is **fast**: each
+When both players run the same game, Game Boy or Game Boy Advance (the exact same ROM), the link is **fast**: each
 device runs both games and only button presses travel, a couple of frames ahead, so a Wi-Fi round trip costs a
 little input lag instead of speed (Pokémon Emerald's Cable Club runs at full speed). Other links are **classic**:
 every transfer waits for the network. The link page and the pause menu say "Fast link, input delay N frames" or
-"Classic link". **Settings → Link cable → Network link: Classic only** turns fast links off, like the desktop's
+"Classic link" (a classic Game Boy link shows no mode). **Settings → Link cable → Network link: Classic only** turns fast links off, like the desktop's
 setting; a link is fast only when both sides allow it. See [Link cable](link-cable.md).
 
 Over Bluetooth and AcidBoy Online, Game Boy Advance links are always fast, whatever the setting: a classic link
@@ -308,7 +308,7 @@ and no game library.
 | Skins | Import skin… / Delete | Installs a skin from a `.zip`, or removes an imported one ([Mobile skins](mobile-skins.md#importing)) | |
 | Library | Find names and covers | Look up game names and download box art (see [Adding games](#adding-games)) | On |
 | Link cable | Host port | The TCP port to wait on when hosting over Wi-Fi | 5738 |
-| Link cable | Network link | **Fast when possible**: two copies of the same Game Boy Advance game link in fast mode (see [Fast and classic links](#fast-and-classic-links)). **Classic only**: links on this phone's Wi-Fi are classic; Game Boy Advance links over Bluetooth and AcidBoy Online stay fast. Applies to the next link | Fast when possible |
+| Link cable | Network link | **Fast when possible**: two copies of the same game link in fast mode (see [Fast and classic links](#fast-and-classic-links)). **Classic only**: links on this phone's Wi-Fi are classic; Game Boy Advance links over Bluetooth and AcidBoy Online stay fast. Applies to the next link | Fast when possible |
 | Online | Servers | The AcidBoy Online servers you added, and the one in use (see [AcidBoy Online](#acidboy-online)) | None |
 
 **Restore defaults**, under the categories, puts every setting back (deleting the copy of a chosen GBA BIOS). Your

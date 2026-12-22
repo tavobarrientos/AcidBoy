@@ -29,7 +29,7 @@ Load your games, link up with a friend across the room or across the world, and 
 
 - **Accurate emulation.** It passes Blargg's CPU and timing tests, `dmg-acid2` and `cgb-acid2`.
 - **Four consoles in one.** Classic Game Boy, Game Boy Color and Super Game Boy, with SGB palettes, borders and 2-4 player multi-tap, and Game Boy Advance games with sound, saves and the cartridge clock.
-- **Link cable.** Play two games side by side in one window or on one phone, over your network (phones and computers together), or over Bluetooth between phones. Game Boy Advance games link too. Two copies of the same GBA game use a fast link, which turns network delay into a little input lag.
+- **Link cable.** Play two games side by side in one window or on one phone, over your network (phones and computers together), or over Bluetooth between phones. Game Boy Advance games link too. Two copies of the same game use a fast link, which turns network delay into a little input lag.
 - **AcidBoy Online.** Sign in with GitHub, Discord or Google, then chat, add friends and challenge players without forwarding ports. Game Boy and Game Boy Advance games both play online.
 - **Automatic win detection.** Tetris, Dr. Mario and Pokémon battles and trades go into your match history and the leaderboards.
 - **Works with your controller.** Xbox, PlayStation, Switch, 8BitDo and thousands more, with rumble, player LEDs and a setup wizard for unknown pads.
@@ -279,10 +279,10 @@ players): a second game for the other console is refused, and loading one unplug
 2. The other player chooses **Find games on this network...** and picks the host, or **Join network game...** and types the host's address: `192.168.1.5`, `name:port` or `[ipv6]:port`.
 3. Allow AcidBoy through the firewall when asked. Over the internet, the host must forward the port.
 
-**Fast and classic links.** When both players run the same Game Boy Advance game (the exact same ROM), the network
-link is **fast**: each side runs both games and only button presses travel, a couple of frames ahead. Network delay
+**Fast and classic links.** When both players run the same game, Game Boy or Game Boy Advance (the exact same ROM),
+the network link is **fast**: each side runs both games and only button presses travel, a couple of frames ahead. Network delay
 then costs a little input lag instead of speed, so Pokémon Emerald's Cable Club runs at full speed over Wi-Fi. Other
-links are **classic**: every transfer waits for the network, as with Game Boy games. The link status shows "Fast link,
+links (Pokémon Red with Blue, say) are **classic**: every transfer waits for the network. The link status shows "Fast link,
 input delay N frames" or "Classic link". **Link cable → Network link: Classic only** (Settings → Link cable on the
 phone) turns fast links off; a link is fast only when both sides allow it.
 

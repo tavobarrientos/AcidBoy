@@ -51,7 +51,7 @@ link every transfer costs a network round trip. Pokémon Emerald sends about 9 w
 speed needs round trips of about 2 ms or less: a phone linked to a desktop through USB (`adb reverse`) measured 2 ms
 per word and ran at full speed, while a phone on Wi-Fi reaching the desktop through a router measured about 18 ms per
 word, and the Cable Club crawled at 3 frames a second. That is why two copies of the same GBA game link
-[mirrored](#mirrored-links-the-same-gba-game): latency then costs input lag, not speed. Different GBA games still
+[mirrored](#mirrored-links-the-same-game): latency then costs input lag, not speed. Different GBA games still
 link classic over a direct network link. AcidBoy Online and Bluetooth link GBA games only mirrored
 ([links that require mirroring](#links-that-require-mirroring)).
 
@@ -148,16 +148,23 @@ Three rules keep games such as Pokémon's Cable Club correct at any lead:
 If the master's bits finish before the reply arrives, the master pauses (`ILinkPort.WaitingForLink`)
 until it does. The other side shows why it is waiting (see [Status](#status-on-screen)).
 
-### Mirrored links (the same GBA game)
+### Mirrored links (the same game)
 
-When both sides run the same Game Boy Advance ROM (`SameRom`) and both offer it, a network link runs **mirrored**
+When both sides run the same ROM (`SameRom`), Game Boy or Game Boy Advance, and both offer it, a network link runs **mirrored**
 (`NetworkLink.Mode == LinkMode.Mirrored`): each device runs **both** consoles on a `LocalLink`, which is
 deterministic, and the network carries only the players' buttons. Each player sees and hears their own console; the
 partner's runs hidden. The code is in `NetworkLink.Mirror.cs`.
 
 A side offers it (bit 0 of `Hello`'s flags, sent again whenever it changes) when `AllowMirroring` is on (the apps'
 "Network link" setting), it has a `MirrorPartnerFactory`, and its console can save states (`ISaveStates`). Otherwise
-the link is **classic**: the per-word lockstep above, unchanged. Game Boy links are always classic.
+the link is **classic**: the per-word lockstep above, unchanged.
+
+Game Boy games mirror the same way: the GB core's states restore exactly (they keep the buttons held and a byte's
+answer already received), and its hash leaves out the picture painted with the host's palette. Game Boy links never
+require mirroring, so `RequireMirroring` only makes GBA links offer it whatever the setting, and different Game Boy
+ROMs (Pokémon Red and Blue) link classic, as before. A partner state that won't load, such as one from a player who
+forced another hardware model, is declined and the link stays classic. A classic Game Boy link shows no mode in its
+status; a mirrored one says "Fast link, input delay N frames".
 
 <img src="../../public/screenshots/link-cable-fast.png" alt="A Game Boy Advance test ROM linked over the network, with 'Linked: GBA Tests (Fast link, input delay 3 frames)' in the bottom-right corner" width="400">
 
