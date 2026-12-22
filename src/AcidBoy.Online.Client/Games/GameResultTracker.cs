@@ -34,12 +34,14 @@ internal static class GameResultTrackers
         new(GameKeys.DrMario, "Dr. Mario", "Each round of a 2-player game and the set (first to 3 wins)"),
         new(GameKeys.PokemonGen1, "Pokémon Red, Blue, Yellow (English)", "Link battle winners (with the leading Pokémon) and trades"),
         new(GameKeys.PokemonGen2, "Pokémon Gold, Silver, Crystal (English)", "Link battle winners (with the leading Pokémon) and trades"),
+        new(GameKeys.PokemonGen3, "Pokémon Emerald (English)", "Link battle winners (with the leading Pokémon) and trades"),
     ];
 
     /// <summary>A tracker for the loaded game, or null if it has none.</summary>
     public static IGameResultTracker? For(IGameMedia media, bool isHost) => media switch
     {
         Cartridge cartridge => For(cartridge.Header, isHost),
+        _ when PokemonGen3Tracker.Recognizes(media) => new PokemonGen3Tracker(isHost),
         _ => null,
     };
 

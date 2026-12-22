@@ -244,6 +244,15 @@ public class PokemonGen3TrackerTests
     }
 
     [Fact]
+    public void Emerald_Gets_The_Tracker()
+    {
+        Assert.Equal(GameKeys.PokemonGen3, GameResultTrackers.For(Console().Cartridge, isHost: true)?.GameKey);
+        Assert.Contains(GameResultTrackers.Supported, game => game.Key == GameKeys.PokemonGen3);
+        var other = GbaTestRoms.Create([GbaTestRoms.ArmBranchToSelf], title: "POKEMON FIRE");
+        Assert.Null(GameResultTrackers.For(GbaCartridge.Load(other), isHost: true));
+    }
+
+    [Fact]
     public void Encrypted_Species_Decrypt_For_Every_Substructure_Order()
     {
         var gba = Console();

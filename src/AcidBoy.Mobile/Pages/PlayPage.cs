@@ -311,7 +311,7 @@ public sealed class PlayPage : ContentPage
 
     /// <summary>
     /// AcidBoy Online takes every linkable game: it shows the game to the lobby. GBA matches are mirrored links, so
-    /// they need the same game on both sides (<see cref="OnlineGames"/>), and they report no results yet.
+    /// they need the same game on both sides (<see cref="OnlineGames"/>); Pokémon Emerald reports its results.
     /// </summary>
     private bool CanPlayOnline => CanLink;
 
