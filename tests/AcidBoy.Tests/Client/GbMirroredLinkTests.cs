@@ -1,0 +1,115 @@
+using System.Diagnostics;
+using AcidBoy.Client.Link;
+using AcidBoy.Core;
+using AcidBoy.GB;
+using AcidBoy.GB.Cartridges;
+using AcidBoy.GB.Hardware;
+using AcidBoy.GB.Link;
+using AcidBoy.Tests.GB;
+
+namespace AcidBoy.Tests.Client;
+
+/// <summary>Mirrored network links with Game Boy games: the same ROM on both sides runs fast, as GBA games do.</summary>
+public class GbMirroredLinkTests
+{
+    /// <summary>
+    /// One ROM for both roles, like Tetris: with 1 at 0xC000 it is the master (keeps the partner's byte at 0xC010 and
+    /// sends a new one whenever its last transfer ended), otherwise the slave (keeps it at 0xC011, puts DIV in SB and
+    /// arms for the partner's clock).
+    /// </summary>
+    private static readonly byte[] Rom = SaveStateTests.Rom(loopExtra:
+    [
+        0xFA, 0x00, 0xC0,                   // LD A,(0xC000)
+        0xB7,                               // OR A
+        0x28, 0x14,                         // JR Z,slave
+        0xF0, 0x02, 0xCB, 0x7F, 0x20, 0x0C, // master: SC busy: skip
+        0xF0, 0x01, 0xEA, 0x10, 0xC0,       // the partner's byte into WRAM
+        0x78, 0xE0, 0x01,                   // SB = B
+        0x3E, 0x81, 0xE0, 0x02,             // start, internal clock
+        0x18, 0x13,                         // JR end
+        0xF0, 0x02, 0xCB, 0x7F, 0x20, 0x0D, // slave: SC armed: skip
+        0xF0, 0x01, 0xEA, 0x11, 0xC0,       // the partner's byte into WRAM
+        0xF0, 0x04, 0xE0, 0x01,             // SB = DIV
+        0x3E, 0x80, 0xE0, 0x02,             // arm, external clock
+    ]);
+
+    private static GameBoy Console(bool master = false)
+    {
+        var gb = new GameBoy(Cartridge.Load(Rom), new GameBoyOptions { Model = HardwareModel.Dmg });
+        if (master) gb.Bus.Write(0xC000, 1);
+        return gb;
+    }
+
+    private static int HostButtons(int frame) => frame % 7 == 0 ? 1 << (int)Button.A : frame % 11 == 0 ? 1 << (int)Button.Start : 0;
+    private static int JoinButtons(int frame) => frame % 5 == 0 ? 1 << (int)Button.B : frame % 13 == 0 ? 1 << (int)Button.Up : 0;
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(80)]
+    public void The_Same_Game_Boy_Game_Links_Mirrored_And_Both_Devices_Agree(int oneWayMs)
+    {
+        const int Frames = 120;
+        var (a, b) = oneWayMs == 0 ? ((Stream, Stream))DuplexStream.CreatePair() : LatencyStream.CreatePair(TimeSpan.FromMilliseconds(oneWayMs));
+        byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
+        using var host = NetworkLink.Connect(_ => Task.FromResult(a), "HOST", hash, isHost: true, "test", ConsoleFamily.GameBoy);
+        using var join = NetworkLink.Connect(_ => Task.FromResult(b), "JOIN", hash, isHost: false, "test", ConsoleFamily.GameBoy);
+        GameBoy master = Console(master: true), slave = Console();
+        host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => Console();
+        host.Attach(master);
+        join.Attach(slave);
+        MirroredLinkTests.WaitFor(() => host.MirrorReady && join.MirrorReady, host, join, 10_000);
+        Assert.Equal((LinkMode.Mirrored, LinkMode.Mirrored), (host.Mode, join.Mode));
+
+        byte received = master.Bus.Peek(0xC010);
+        var sides = new (NetworkLink Link, Func<int, int> Buttons)[] { (host, HostButtons), (join, JoinButtons) };
+        var done = new bool[2];
+        var clock = Stopwatch.StartNew();
+        Parallel.For(0, 2, i =>
+        {
+            var (link, buttons) = sides[i];
+            int ran = 0;
+            while (!(Volatile.Read(ref done[0]) && Volatile.Read(ref done[1])) && clock.ElapsedMilliseconds < 30_000)
+            {
+                if (ran == Frames)
+                {
+                    Volatile.Write(ref done[i], true);
+                    link.Poll();
+                    Thread.Sleep(1);
+                    continue;
+                }
+                if (link.Mode != LinkMode.Mirrored) break;
+                if (link.RunMirroredFrame(buttons(ran), out bool complete) && complete) ran++;
+            }
+        });
+        Assert.True(done[0] && done[1], $"the session stopped: host {host.State} {host.Error}, join {join.State} {join.Error}");
+        Assert.Equal((LinkState.Connected, null), (host.State, host.Error));
+        Assert.Equal((LinkState.Connected, null), (join.State, join.Error));
+        // Each device ran both consoles: its own and a copy of the other's, identical to the other device's.
+        Assert.Equal(StateHash.Of(master), StateHash.Of((ISaveStates)join.MirrorPartner!));
+        Assert.Equal(StateHash.Of(slave), StateHash.Of((ISaveStates)host.MirrorPartner!));
+        Assert.False(master.Serial.WaitingForLink);
+        Assert.NotEqual(received, master.Bus.Peek(0xC010)); // the bytes kept flowing
+    }
+
+    [Fact]
+    public void Different_Game_Boy_Games_Stay_Classic()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "HOST", hash, isHost: true, "test", ConsoleFamily.GameBoy);
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "JOIN", [.. hash.Reverse()], isHost: false, "test", ConsoleFamily.GameBoy);
+        GameBoy master = Console(master: true), slave = Console();
+        host.MirrorPartnerFactory = join.MirrorPartnerFactory = () => Console();
+        host.Attach(master);
+        join.Attach(slave);
+        MirroredLinkTests.WaitFor(() => host.PeerRomHash is not null && join.PeerRomHash is not null, host, join);
+        var clock = Stopwatch.StartNew();
+        while (master.Bus.Peek(0xC010) == 0 && clock.ElapsedMilliseconds < 5000)
+        {
+            host.Run(master, 70224 / 2, 5);
+            join.Run(slave, 70224 / 2, 5);
+        }
+        Assert.NotEqual(0, master.Bus.Peek(0xC010)); // the slave's bytes came over the classic link
+        Assert.Equal((LinkMode.Classic, LinkMode.Classic), (host.Mode, join.Mode));
+    }
+}

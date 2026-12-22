@@ -8,7 +8,8 @@ using AcidBoy.GB.Link;
 namespace AcidBoy.Client.Link;
 
 /// <summary>
-/// The mirrored mode of <see cref="NetworkLink"/>. When both sides run the same GBA game, each device runs both
+/// The mirrored mode of <see cref="NetworkLink"/>. When both sides run the same game (GBA, or Game Boy since the GB
+/// core's states restore exactly), each device runs both
 /// consoles on a <see cref="LocalLink"/> (the host's console is the parent on both) and the network carries only the
 /// players' buttons, <see cref="InputDelay"/> frames ahead, so a round trip costs input lag instead of speed.
 /// <para>
@@ -356,12 +357,11 @@ public sealed partial class NetworkLink
         if (mirror.Partner is not null && mirror.Delay == 0) ChooseDelay(mirror);
     }
 
-    /// <summary>Starts a session when both sides offer one for the same GBA game.</summary>
+    /// <summary>Starts a session when both sides offer one for the same game (Hello already refused two consoles).</summary>
     private void TryStartMirror()
     {
         if (_mirrorDeclined || Volatile.Read(ref _peerDeclined)) return;
         if (!OffersMirroring || !PeerOffersMirroring || !SameRom) return;
-        if (Family != ConsoleFamily.GameBoyAdvance || PeerFamily != ConsoleFamily.GameBoyAdvance) return;
         if (_port is not (ILinkPort own and ISaveStates states and IEmulator)) return;
 
         byte[] payload;
@@ -438,7 +438,7 @@ public sealed partial class NetworkLink
             byte[] state = Decompress(payload.AsSpan(19));
 
             if (_mirrorPartnerFactory?.Invoke() is not (ILinkPort partner and ISaveStates states and IEmulator emulator)
-                || emulator.Family != ConsoleFamily.GameBoyAdvance)
+                || emulator.Family != Family)
                 throw new StateException("This side can't build the other player's console");
             // The partner's session clock first, then its state (see TryStartMirror).
             (partner as ISessionClock)?.UseSessionClock(new SessionClock(start, startCycles, () => partner.Cycles, partner.CyclesPerSecond));
