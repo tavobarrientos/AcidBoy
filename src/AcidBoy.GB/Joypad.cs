@@ -49,22 +49,41 @@ public sealed class Joypad
         _pressed[player, index] = pressed;
     }
 
-    /// <summary>Saves the select bits and the SGB multi-player state; the buttons held are live input, not state.</summary>
+    /// <summary>
+    /// Saves the select bits, the SGB multi-player state and (version 2) the buttons held, one byte per controller. The
+    /// host sets the buttons again before the next frame, but a press raises the joypad interrupt only when it changes
+    /// what is held, so a console loaded from a state must start from the same buttons to raise the same interrupts as
+    /// the original (a mirrored link's copy).
+    /// </summary>
     internal void Save(StateWriter w)
     {
-        w.BeginChunk("JOYP", 1);
+        w.BeginChunk("JOYP", 2);
         w.Write(_select);
         w.Write(PlayerCount);
         w.Write(CurrentPlayer);
+        for (int player = 0; player < MaxPlayers; player++)
+        {
+            int held = 0;
+            for (int i = 0; i < 8; i++)
+                if (_pressed[player, i]) held |= 1 << i;
+            w.Write((byte)held);
+        }
         w.EndChunk();
     }
 
+    /// <summary>A version 1 state keeps the buttons the host holds. Loading raises no interrupt.</summary>
     internal void Load(StateReader r)
     {
-        r.OpenChunk("JOYP", 1);
+        ushort version = r.OpenChunk("JOYP", 2);
         _select = (byte)(r.ReadByte() & 0x30);
         PlayerCount = Math.Clamp(r.ReadInt32(), 1, MaxPlayers);
         CurrentPlayer = Math.Clamp(r.ReadInt32(), 0, PlayerCount - 1);
+        if (version >= 2)
+            for (int player = 0; player < MaxPlayers; player++)
+            {
+                byte held = r.ReadByte();
+                for (int i = 0; i < 8; i++) _pressed[player, i] = (held & 1 << i) != 0;
+            }
         r.EndChunk();
     }
 

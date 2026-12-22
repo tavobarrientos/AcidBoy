@@ -225,6 +225,23 @@ public class RestoreEquivalenceTests
         Assert.True(((Mbc3Cartridge)original.Cartridge).Clock!.DayCarry);
     }
 
+    /// <summary>Reads both halves of P1 all the time with the joypad interrupt on, while the buttons keep changing.</summary>
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public void Reading_The_Buttons(bool sliced)
+    {
+        byte[] rom = SaveStateTests.Rom(
+            setup: [0x3E, 0x15, 0xE0, 0xFF], // IE: VBlank, timer, joypad
+            loopExtra:
+            [
+                0x3E, 0x20, 0xE0, 0x00, 0xF0, 0x00, 0xEA, 0x02, 0xC0, // the directions
+                0x3E, 0x10, 0xE0, 0x00, 0xF0, 0x00, 0xEA, 0x03, 0xC0, // the buttons
+                0xE0, 0x42,                                           // SCY
+            ]);
+        rom[0x60] = 0xD9; // RETI
+        AssertTwinsStayIdentical(() => Console(rom, "DMG"), sliced);
+    }
+
     [Theory]
     [MemberData(nameof(Modes))]
     public void Halted_Between_Interrupts(bool sliced) =>
