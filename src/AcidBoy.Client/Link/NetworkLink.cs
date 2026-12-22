@@ -261,11 +261,11 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     private volatile Func<IEmulator>? _mirrorPartnerFactory;
 
     /// <summary>
-    /// This side offers a mirrored link now: <see cref="AllowMirroring"/> (or <see cref="RequireMirroring"/>), a
-    /// <see cref="MirrorPartnerFactory"/>, and an attached console that can save states. The partner learns it from
-    /// <c>Hello</c>, sent again when it changes.
+    /// This side offers a mirrored link now: <see cref="AllowMirroring"/> (or <see cref="RequireMirroring"/> on a GBA
+    /// game; a Game Boy game follows the setting), a <see cref="MirrorPartnerFactory"/>, and an attached console that
+    /// can save states. The partner learns it from <c>Hello</c>, sent again when it changes.
     /// </summary>
-    internal bool OffersMirroring => (_allowMirroring || _requireMirroring) &&_mirrorPartnerFactory is not null && Volatile.Read(ref _port) is ISaveStates;
+    internal bool OffersMirroring => (_allowMirroring || RequiresMirror) && _mirrorPartnerFactory is not null && Volatile.Read(ref _port) is ISaveStates;
 
     /// <summary>The partner offered a mirrored link in its last <c>Hello</c>.</summary>
     internal bool PeerOffersMirroring => (_peerFlags & OffersMirroringFlag) != 0;
