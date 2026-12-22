@@ -18,9 +18,9 @@ public static class LinkModeText
     };
 
     /// <summary>
-    /// The mode of a link that finished its handshake, for Game Boy Advance games (the only ones a link can mirror),
-    /// or null: Game Boy links keep their status as it was. A GBA link that <paramref name="requiresMirroring"/> is never
-    /// classic: until its session starts it is "Starting fast link...".
+    /// The mode of a link that finished its handshake, or null: a classic Game Boy link keeps its status as it was
+    /// (a mirrored one says so, as GBA links do). A GBA link that <paramref name="requiresMirroring"/> is never classic:
+    /// until its session starts it is "Starting fast link...".
     /// </summary>
     public static string? For(ConsoleFamily? family, LinkMode mode, int inputDelay, bool linked, double progress = 0,
         bool requiresMirroring = false) =>
