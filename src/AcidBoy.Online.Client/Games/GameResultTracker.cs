@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using AcidBoy.GB;
+using AcidBoy.Core;
 using AcidBoy.GB.Cartridges;
 
 namespace AcidBoy.Online.Games;
@@ -16,8 +16,8 @@ internal interface IGameResultTracker
     /// <summary>The stable key results are filed under (see <see cref="GameKeys"/>).</summary>
     string GameKey { get; }
 
-    /// <summary>Called after every emulated frame while linked online.</summary>
-    void Update(GameBoy gb);
+    /// <summary>Called after every emulated frame while linked online, with this player's console.</summary>
+    void Update(IEmulator emulator);
 
     /// <summary>Returns the next observed event, if any.</summary>
     bool TryTake(out ResultKind kind, out string payload);
@@ -37,7 +37,14 @@ internal static class GameResultTrackers
     ];
 
     /// <summary>A tracker for the loaded game, or null if it has none.</summary>
-    public static IGameResultTracker? For(CartridgeHeader header, bool isHost) =>
+    public static IGameResultTracker? For(IGameMedia media, bool isHost) => media switch
+    {
+        Cartridge cartridge => For(cartridge.Header, isHost),
+        _ => null,
+    };
+
+    /// <summary>A tracker for a Game Boy game, picked by its header title.</summary>
+    internal static IGameResultTracker? For(CartridgeHeader header, bool isHost) =>
         PokemonLayout.For(header) is { } layout ? new PokemonTracker(layout, isHost)
         : TetrisTracker.Recognizes(header) ? new TetrisTracker(isHost)
         : DrMarioTracker.Recognizes(header) ? new DrMarioTracker(isHost)
@@ -64,7 +71,13 @@ internal abstract class GameResultTracker(bool isHost) : IGameResultTracker
     /// <summary>Rounds reported so far in the current set (or match, for games without sets).</summary>
     protected int Round { get; set; }
 
-    public abstract void Update(GameBoy gb);
+    /// <summary>Trackers read memory only; a console that can't be read is ignored.</summary>
+    public void Update(IEmulator emulator)
+    {
+        if (emulator is IMemoryInspector memory) Update(memory);
+    }
+
+    protected abstract void Update(IMemoryInspector memory);
 
     public bool TryTake(out ResultKind kind, out string payload)
     {
@@ -105,10 +118,10 @@ internal abstract class GameResultTracker(bool isHost) : IGameResultTracker
         Round = 0;
     }
 
-    protected static byte Read(GameBoy gb, ushort address) => gb.Bus.Peek(address);
+    protected static byte Read(IMemoryInspector memory, uint address) => memory.Peek(address);
 
     /// <summary>Game Boy games of this era store 16-bit IDs big-endian.</summary>
-    protected static int Read16BigEndian(GameBoy gb, ushort address) => Read(gb, address) << 8 | Read(gb, (ushort)(address + 1));
+    protected static int Read16BigEndian(IMemoryInspector memory, uint address) => Read(memory, address) << 8 | Read(memory, address + 1);
 }
 
 /// <summary>The common Battle/Set payload; property order is fixed so both players serialize identically.</summary>
@@ -127,25 +140,25 @@ internal abstract class RoundCounterTracker(bool isHost, int winsPerSet) : GameR
     private (int Mine, int Theirs)? _before;
 
     /// <summary>True while a 2-player game is running (counters mean something).</summary>
-    protected abstract bool InVersusGame(GameBoy gb);
-    protected abstract byte State(GameBoy gb);
-    protected abstract (int Mine, int Theirs) Wins(GameBoy gb);
+    protected abstract bool InVersusGame(IMemoryInspector memory);
+    protected abstract byte State(IMemoryInspector memory);
+    protected abstract (int Mine, int Theirs) Wins(IMemoryInspector memory);
     /// <summary>States in which the round's result is settled but not yet counted.</summary>
     protected abstract bool IsDeciding(byte state);
     /// <summary>States that show the counted result.</summary>
     protected abstract bool IsRoundOver(byte state);
 
-    public override void Update(GameBoy gb)
+    protected override void Update(IMemoryInspector memory)
     {
-        if (!InVersusGame(gb))
+        if (!InVersusGame(memory))
         {
             _before = null;
             _lastState = 0xFF;
             return;
         }
-        var (mine, theirs) = Wins(gb);
+        var (mine, theirs) = Wins(memory);
         if (mine > winsPerSet || theirs > winsPerSet) return; // not a counter: memory looks wrong this frame
-        byte state = State(gb);
+        byte state = State(memory);
 
         if (IsDeciding(state) && !IsDeciding(_lastState)) _before = (mine, theirs);
         if (IsRoundOver(state) && !IsRoundOver(_lastState) && _before is { } before)
