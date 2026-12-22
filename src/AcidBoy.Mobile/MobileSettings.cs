@@ -202,8 +202,8 @@ public static class MobileSettings
     }
 
     /// <summary>
-    /// Offer a fast (mirrored) network link, used when both players run the same Game Boy Advance game; off means
-    /// classic links only (the desktop's "Network link" setting).
+    /// Offer a fast (mirrored) network link, used when both players run the same game (Game Boy or Game Boy Advance);
+    /// off means classic links, except GBA links online and over Bluetooth (the desktop's "Network link" setting).
     /// </summary>
     public static bool FastNetworkLink
     {

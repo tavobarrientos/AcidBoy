@@ -1252,7 +1252,7 @@ internal sealed class DesktopApp
         {
             Label = "Network link",
             Value = () => _settings.FastNetworkLink ? "Fast when possible" : "Classic only",
-            Hint = "Fast: two copies of the same GBA game run on each side and only buttons travel, with a little input delay. "
+            Hint = "Fast: when both players run the same game, both copies run on each side and only buttons travel, with a little input delay. "
                 + "Applies to the next link",
             Enabled = Idle,
             Adjust = _ => _settings.FastNetworkLink = !_settings.FastNetworkLink,
