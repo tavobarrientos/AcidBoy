@@ -18,9 +18,14 @@ Both emulators report independently, and a result only counts when **both report
 | Dr. Mario | `dr-mario` | Each 2-player round and the match: first to 3 wins | [gbbolt/drmario-gbbolt](https://github.com/gbbolt/drmario-gbbolt) |
 | Pokémon Red, Blue, Yellow (English) | `pokemon-gen1` | Link battle winners with both lead Pokémon; trades by name | [pret/pokered](https://github.com/pret/pokered), [pret/pokeyellow](https://github.com/pret/pokeyellow) |
 | Pokémon Gold, Silver, Crystal (English) | `pokemon-gen2` | Link battle winners with both lead Pokémon; trades by name | [pret/pokegold](https://github.com/pret/pokegold), [pret/pokecrystal](https://github.com/pret/pokecrystal) |
+| Pokémon Emerald (English) | `pokemon-gen3` | Link battle winners (single and double) with both lead Pokémon; trades by name | [pret/pokeemerald](https://github.com/pret/pokeemerald) |
 
-Trackers are picked by the cartridge title. Other languages and revisions may keep their data
-elsewhere, and each tracker sanity-checks memory so it stays silent rather than report nonsense.
+Trackers are picked by the cartridge title (`GameResultTrackers.For` takes the loaded `IGameMedia`).
+Other languages and revisions may keep their data elsewhere, and each tracker sanity-checks memory
+so it stays silent rather than report nonsense; the Emerald tracker also checks the game code
+(`BPEE`). Trackers read memory through `IMemoryInspector.Peek`, so they work for any console, and
+they run on mirrored links too (Game Boy Advance games always play online that way), on this
+player's own console.
 
 ## What gets reported
 
@@ -78,6 +83,37 @@ byte says who won. A trade is detected when the party changes and its last membe
 offered Pokémon. Species names come from `PokemonNames`, generated from pret's name tables: Gen 1
 by internal index, Gen 2 by Pokédex number.
 
+### Pokémon Emerald
+
+`EmeraldRam` (in `PokemonGen3Tracker.cs`) holds the addresses, from pokeemerald's `pokeemerald.sym`
+(its `symbols` branch):
+
+| Address | Name | Meaning |
+|---|---|---|
+| `0x02022FEC` | `gBattleTypeFlags` | `BATTLE_TYPE_LINK` (bit 1) and `BATTLE_TYPE_LINK_IN_BATTLE` (bit 5) |
+| `0x0202433A` | `gBattleOutcome` | 1 won, 2 lost, 3 drew, from this side (bit 7: someone ran) |
+| `0x020244EC` | `gPlayerParty` | Six 100-byte `struct Pokemon` |
+| `0x02024744` | `gEnemyParty` | The partner's party during a link battle or trade |
+| `0x02032298` | `gSelectedTradeMonPositions` | This side's slot, then the partner's as 6-11; 255 after a trade |
+| `0x03003124` | `gReceivedRemoteLinkPlayers` | Set while a link session is up |
+
+- **Battles:** `BATTLE_TYPE_LINK_IN_BATTLE` is set once both parties are exchanged and cleared by
+  `CB2_InitEndLinkBattle` while `gBattleOutcome` still holds the result, so its edges bracket a link
+  battle. Multi, Frontier and recorded battles are ignored. The lead is each party's first Pokémon
+  that isn't an egg and has HP left.
+- **Trades:** `TradeMons` swaps the two chosen Pokémon in one go. While a link is up and both slots
+  are chosen, the tracker fingerprints them (personality and OT ID) every frame and reports the trade
+  the frame they trade places, before a trade evolution. In-game trades run with no link.
+- **Party data is encrypted:** the 48 bytes at `0x20` are four substructures XORed with
+  personality ^ OT ID and ordered by personality % 24 (`GetSubstruct`). `Gen3Mon` decrypts the
+  species and checks the checksum at `0x1C`; the level (`0x54`) and HP (`0x56`) are plain. The OT ID
+  reported is its public half.
+- **Species** are numbered like the Pokédex up to Celebi (251); then come 25 unused slots, the Hoenn
+  Pokémon in their own order (Treecko 277 to Chimecho 411) and 412 for an egg.
+
+The Emerald addresses come from the disassembly and have been tested on memory written by the tests,
+not yet in a real two-player game.
+
 Tetris and Dr. Mario rest on the disassemblies and on tests that replay their state sequences.
 Confirm a new tracker in real two-player play before relying on it.
 
@@ -100,7 +136,7 @@ flowchart LR
      `DrMarioTracker`), which only needs the addresses and the state values;
    - anything else derives from `GameResultTracker` and calls `ReportRound`/`ReportSet` or `Enqueue`.
      The base class turns "I won" into host/guest.
-   - read memory through `Read`/`Read16BigEndian` (`Bus.Peek`), never through the normal bus, which has side effects.
+   - read memory through `Read`/`Read16BigEndian` (`IMemoryInspector.Peek`), never through the normal bus, which has side effects.
 3. **Register it:** add a key and display name to `GameKeys` (shared with the server), and a case to
    `GameResultTrackers.For` and `Supported`.
 4. **Test it** like `VersusTrackerTests` (in `tests/AcidBoy.Tests/Client/`). Write the memory a round goes through on two consoles
