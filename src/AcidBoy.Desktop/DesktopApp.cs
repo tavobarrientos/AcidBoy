@@ -269,6 +269,7 @@ internal sealed class DesktopApp
             // Both consoles run here and only buttons cross the network; this player sees and hears their own console.
             if (!mirrored.RunMirroredFrame(ButtonMask(inputPlayer: 0, out _), out complete)) return false;
             _view.PushFrame(emulator, _settings.FrameBlending);
+            if (emulator is GameBoy gb) TrackGameResults(gb);
             return true;
         }
         // Consoles without a link port run alone.
