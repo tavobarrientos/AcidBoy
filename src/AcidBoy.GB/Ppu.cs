@@ -109,7 +109,9 @@ public sealed class Ppu
 
     /// <summary>
     /// Saves memory, registers, timing and both frame buffers. The buffers' contents are copied, never their
-    /// references, so <see cref="FrameBuffer"/> spans and the Super Game Boy's view stay valid.
+    /// references, so <see cref="FrameBuffer"/> spans and the Super Game Boy's view stay valid. A hash
+    /// (<see cref="StateWriter.ForHash"/>) leaves out the RGBA buffers: on monochrome games they are painted with
+    /// <see cref="DmgPalette"/>, a host setting, and the game never reads them back (the shades stay in).
     /// </summary>
     internal void Save(StateWriter w)
     {
@@ -118,8 +120,11 @@ public sealed class Ppu
         w.Write(Oam);
         w.Write(_bgPaletteRam);
         w.Write(_objPaletteRam);
-        w.Write(_front);
-        w.Write(_back);
+        if (!w.ForHash)
+        {
+            w.Write(_front);
+            w.Write(_back);
+        }
         w.Write(_shadeFront);
         w.Write(_shadeBack);
         w.Write(_lcdc); w.Write(_stat); w.Write(_scy); w.Write(_scx); w.Write(_ly); w.Write(_lyc);

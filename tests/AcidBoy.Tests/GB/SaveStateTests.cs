@@ -176,6 +176,23 @@ public class SaveStateTests(ITestOutputHelper output)
         Assert.NotEqual(Save(desktop), Save(phone)); // a real state keeps each host's mixer
     }
 
+    /// <summary>The DMG palette and the SGB border are each host's settings: two devices with others hash the same.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_State_Hash_Is_The_Same_With_Any_Palette_Or_Border(bool sgb)
+    {
+        var rom = Rom(sgb: sgb);
+        var model = sgb ? HardwareModel.Sgb : HardwareModel.Dmg;
+        var desktop = new GameBoy(Cartridge.Load(rom), new GameBoyOptions { Model = model, SgbBorder = true });
+        var phone = new GameBoy(Cartridge.Load(rom), new GameBoyOptions { Model = model, SgbBorder = false });
+        ((IHasMonochromePalette)phone).DmgPalette = [0xFFFFFFFF, 0xFFAAAAAA, 0xFF555555, 0xFF000000];
+        Run(desktop, 10);
+        Run(phone, 10);
+        Assert.False(desktop.Ppu.FrameBuffer.SequenceEqual(phone.Ppu.FrameBuffer));
+        Assert.Equal(StateHash.Of(desktop), StateHash.Of(phone));
+    }
+
     [Fact]
     public void Dmg_State_Replays_Exactly()
     {
