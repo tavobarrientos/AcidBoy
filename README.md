@@ -324,7 +324,7 @@ your own, see [Running your own server](docs/server/self-hosting.md).
 | | |
 |---|---|
 | **Sign in** | With GitHub, Discord or Google. AcidBoy opens your browser, and you come back signed in. The sign-in is remembered (encrypted with DPAPI on Windows) until you choose **Sign out**. |
-| **Channels** | Public lobbies such as "General" or "Pokémon Gen 1". They show who is there and which game each player has loaded. |
+| **Channels** | Public lobbies such as "General", "Pokémon Gen 1" or "Pokémon Gen 3" (Emerald). They show who is there and which game each player has loaded. |
 | **Chat** | Press **T** to chat over the game, which keeps running with its buttons released. See the details below. |
 | **Private rooms** | Only for players with the room's 6-character invite code, plus a password if the room has one. Friends can be invited directly. |
 | **Challenges** | Challenge anyone in your channel or room, or any online friend. When they accept, your link cables connect through the server's relay, with **Internet** sync. Challenges and invites pop up in the top-right corner, even mid-game. Press **Y** to accept or **N** to decline. |
