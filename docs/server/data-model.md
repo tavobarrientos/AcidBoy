@@ -22,7 +22,7 @@ erDiagram
 | `Accounts` | `Id`, `DisplayName`, `AvatarUrl`, `CreatedAt`, `LastSeenAt`, `Role` (Player/Moderator/Admin), `BannedUntil`/`BanReason`, `MutedUntil`/`MuteReason` | A permanent ban or mute ends 9999-12-31 |
 | `ExternalLogins` | `Provider`, `ProviderUserId` (unique together), `AccountId` | `github`, `discord`, `google`, `dev` |
 | `RefreshTokens` | `TokenHash` (SHA-256, unique), `ExpiresAt`, `RevokedAt` | |
-| `Channels` | `Id` (slug), `Name`, `Description`, `SortOrder` | Seeded: `general`, `pokemon-gen1`, `pokemon-gen2`, `tetris` |
+| `Channels` | `Id` (slug), `Name`, `Description`, `SortOrder` | Seeded: `general`, `pokemon-gen1`, `pokemon-gen2`, `pokemon-gen3`, `tetris` |
 | `Friendships` | `RequesterId`, `AddresseeId` (unique pair), `Status` (Pending/Accepted) | |
 | `Matches` | Players and their game titles and ROM SHA-1s, `Lobby`, `StartedAt`, `ConnectedAt`, `EndedAt`, `EndReason`, `EndedById`, `BytesRelayed`, plus the outcome: `GameKey`, `HostWins`, `GuestWins`, `Draws`, `DecidedAt`, `WinnerId` | One relayed link session |
 | `MatchResults` | `MatchId` + `Sequence` (unique), `Kind`, `HostPayload`, `GuestPayload` (jsonb) | One row per event; each player fills in their side |
@@ -75,6 +75,7 @@ matches with results but no outcome are decided.
 | `Initial` | Accounts, logins, refresh tokens, channels (seeded), friendships, matches, results |
 | `AdminAndModeration` | Roles, bans, mutes, audit log |
 | `MatchOutcomes` | Match outcome fields, `EndedById`, `PlayerGameRecords` |
+| `AddPokemonGen3Channel` | The `pokemon-gen3` channel, after `pokemon-gen2` (last if that is gone); an existing channel with that id is kept |
 
 Add one with:
 

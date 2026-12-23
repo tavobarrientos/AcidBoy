@@ -63,7 +63,19 @@ docker compose pull && docker compose up -d
 ```
 
 The server applies database migrations when it starts. Pin `ACIDBOY_VERSION` to a version to update
-only when you choose to.
+only when you choose to. [Back up the database](#backups) first.
+
+**The Pokémon Gen 3 channel** (`pokemon-gen3`) comes with a migration. It goes after Pokémon Gen 2, or last if
+you deleted that one, and your other channels keep their order. If you already made a channel with that id,
+nothing changes.
+- With `Database:MigrateOnStartup` off, apply it from a checkout of the same version:
+  ```sh
+  dotnet tool restore
+  dotnet ef database update --project src/server/AcidBoy.Server --connection "Host=...;Database=acidboy;Username=acidboy;Password=..."
+  ```
+- Rolling the migration back removes the channel only if the channels are exactly the built-in five in their
+  original order. Check them first: a channel you made yourself with the same name, description and place looks
+  the same as the built-in one, and is removed too.
 
 ## Without Docker
 
