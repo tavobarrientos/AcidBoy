@@ -158,10 +158,17 @@ namespace AcidBoy.Server.Data.Migrations
                         },
                         new
                         {
+                            Id = "pokemon-gen3",
+                            Description = "Emerald (English)",
+                            Name = "Pokémon Gen 3",
+                            SortOrder = 3
+                        },
+                        new
+                        {
                             Id = "tetris",
                             Description = "Head-to-head Tetris",
                             Name = "Tetris",
-                            SortOrder = 3
+                            SortOrder = 4
                         });
                 });
 

@@ -42,6 +42,25 @@ public class LobbyTests(ServerFixture server)
     }
 
     [DockerFact]
+    public async Task Pokemon_Gen_3_Has_A_Channel_Between_Gen_2_And_Tetris()
+    {
+        await using var player = await server.SignInAsync("may");
+        await player.ConnectAsync();
+
+        string[] seeded = ["general", "pokemon-gen1", "pokemon-gen2", "pokemon-gen3", "tetris"];
+        var channels = await player.Hub.InvokeAsync<List<ChannelDto>>(LobbyServer.ListChannels);
+        Assert.Equal(seeded, channels.Select(c => c.Id).Where(seeded.Contains));
+        var gen3 = Assert.Single(channels, c => c.Id == "pokemon-gen3");
+        Assert.Equal("Pokémon Gen 3", gen3.Name);
+        Assert.Equal("Emerald (English)", gen3.Description);
+
+        var lobby = await player.Hub.InvokeAsync<LobbyDto>(LobbyServer.JoinChannel, "pokemon-gen3");
+        Assert.Equal("channel:pokemon-gen3", lobby.Target);
+        channels = await player.Hub.InvokeAsync<List<ChannelDto>>(LobbyServer.ListChannels);
+        Assert.Equal(gen3.MemberCount + 1, Assert.Single(channels, c => c.Id == "pokemon-gen3").MemberCount);
+    }
+
+    [DockerFact]
     public async Task Chat_Is_Rate_Limited()
     {
         await using var player = await server.SignInAsync("spammer");

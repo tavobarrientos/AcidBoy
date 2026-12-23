@@ -71,7 +71,8 @@ public sealed class AcidBoyDb(DbContextOptions<AcidBoyDb> options) : DbContext(o
                 new Channel { Id = "general", Name = "General", Description = "Any game, any time", SortOrder = 0 },
                 new Channel { Id = "pokemon-gen1", Name = "Pokémon Gen 1", Description = "Red, Blue, Green and Yellow", SortOrder = 1 },
                 new Channel { Id = "pokemon-gen2", Name = "Pokémon Gen 2", Description = "Gold, Silver and Crystal", SortOrder = 2 },
-                new Channel { Id = "tetris", Name = "Tetris", Description = "Head-to-head Tetris", SortOrder = 3 });
+                new Channel { Id = "pokemon-gen3", Name = "Pokémon Gen 3", Description = "Emerald (English)", SortOrder = 3 },
+                new Channel { Id = "tetris", Name = "Tetris", Description = "Head-to-head Tetris", SortOrder = 4 });
         });
 
         model.Entity<Friendship>(e =>
