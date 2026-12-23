@@ -48,7 +48,7 @@ Settings from before the server list carry over: the old server and its sign-in 
 | Unplug link cable | Shown while linked; ends the link (the other player is told) |
 | Challenge from X... | An open challenge (also answerable with **Y**/**N** from the pop-up) |
 | Back to *lobby*... | The channel or room you are in |
-| Channels... | Public lobbies with player counts (General, Pokémon Gen 1/2, Tetris, plus any an admin creates) |
+| Channels... | Public lobbies with player counts (General, Pokémon Gen 1/2/3, Tetris, plus any an admin creates) |
 | Private room... | Create a room (optionally with a password) and share its 6-character invite code, or join one |
 | Friends... | Requests to accept or decline, friends with their status, find players by name |
 | Match history... | Every match with a W/L/D badge and the score |
