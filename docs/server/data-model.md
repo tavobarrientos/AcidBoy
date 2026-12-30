@@ -20,7 +20,8 @@ erDiagram
 | Table | Key fields | Notes |
 |---|---|---|
 | `Accounts` | `Id`, `DisplayName`, `AvatarUrl`, `CreatedAt`, `LastSeenAt`, `Role` (Player/Moderator/Admin), `BannedUntil`/`BanReason`, `MutedUntil`/`MuteReason` | A permanent ban or mute ends 9999-12-31 |
-| `ExternalLogins` | `Provider`, `ProviderUserId` (unique together), `AccountId` | `github`, `discord`, `google`, `dev` |
+| `ExternalLogins` | `Provider`, `ProviderUserId` (unique together), `AccountId` | `github`, `discord`, `google`, `dev`, `local` (password accounts) |
+| `PasswordCredentials` | `AccountId` (key), `UserName` (unique), `PasswordHash`, `FailedAttempts`, `LockedUntil`, `ChangedAt` | Password accounts only; the hash is ASP.NET Core Identity's |
 | `RefreshTokens` | `TokenHash` (SHA-256, unique), `ExpiresAt`, `RevokedAt` | |
 | `Channels` | `Id` (slug), `Name`, `Description`, `SortOrder` | Seeded: `general`, `pokemon-gen1`, `pokemon-gen2`, `pokemon-gen3`, `tetris` |
 | `Friendships` | `RequesterId`, `AddresseeId` (unique pair), `Status` (Pending/Accepted) | |
@@ -75,6 +76,7 @@ matches with results but no outcome are decided.
 | `Initial` | Accounts, logins, refresh tokens, channels (seeded), friendships, matches, results |
 | `AdminAndModeration` | Roles, bans, mutes, audit log |
 | `MatchOutcomes` | Match outcome fields, `EndedById`, `PlayerGameRecords` |
+| `PasswordAccounts` | `PasswordCredentials` (username, hash, lockout) |
 | `AddPokemonGen3Channel` | The `pokemon-gen3` channel, after `pokemon-gen2` (last if that is gone); an existing channel with that id is kept |
 
 Add one with:
