@@ -92,6 +92,7 @@ public sealed class PlayPage : ContentPage
             Online.Client.SetGame(new GameInfo(session.DisplayName, Convert.ToHexStringLower(session.RomSha1)));
             Online.Client.ChallengeReceived += OnChallengeReceived;
             Online.Client.MatchReady += OnMatchReady;
+            Online.UnreadArrived += OnUnreadChat;
         }
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
@@ -245,6 +246,7 @@ public sealed class PlayPage : ContentPage
         {
             Online.Client.ChallengeReceived -= OnChallengeReceived;
             Online.Client.MatchReady -= OnMatchReady;
+            Online.UnreadArrived -= OnUnreadChat;
             Online.Client.SetGame(null);
         }
         _link.Dispose();
@@ -386,6 +388,13 @@ public sealed class PlayPage : ContentPage
     {
         _announcement = text;
         _announcementUntil = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency * 5;
+    }
+
+    /// <summary>A lobby message, shown over the game for a moment as on the desktop (Online > Chat has it whole).</summary>
+    private void OnUnreadChat(ChatMessageDto line)
+    {
+        if (_closed || Navigation.NavigationStack.LastOrDefault() != this) return;
+        Announce(OnlineText.Shorten($"{line.FromName}: {line.Text}", 36)); // the banner is one line, on a narrow phone too
     }
 
     /// <summary>Someone challenged this player: asks from whichever page is showing (the game pauses meanwhile).</summary>

@@ -8,6 +8,15 @@ internal static class OnlineText
     /// <summary>"1 player", "3 players", "2 matches".</summary>
     public static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
 
+    /// <summary>At most <paramref name="length"/> characters, ending in "..." when cut (never in half an emoji).</summary>
+    public static string Shorten(string text, int length)
+    {
+        if (text.Length <= length) return text;
+        int end = length - 3;
+        if (char.IsHighSurrogate(text[end - 1])) end--;
+        return text[..end] + "...";
+    }
+
     // ------------------------------------------------------------------ friends
 
     /// <summary>Requests waiting for an answer, or how many friends are online.</summary>
