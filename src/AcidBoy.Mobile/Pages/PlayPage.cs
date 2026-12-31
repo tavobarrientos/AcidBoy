@@ -187,6 +187,7 @@ public sealed class PlayPage : ContentPage
         UpdateDirectionsButton();
         _ = ApplySkinAsync();
         Gamepads.StickThreshold = (float)MobileSettings.StickThreshold;
+        Gamepads.Bindings = MobileSettings.PadBindings;
         _host.SoundEnabled = MobileSettings.Sound && _audio is not null;
         if (_audio is not null) _audio.Volume = (float)MobileSettings.Volume;
     }
