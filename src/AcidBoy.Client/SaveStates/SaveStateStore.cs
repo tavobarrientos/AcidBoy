@@ -201,13 +201,7 @@ public sealed class SaveStateStore
     /// </summary>
     public static string SuggestedName(int slot, string title, DateTimeOffset savedAt)
     {
-        var name = new System.Text.StringBuilder(title.Length);
-        foreach (char c in title)
-            name.Append(c < ' ' || c == 0x7F || "<>:\"/\\|?*".Contains(c) ? ' ' : c);
-        string clean = string.Join(' ', name.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        if (clean.Length > 80) clean = clean[..(char.IsHighSurrogate(clean[79]) ? 79 : 80)];
-        clean = clean.Trim().TrimEnd('.', ' ').TrimStart('.');
-        if (clean.Length == 0) clean = "AcidBoy";
+        string clean = FileNames.Clean(title);
         string which = slot == AutoSlot ? "auto" : $"slot {slot}";
         string when = savedAt.ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture);
         return $"{clean} - {which} - {when}.state";
