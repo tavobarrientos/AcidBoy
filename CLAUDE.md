@@ -368,6 +368,8 @@ Raylib-cs handles the window, graphics, audio and keyboard. SDL3 (`ppy.SDL3-CS`)
   - `MenuSystem` keeps a stack of `MenuScreen`s built from `MenuItem`s (Label/Value/Hint/Enabled/Activate/Adjust).
   - `UiInput` merges keyboard, mouse and every controller.
   - Specialized screens (file browser, controls, controllers, mapping wizard, text input) subclass `MenuScreen` and override `HandleInput`.
+  - `UiInput.LastInputWasPad` picks between keyboard and controller help, and shows `OnScreenKeyboard` in text fields and the chat.
+- **`Platform/SteamOs`** detects Gaming Mode (gamescope), which starts fullscreen through `_fullscreenOverride`, never saved. Off Windows, SIGTERM, SIGINT and SIGHUP end the main loop normally, so saves are written. `Ui/Places` is the file browser's top level off Windows.
 - **`Video/`** holds:
   - `GameView`: a texture plus a `FrameBlender` per displayed console.
   - `VideoEffects`: a GLSL 3.30 shader for scanlines/LCD/CRT that falls back to unfiltered output if compilation fails.

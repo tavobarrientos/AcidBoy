@@ -194,7 +194,8 @@ Its built-in database recognizes thousands more, such as 8BitDo and GameSir. Con
 
 If SDL3 cannot be loaded, AcidBoy falls back to Raylib's basic gamepad support: no rumble, no LEDs and
 no setup screen. If Steam is running, Steam Input may take over a controller. Disable it for AcidBoy if
-buttons behave oddly.
+buttons behave oddly. On a Steam Deck keep it on: it is what hands the Deck's controls to AcidBoy
+([SteamOS and Steam Deck](docs/emulator/steamos.md#controls)).
 
 </details>
 
@@ -512,7 +513,7 @@ See the [admin dashboard documentation](docs/admin/dashboard.md).
 
 ```
 acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--gba-bios file] [--scale n]
-        [--filter none|scanlines|lcd|crt|smooth] [--mute] [--load-state file | --resume]
+        [--fullscreen | --windowed] [--filter none|scanlines|lcd|crt|smooth] [--mute] [--load-state file | --resume]
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
 acidboy --ram-diff a.ram b.ram
 acidboy rom --headless [--seconds n] [--screenshot out.png] [--wav out.wav] [--load-state file] [--save-state file]
@@ -527,6 +528,9 @@ and prints its peak, RMS and clipped samples. Headless runs don't read or write 
 
 Game Boy Advance ROMs run the same way, windowed or headless. Headless, a jsmolka `gba-tests` ROM stops at its end and
 prints `jsmolka: passed` or `jsmolka: failed test N`. See [Game Boy Advance core](docs/emulator/gba-core.md#test-roms).
+
+`--fullscreen` and `--windowed` choose the window for one run; in SteamOS Gaming Mode the app starts fullscreen by itself.
+
 `--gba-bios <file>` boots GBA games with that BIOS file for one run (headless runs refuse a file that isn't 16 KB).
 `--load-state <file>` starts the game from a state file. `--resume` starts it from its auto slot. Headless,
 `--save-state <file>` writes the state at the end of the run.

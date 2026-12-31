@@ -31,7 +31,7 @@ gamepads through [SDL3](https://github.com/ppy/SDL3-CS), plus the menus, the lin
 | Item | What it does |
 |---|---|
 | Resume, Reset game, Quit | (Ctrl+Q quits from anywhere) |
-| Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`/`.gba` (Game Boy and Game Boy Advance games; ROMs can also be dropped onto the window), drive list on Windows, Backspace for the parent folder, type a letter to jump |
+| Open ROM... | Built-in file browser (also Ctrl+O): folders and `.gb`/`.gbc`/`.sgb`/`.gba` (Game Boy and Game Boy Advance games; ROMs can also be dropped onto the window), drive list on Windows and places (home, SD cards, mounts) elsewhere, Backspace for the parent folder, type a letter to jump; on a controller, X is the parent folder and Y the drives or places |
 | Recent ROMs | The last 10 games |
 | Link cable... | Two games in one window, or host, find (on the local network) or join a direct network game ([Link cable](link-cable.md)). Game Boy and Game Boy Advance games, two players, each linked only with a game for the same console: a second game for the other console is refused, and loading a game for the other console unplugs the cable (`LinkRules`). **Network link** (Fast when possible / Classic only, `FastNetworkLink` in `settings.json`, on by default) decides whether this side offers a fast, mirrored link, used when both players run the same game (Game Boy or GBA); it applies to the next link. The status line and the corner indicator of a GBA network link, or a fast Game Boy one, say "Fast link, input delay N frames" or "Classic link" (`LinkModeText`) |
 | Save state... / Load state... | The game's slots with a picture and the date each was saved (Load state also lists Auto). Off while linked ([Save states](save-states.md)) |
@@ -179,7 +179,7 @@ Line effects fade out below 3x scale, where they would only cause aliasing.
 
 ```
 acidboy [rom] [--model dmg|mgb|cgb|agb|sgb|sgb2] [--dmg] [--no-border] [--gray] [--gba-bios file] [--scale n]
-        [--filter none|scanlines|lcd|crt|smooth] [--mute] [--load-state file | --resume]
+        [--fullscreen | --windowed] [--filter none|scanlines|lcd|crt|smooth] [--mute] [--load-state file | --resume]
         [--link-local rom2 | --link-host [port] | --link-join host[:port]] [--server url]
 acidboy rom --headless [--seconds n] [--screenshot out.png] [--wav out.wav] [--load-state file] [--save-state file]
 acidboy rom --benchmark [--seconds n] [--wav out.wav]
@@ -190,6 +190,7 @@ acidboy --ram-diff a.ram b.ram
 |---|---|
 | `--model`, `--dmg` | Console to emulate (default: auto) |
 | `--no-border`, `--gray`, `--scale`, `--filter`, `--mute` | Display and sound for this run |
+| `--fullscreen`, `--windowed` | Start that way for this run, without changing the saved setting. SteamOS Gaming Mode starts fullscreen by itself |
 | `--gba-bios <file>` | Boot Game Boy Advance games with this BIOS file (16 KB) for this run. Headless runs refuse a file of the wrong size (exit code 1); windowed, it falls back to the built-in BIOS with a message |
 | `--link-local <rom>` | Link a second game side by side in this window (a game for the same console) |
 | `--link-host [port]`, `--link-join <addr>` | Direct network link (default port 5738) |
