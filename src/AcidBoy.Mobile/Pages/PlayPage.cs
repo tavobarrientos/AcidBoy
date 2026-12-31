@@ -396,7 +396,7 @@ public sealed class PlayPage : ContentPage
     private void OnUnreadChat(ChatMessageDto line)
     {
         if (_closed || Navigation.NavigationStack.LastOrDefault() != this) return;
-        Announce(OnlineText.Shorten($"{line.FromName}: {line.Text}", 36)); // the banner is one line, on a narrow phone too
+        Announce($"{line.FromName}: {line.Text}"); // cut to the banner's one line
     }
 
     /// <summary>
@@ -409,7 +409,7 @@ public sealed class PlayPage : ContentPage
         string text = $"{invite.From.DisplayName} invited you to {invite.RoomName}";
         if (_host.Linked)
         {
-            Announce(OnlineText.Shorten(text, 36));
+            Announce(text);
             Online.Notify($"{text} (invite code {invite.InviteCode}).");
             return;
         }
@@ -533,7 +533,7 @@ public sealed class PlayPage : ContentPage
             else canvas.DrawLine(0, whole.MidY, whole.Width, whole.MidY, divider);
         }
 
-        if (_waitText is { } wait) DrawBanner(canvas, wait, whole, density);
+        if (_waitText is { } wait) DrawBanner(canvas, wait, whole, _controls[0], density);
     }
 
     /// <summary>The size of a game's picture, for the blank screen shown before its first frame.</summary>
@@ -593,12 +593,20 @@ public sealed class PlayPage : ContentPage
     }
 
     /// <summary>A message across the top of the screen ("Waiting for ...").</summary>
-    private static void DrawBanner(SKCanvas canvas, string text, SKRect whole, float density)
+    /// <summary>A line of text at the top, centered when it fits there and always clear of the corner buttons, cut to fit.</summary>
+    private static void DrawBanner(SKCanvas canvas, string text, SKRect whole, TouchControls controls, float density)
     {
         using var font = new SKFont(SKTypeface.FromFamilyName("sans-serif", SKFontStyle.Bold), 14 * density);
         using var paint = new SKPaint { IsAntialias = true, Color = SKColors.White };
-        float textWidth = font.MeasureText(text);
-        var box = SKRect.Create(whole.MidX - textWidth / 2 - 14 * density, 14 * density, textWidth + 28 * density, 30 * density);
+        float padding = 14 * density, gap = 8 * density;
+        var room = controls.ClearOfCornerButtons(SKRect.Create(whole.Left, 14 * density, whole.Width, 30 * density));
+        room.Inflate(-gap, 0);
+        float textRoom = Math.Max(0, room.Width - 2 * padding);
+        if (font.MeasureText(text) > textRoom)
+            text = OnlineText.Shorten(text, Math.Max(4, (int)font.BreakText(text, Math.Max(0, textRoom - font.MeasureText("..."))) + 3));
+        float width = font.MeasureText(text) + 2 * padding;
+        float left = Math.Max(room.Left, Math.Min(whole.MidX - width / 2, room.Right - width));
+        var box = SKRect.Create(left, room.Top, width, room.Height);
         using var background = new SKPaint { IsAntialias = true, Color = new SKColor(0, 0, 0, 190) };
         canvas.DrawRoundRect(box, box.Height / 2, box.Height / 2, background);
         canvas.DrawText(text, box.MidX, box.MidY + font.Size * 0.36f, SKTextAlign.Center, font, paint);

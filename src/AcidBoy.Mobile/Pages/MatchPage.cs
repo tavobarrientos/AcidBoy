@@ -31,7 +31,8 @@ internal sealed class MatchPage(MatchDetailDto detail, LinkManager link) : Onlin
         }
 
         body.Children.Add(Section("Opponent"));
-        body.Children.Add(ListRows.Group([ListRows.Row(match.Opponent.DisplayName, "Challenge or add as a friend",
+        body.Children.Add(ListRows.Group([ListRows.Row(match.Opponent.DisplayName,
+            Client.Friends.Find(f => f.Account.Id == match.Opponent.Id) is { } friend ? OnlineText.Status(friend) : "Challenge or add as a friend",
             tap: () => Open(() => new PlayerPage(match.Opponent, link)))]));
     }
 }
