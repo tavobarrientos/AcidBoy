@@ -409,6 +409,25 @@ public sealed class TouchControls
     public bool HitFastForward(SKPoint p) =>
         ButtonsVisible && ShowFastForward && _items.Find(c => c.Type == SkinElementType.FastForward) is { } button && button.Touch.Contains(ToLocal(p));
 
+    /// <summary>
+    /// The space across <paramref name="area"/> between the pause and fast-forward buttons that reach into it, for a line
+    /// of text: the widest gap they leave. Only for controls that aren't rotated.
+    /// </summary>
+    public SKRect ClearOfCornerButtons(SKRect area)
+    {
+        var buttons = _items.Where(c => (c.Type == SkinElementType.Pause && ShowPause)
+                || (c.Type == SkinElementType.FastForward && ButtonsVisible && ShowFastForward))
+            .Select(c => c.Rect).Where(r => r.IntersectsWith(area)).OrderBy(r => r.Left);
+        var widest = SKRect.Create(area.Left, area.Top, 0, area.Height);
+        float left = area.Left;
+        foreach (var button in buttons)
+        {
+            if (button.Left - left > widest.Width) widest = new SKRect(left, area.Top, button.Left, area.Bottom);
+            left = Math.Max(left, button.Right);
+        }
+        return area.Right - left > widest.Width ? new SKRect(left, area.Top, area.Right, area.Bottom) : widest;
+    }
+
     private static int Bit(Button button) => 1 << (int)button;
     private static bool Has(int mask, Button button) => (mask & Bit(button)) != 0;
     private static float Distance(SKPoint a, SKPoint b) => SKPoint.Distance(a, b);
