@@ -227,6 +227,7 @@ internal sealed class OnlinePage : ContentPage
             ListRows.Row("Friends", OnlineText.FriendsSummary(Client.Friends), tap: () => Open(() => new FriendsPage(_link)),
                 dot: Client.Friends.Any(f => f is { Status: FriendshipStatus.Pending, Incoming: true })),
             ListRows.Row("Match history", "Who you linked with and how it went", tap: () => Open(() => new MatchHistoryPage(_link))),
+            ListRows.Row("Leaderboards", "Your records and each game's best players", tap: () => Open(() => new LeaderboardsPage(_link))),
         ]));
         BuildServerRows(signOut: true);
     }
