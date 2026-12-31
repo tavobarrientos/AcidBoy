@@ -23,6 +23,10 @@ internal sealed class OnlineService
         Client = new OnlineClient(current is null ? null : new Uri(current.Url));
         Client.RefreshTokenChanged += (server, token) => _ = SaveTokenAsync(server, token);
         Client.Message += Notify;
+        Client.ChatArrived += line =>
+        {
+            if (Unread.Add(line, Client.Account?.Id)) UnreadArrived?.Invoke(line);
+        };
 
         _timer = dispatcher.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(33);
@@ -33,6 +37,12 @@ internal sealed class OnlineService
     }
 
     public OnlineClient Client { get; }
+
+    /// <summary>Lobby messages the player hasn't seen: <see cref="Pages.ChatPage"/> opens and closes it.</summary>
+    public UnreadChat Unread { get; } = new();
+
+    /// <summary>Raised on the main thread when another player writes while the chat isn't on screen.</summary>
+    public event Action<ChatMessageDto>? UnreadArrived;
 
     /// <summary>The client's latest message for the player (an error, a challenge sent, a friend online).</summary>
     public string? LastMessage { get; private set; }

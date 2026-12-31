@@ -14,6 +14,12 @@ public sealed class OnlineTextTests
         MatchEndReason? reason = null, string title = "TETRIS", string? key = null, params MatchResultDto[] results) =>
         new(Guid.NewGuid(), Ana, true, title, "TETRIS", Start, Start + length, reason, results, key, outcome, wins, losses);
 
+    [Theory]
+    [InlineData("Ana: hello", "Ana: hello")]
+    [InlineData("Ana: hello!", "Ana: he...")]
+    [InlineData("Ana: h\U0001F600 there", "Ana: h...")]
+    public void Long_Text_Is_Cut_Between_Characters(string text, string expected) => Assert.Equal(expected, OnlineText.Shorten(text, 10));
+
     [Fact]
     public void Friend_Requests_Come_Before_The_Online_Count()
     {

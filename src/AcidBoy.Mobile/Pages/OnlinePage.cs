@@ -293,6 +293,11 @@ internal sealed class OnlinePage : ContentPage
             : linked ? "Unplug the link cable to challenge a player."
             : "Challenge a player to link your games, for trades, battles and versus games."));
 
+        int unread = _online.Unread.In(lobby);
+        _body.Children.Add(ListRows.Group([ListRows.Row("Chat",
+            unread > 0 ? $"{unread} new" : OnlineText.Count(Client.Chat.Count(c => !OnlineClient.IsNotice(c)), "message", "messages"),
+            tap: () => Open(() => new ChatPage()), dot: unread > 0)]));
+
         var rows = new List<View>();
         bool otherGames = false;
         foreach (var member in Client.Members.OrderBy(m => m.AccountId == Me ? 0 : 1).ThenBy(m => m.DisplayName, StringComparer.CurrentCultureIgnoreCase))
@@ -317,6 +322,12 @@ internal sealed class OnlinePage : ContentPage
             destructive: true, tap: Client.LeaveLobby));
         _body.Children.Add(ListRows.Group(rows));
         if (otherGames) _body.Children.Add(Hint($"{OnlineGames.SameGame}: players with another game can't be challenged."));
+    }
+
+    /// <summary>Opens a page over this one, unless a double tap already did.</summary>
+    private async void Open(Func<Page> page)
+    {
+        if (Navigation.NavigationStack.LastOrDefault() == this) await Navigation.PushAsync(page());
     }
 
     // ------------------------------------------------------------------ building blocks
