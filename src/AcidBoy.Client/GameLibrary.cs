@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AcidBoy.Client.SaveStates;
 using AcidBoy.Core;
 using AcidBoy.GB;
 
@@ -155,8 +156,90 @@ public sealed class GameLibrary
 
     public bool HasSave(GameEntry game) => File.Exists(SavePath(game));
 
+    /// <summary>The largest file worth reading as a battery save.</summary>
+    public const int MaxSaveSize = BatterySaveFile.MaxSize;
+
+    /// <summary>The save an import replaced (see <see cref="ImportSave"/>); not the ".sav.bak" that loading a state makes.</summary>
+    public string ReplacedSavePath(GameEntry game) => SavePath(game) + ".replaced";
+
+    public bool HasReplacedSave(GameEntry game) => File.Exists(ReplacedSavePath(game));
+
+    /// <summary>The game has an automatic state, which holds the battery save of when it was left.</summary>
+    public bool HasAutoState(GameEntry game) => File.Exists(AutoStatePath(game));
+
     /// <summary>
-    /// Removes the game, its ROM copy and its save states; the battery save (and its backup) stays unless
+    /// A file name for the exported save: the ROM's own name with ".sav", which is where the desktop app and other
+    /// emulators look for it next to the ROM.
+    /// </summary>
+    public static string SaveFileName(GameEntry game) =>
+        FileNames.Clean(Path.GetFileNameWithoutExtension(game.FileName)) + ".sav";
+
+    /// <summary>Copies the battery save to <paramref name="path"/>, as other emulators read it. The game must be closed.</summary>
+    /// <exception cref="IOException">There is no save, or a file can't be read or written.</exception>
+    public void ExportSave(GameEntry game, string path) => File.Copy(SavePath(game), path, overwrite: true);
+
+    /// <summary>Checks that <paramref name="data"/> can be this game's battery save, changing nothing.</summary>
+    /// <returns>The bytes <see cref="ImportSave"/> would keep.</returns>
+    /// <exception cref="InvalidDataException">The game has no battery save, or the file isn't one of its size.</exception>
+    public byte[] CheckSave(GameEntry game, byte[] data) =>
+        BatterySaveFile.Check(_factory.Load(File.ReadAllBytes(RomPath(game))).Media, data);
+
+    /// <summary>
+    /// Replaces the battery save, keeping the old one at <see cref="ReplacedSavePath"/>. The automatic state goes too:
+    /// it holds the old save, so resuming from it would undo the import. Slots 1 to 9 stay. The game must be closed.
+    /// If the new save can't be written, the old one and the automatic state are left as they were.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The game has no battery save, or the file isn't one of its size.</exception>
+    public void ImportSave(GameEntry game, byte[] data) => ReplaceSave(game, CheckSave(game, data));
+
+    /// <summary>Goes back to the save the last import replaced; the current one takes its place, so this can be undone.</summary>
+    /// <exception cref="IOException">There is no replaced save, or a file can't be read or written.</exception>
+    public void RestoreReplacedSave(GameEntry game) => ReplaceSave(game, File.ReadAllBytes(ReplacedSavePath(game)));
+
+    private string AutoStatePath(GameEntry game) =>
+        new SaveStateStore(StatesFolder(game), Convert.FromHexString(game.Sha1), null).PathFor(SaveStateStore.AutoSlot);
+
+    private void ReplaceSave(GameEntry game, byte[] save)
+    {
+        string path = SavePath(game), temp = path + ".tmp";
+        string auto = AutoStatePath(game), autoAside = auto + ".old";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        bool moved = false;
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(save);
+                stream.Flush(flushToDisk: true);
+            }
+            // Aside before the save changes: never a new save with an old state still offered to resume.
+            if (File.Exists(auto))
+            {
+                File.Move(auto, autoAside, overwrite: true);
+                moved = true;
+            }
+            if (File.Exists(path)) File.Replace(temp, path, ReplacedSavePath(game));
+            else File.Move(temp, path);
+        }
+        catch
+        {
+            try
+            {
+                if (moved) File.Move(autoAside, auto);
+                DeleteIfPresent(temp);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // the first failure is the one to report
+            throw;
+        }
+        try
+        {
+            DeleteIfPresent(autoAside);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // nothing reads it
+    }
+
+    /// <summary>
+    /// Removes the game, its ROM copy and its save states; the battery save (and its backups) stays unless
     /// <paramref name="deleteSave"/>.
     /// </summary>
     public void Remove(GameEntry game, bool deleteSave)
@@ -172,6 +255,7 @@ public sealed class GameLibrary
             File.Delete(SavePath(game));
             File.Delete(PartnerSavePath(game));
             File.Delete(SavePath(game) + ".bak"); // the backup the first state load in a session makes
+            File.Delete(ReplacedSavePath(game));
         }
     }
 

@@ -313,4 +313,155 @@ public sealed class GameLibraryTests : IDisposable
         Assert.False(library.HasSave(game));
         Assert.False(File.Exists(library.RomPath(game)));
     }
+
+    private static byte[] Save(int size, byte fill)
+    {
+        var data = new byte[size];
+        Array.Fill(data, fill);
+        return data;
+    }
+
+    private static byte[] GbaRom(string saveId, string? rtcId = null)
+    {
+        byte[] rom = AcidBoy.Tests.GBA.GbaTestRoms.Create([AcidBoy.Tests.GBA.GbaTestRoms.ArmBranchToSelf]);
+        System.Text.Encoding.ASCII.GetBytes(saveId).CopyTo(rom, 0x300);
+        if (rtcId is not null) System.Text.Encoding.ASCII.GetBytes(rtcId).CopyTo(rom, 0x320);
+        return rom;
+    }
+
+    private static string WriteAutoState(GameLibrary library, GameEntry game)
+    {
+        string path = Path.Combine(library.StatesFolder(game), "auto.state");
+        Directory.CreateDirectory(library.StatesFolder(game));
+        File.WriteAllBytes(path, [1, 2, 3]);
+        return path;
+    }
+
+    [Fact]
+    public void An_Imported_Save_Is_The_One_The_Game_Opens_With()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        library.ImportSave(game, Save(0x2000, 0x42));
+        Assert.False(library.HasReplacedSave(game)); // there was none to keep
+
+        var session = library.Open(game, new EmulatorOptions());
+        Ram(session).Write(0x0000, 0x0A);
+        Assert.Equal(0x42, Ram(session).Read(0xA000));
+        Assert.Equal([library.SavePath(game)], Directory.GetFiles(Path.Combine(_root, "saves"))); // no temporary file
+    }
+
+    [Fact]
+    public void An_Import_Keeps_The_Old_Save_And_Drops_Only_The_Auto_State()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        library.ImportSave(game, Save(0x2000, 1));
+        File.WriteAllBytes(library.SavePath(game) + ".bak", [9]); // a state load's backup isn't touched
+        string auto = WriteAutoState(library, game);
+        string slot = Path.Combine(library.StatesFolder(game), "1.state");
+        File.WriteAllBytes(slot, [4]);
+        Assert.True(library.HasAutoState(game));
+
+        library.ImportSave(game, Save(0x2000, 2));
+        Assert.Equal(2, File.ReadAllBytes(library.SavePath(game))[0]);
+        Assert.Equal(1, File.ReadAllBytes(library.ReplacedSavePath(game))[0]);
+        Assert.Equal([9], File.ReadAllBytes(library.SavePath(game) + ".bak"));
+        Assert.False(library.HasAutoState(game));
+        Assert.False(File.Exists(auto));
+        Assert.Equal([slot], Directory.GetFiles(library.StatesFolder(game)));
+
+        library.RestoreReplacedSave(game);
+        Assert.Equal(1, File.ReadAllBytes(library.SavePath(game))[0]);
+        Assert.Equal(2, File.ReadAllBytes(library.ReplacedSavePath(game))[0]); // so it can be undone
+
+        library.Remove(game, deleteSave: true);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_root, "saves")));
+    }
+
+    [Fact]
+    public void A_Refused_Import_Changes_Nothing()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        library.ImportSave(game, Save(0x2000, 1));
+        string auto = WriteAutoState(library, game);
+
+        foreach (int size in new[] { 0, 1, 0x1FFF, 0x2001, 0x8000 })
+            Assert.Throws<InvalidDataException>(() => library.ImportSave(game, Save(size, 2)));
+        Assert.Equal(1, File.ReadAllBytes(library.SavePath(game))[0]);
+        Assert.False(library.HasReplacedSave(game));
+        Assert.True(File.Exists(auto));
+
+        var noBattery = library.Add(TestRoms.Create(0x01, romBanks: 2), "b.gb");
+        Assert.Contains("no battery", Assert.Throws<InvalidDataException>(() => library.CheckSave(noBattery, Save(0x2000, 2))).Message);
+    }
+
+    [Fact]
+    public void An_Import_That_Cannot_Be_Written_Keeps_The_Auto_State()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(Rom(), "a.gb");
+        string auto = WriteAutoState(library, game);
+        Directory.CreateDirectory(library.SavePath(game)); // a folder in the way of the save
+
+        Assert.ThrowsAny<Exception>(() => library.ImportSave(game, Save(0x2000, 2)));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(auto));
+        Assert.False(File.Exists(library.SavePath(game) + ".tmp"));
+    }
+
+    [Theory]
+    [InlineData(0x03, 0x2000, 0x2000)]
+    [InlineData(0x03, 0x2030, 0x2000)] // a clock's footer, on a cartridge without one
+    [InlineData(0x10, 0x2000, 0x2000)]
+    [InlineData(0x10, 0x202C, 0x202C)]
+    [InlineData(0x10, 0x2030, 0x2030)]
+    public void Game_Boy_Saves_May_Have_A_Clock_Footer(byte cartridgeType, int size, int kept)
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(TestRoms.Create(cartridgeType, romBanks: 4, ramSizeCode: 0x02), "a.gb");
+        Assert.Equal(kept, library.CheckSave(game, Save(size, 0)).Length);
+    }
+
+    [Theory]
+    [InlineData("SRAM_V113", null, 0x8000, 0x8000)]
+    [InlineData("SRAM_V113", null, 0x10000, 0x8000)] // the whole mirrored window
+    [InlineData("SRAM_V113", null, 0x20000, 0)]
+    [InlineData("FLASH512_V131", null, 0x10000, 0x10000)]
+    [InlineData("FLASH512_V131", null, 0x20000, 0)]
+    [InlineData("FLASH1M_V103", "SIIRTC_V001", 0x20000, 0x20000)]
+    [InlineData("FLASH1M_V103", "SIIRTC_V001", 0x20010, 0x20010)]
+    [InlineData("FLASH1M_V103", null, 0x20010, 0x20000)]
+    [InlineData("FLASH1M_V103", null, 0x10000, 0)]
+    [InlineData("EEPROM_V124", null, 0x200, 0x200)]
+    [InlineData("EEPROM_V124", null, 0x210, 0x200)] // must not turn the chip into an 8 KB one
+    [InlineData("EEPROM_V124", null, 0x2000, 0x2000)]
+    [InlineData("EEPROM_V124", null, 0x1000, 0)]
+    public void Gba_Saves_Must_Fit_The_Save_Chip(string saveId, string? rtcId, int size, int kept)
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(GbaRom(saveId, rtcId), "a.gba");
+        if (kept == 0) Assert.Throws<InvalidDataException>(() => library.ImportSave(game, Save(size, 0)));
+        else
+        {
+            library.ImportSave(game, Save(size, 0));
+            Assert.Equal(kept, new FileInfo(library.SavePath(game)).Length);
+            library.Open(game, new EmulatorOptions());
+        }
+    }
+
+    [Fact]
+    public void An_Exported_Save_Is_The_File_And_Takes_The_Roms_Name()
+    {
+        var library = new GameLibrary(_root, _time);
+        var game = library.Add(EmulatorSessionTests.GbaSramRom(), "Advance: Game (USA).gba");
+        string path = Path.Combine(_root, "out.sav");
+        Assert.ThrowsAny<IOException>(() => library.ExportSave(game, path)); // no save yet
+
+        byte[] save = Save(0x8000, 0x5A);
+        library.ImportSave(game, save);
+        library.ExportSave(game, path);
+        Assert.Equal(save, File.ReadAllBytes(path));
+        Assert.Equal("Advance Game (USA).sav", GameLibrary.SaveFileName(game));
+    }
 }
