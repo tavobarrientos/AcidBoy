@@ -1,4 +1,3 @@
-using System.Globalization;
 using AcidBoy.Desktop.Ui;
 using AcidBoy.Online;
 
@@ -138,7 +137,7 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         items.Add(new MenuItem
         {
             Label = "Friends...",
-            Value = () => FriendsSummary(),
+            Value = () => OnlineText.FriendsSummary(client.Friends),
             Activate = () => menu.Push(CreateFriendsScreen()),
         });
         items.Add(new MenuItem
@@ -394,13 +393,6 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             return "";
         }, maxLength: 128, mask: true);
 
-    private string FriendsSummary()
-    {
-        int requests = client.Friends.Count(f => f.Status == FriendshipStatus.Pending && f.Incoming);
-        int online = client.Friends.Count(f => f.Status == FriendshipStatus.Accepted && f.Presence != PresenceStatus.Offline);
-        return requests > 0 ? $"{requests} request{(requests == 1 ? "" : "s")}" : $"{online} online";
-    }
-
     // ------------------------------------------------------------------ channels & rooms
 
     private MenuScreen CreateChannelsScreen() => new LiveMenuScreen("Channels", () => client.Version, items =>
@@ -606,18 +598,13 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             }, maxLength: 32)),
         });
 
-        foreach (var friend in client.Friends
-                     .OrderBy(f => f.Status == FriendshipStatus.Pending && f.Incoming ? 0 : f.Status == FriendshipStatus.Accepted ? 1 : 2)
-                     .ThenBy(f => f.Presence == PresenceStatus.Offline ? 1 : 0)
-                     .ThenBy(f => f.Account.DisplayName, StringComparer.CurrentCultureIgnoreCase))
+        foreach (var friend in OnlineText.InOrder(client.Friends))
         {
             var f = friend;
             items.Add(new MenuItem
             {
                 Label = f.Account.DisplayName,
-                Value = () => f.Status == FriendshipStatus.Pending
-                    ? (f.Incoming ? "Wants to be friends" : "Request sent")
-                    : f.Presence switch { PresenceStatus.Online => "Online", PresenceStatus.InMatch => "Linked", _ => "Offline" },
+                Value = () => OnlineText.Status(f),
                 Activate = () => menu.Push(CreatePlayerScreen(f.Account, f.Presence)),
             });
         }
@@ -660,9 +647,9 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             var m = match;
             items.Add(new MenuItem
             {
-                Label = $"{Badge(m.Outcome)}{m.Opponent.DisplayName} - {GameName(m)}",
-                Value = () => $"{Score(m)}{m.StartedAt.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture)}",
-                Hint = $"{OutcomeText(m)} · {Outcome(m)} · {Duration(m)}",
+                Label = $"{Badge(m.Outcome)}{m.Opponent.DisplayName} - {OnlineText.GameName(m)}",
+                Value = () => OnlineText.Score(m) is { Length: > 0 } score ? $"{score}  {OnlineText.Started(m)}" : OnlineText.Started(m),
+                Hint = $"{OnlineText.Outcome(m)} · {OnlineText.Ending(m)} · {OnlineText.Duration(m)}",
                 Activate = () => client.LoadMatch(m.MatchId, detail => menu.Push(CreateMatchScreen(detail))),
             });
         }
@@ -678,17 +665,16 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         var match = detail.Summary;
         var screen = new MenuScreen($"vs {match.Opponent.DisplayName}")
         {
-            Status = () => $"{OutcomeText(match)}{(match.Outcome is MatchOutcome.Won or MatchOutcome.Lost or MatchOutcome.Draw ? $" {match.Wins}-{match.Losses}" : "")}  ·  {GameName(match)}",
+            Status = () => $"{OnlineText.Outcome(match)}{(match.Outcome is MatchOutcome.Won or MatchOutcome.Lost or MatchOutcome.Draw ? $" {match.Wins}-{match.Losses}" : "")}  ·  {OnlineText.GameName(match)}",
         };
         void Info(string label, string value) =>
             screen.Items.Add(new MenuItem { Label = label, Value = () => value, Enabled = () => false });
 
         Info("Your game", match.GameTitle.Length > 0 ? match.GameTitle : "none");
         Info("Their game", match.OpponentGameTitle.Length > 0 ? match.OpponentGameTitle : "none");
-        Info("Started", match.StartedAt.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture));
-        Info("Length", Duration(match));
-        Info("Ended", detail.EndedBy is { } by && match.EndReason is not null
-            ? $"{Outcome(match)} ({(by.Id == client.Account?.Id ? "you" : by.DisplayName)})" : Outcome(match));
+        Info("Started", OnlineText.Started(match));
+        Info("Length", OnlineText.Duration(match));
+        Info("Ended", OnlineText.Ending(detail, client.Account?.Id));
         foreach (var result in match.Results)
             screen.Items.Add(new MenuItem
             {
@@ -708,12 +694,11 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         foreach (var record in client.Records)
         {
             var r = record;
-            int played = r.Wins + r.Losses + r.Draws;
             items.Add(new MenuItem
             {
                 Label = r.GameName,
-                Value = () => $"{r.Wins}W {r.Losses}L {r.Draws}D",
-                Hint = $"{played} match{(played == 1 ? "" : "es")}, rounds {r.RoundsWon}-{r.RoundsLost}, last played {r.LastPlayedAt.ToLocalTime():MMM d}",
+                Value = () => OnlineText.Tally(r.Wins, r.Losses, r.Draws),
+                Hint = OnlineText.Details(r),
                 Activate = () => client.LoadLeaderboard(r.GameKey, board => menu.Push(CreateLeaderboardScreen(board))),
             });
         }
@@ -754,7 +739,7 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
             screen.Items.Add(new MenuItem
             {
                 Label = $"{e.Rank}. {e.Player.DisplayName}{(me ? "  (you)" : "")}",
-                Value = () => $"{e.Wins}W {e.Losses}L {e.Draws}D  {e.WinRate:P0}",
+                Value = () => $"{OnlineText.Tally(e.Wins, e.Losses, e.Draws)}  {e.WinRate:P0}",
                 Enabled = () => !me,
                 Activate = () => menu.Push(CreatePlayerScreen(e.Player, PresenceStatus.Offline)),
             });
@@ -763,44 +748,12 @@ internal sealed class OnlineMenus(OnlineClient client, MenuSystem menu, Settings
         return screen;
     }
 
-    private static string GameName(MatchSummaryDto match) =>
-        match.GameKey is { } key ? GameKeys.NameOf(key) : match.GameTitle.Length > 0 ? match.GameTitle : "no game";
-
     private static string Badge(MatchOutcome outcome) => outcome switch
     {
         MatchOutcome.Won => "[W] ",
         MatchOutcome.Lost => "[L] ",
         MatchOutcome.Draw => "[D] ",
         _ => "",
-    };
-
-    private static string Score(MatchSummaryDto match) =>
-        match.Outcome == MatchOutcome.Undecided && match.Wins + match.Losses + match.Draws == 0 ? "" : $"{match.Wins}-{match.Losses}  ";
-
-    private static string OutcomeText(MatchSummaryDto match) => match.Outcome switch
-    {
-        MatchOutcome.Won => "You won",
-        MatchOutcome.Lost => "You lost",
-        MatchOutcome.Draw => "Draw",
-        _ => match.Results.Count > 0 ? "No verified winner" : "No winner recorded",
-    };
-
-    private static string Duration(MatchSummaryDto match)
-    {
-        if (match.EndedAt is not { } ended) return "in progress";
-        var length = ended - match.StartedAt;
-        return length.TotalHours >= 1 ? $"{(int)length.TotalHours}h {length.Minutes:D2}m" : $"{length.Minutes}m {length.Seconds:D2}s";
-    }
-
-    private static string Outcome(MatchSummaryDto match) => match.EndReason switch
-    {
-        null => "Still linked",
-        MatchEndReason.Clean => "Ended normally",
-        MatchEndReason.Disconnect => "A connection dropped",
-        MatchEndReason.Timeout => "Ended after a long pause",
-        MatchEndReason.NeverConnected => "The link never connected",
-        MatchEndReason.Moderated => "Ended by a moderator",
-        _ => "Ended by a server problem",
     };
 
     // ------------------------------------------------------------------ prompts
