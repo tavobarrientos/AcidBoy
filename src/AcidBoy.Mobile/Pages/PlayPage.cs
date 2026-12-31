@@ -93,6 +93,7 @@ public sealed class PlayPage : ContentPage
             Online.Client.ChallengeReceived += OnChallengeReceived;
             Online.Client.MatchReady += OnMatchReady;
             Online.UnreadArrived += OnUnreadChat;
+            Online.Client.RoomInviteReceived += OnRoomInvite;
         }
         _audio = AudioSinks.Create();
         _audio?.Start(_host.Audio);
@@ -247,6 +248,7 @@ public sealed class PlayPage : ContentPage
             Online.Client.ChallengeReceived -= OnChallengeReceived;
             Online.Client.MatchReady -= OnMatchReady;
             Online.UnreadArrived -= OnUnreadChat;
+            Online.Client.RoomInviteReceived -= OnRoomInvite;
             Online.Client.SetGame(null);
         }
         _link.Dispose();
@@ -395,6 +397,30 @@ public sealed class PlayPage : ContentPage
     {
         if (_closed || Navigation.NavigationStack.LastOrDefault() != this) return;
         Announce(OnlineText.Shorten($"{line.FromName}: {line.Text}", 36)); // the banner is one line, on a narrow phone too
+    }
+
+    /// <summary>
+    /// A friend invited this player to their room: asks from whichever page is showing, then joins on the Online page.
+    /// During a link it only says so, because asking would pause both players' games.
+    /// </summary>
+    private async void OnRoomInvite(RoomInviteDto invite)
+    {
+        if (_closed) return;
+        string text = $"{invite.From.DisplayName} invited you to {invite.RoomName}";
+        if (_host.Linked)
+        {
+            Announce(OnlineText.Shorten(text, 36));
+            Online.Notify($"{text} (invite code {invite.InviteCode}).");
+            return;
+        }
+        if (Navigation.NavigationStack.LastOrDefault() == this) ShowPauseMenu();
+        Page page = Window?.Page ?? this;
+        if (!await page.DisplayAlertAsync("Room invite", $"{text}.", "Join", "Ignore") || _closed) return;
+        while (Navigation.NavigationStack.Count > 1 && Navigation.NavigationStack[^1] is var top && top != this && top is not OnlinePage)
+            await Navigation.PopAsync();
+        if (_closed) return;
+        if (Navigation.NavigationStack[^1] is not OnlinePage online) await Navigation.PushAsync(online = new OnlinePage(_link));
+        online.Join(invite);
     }
 
     /// <summary>Someone challenged this player: asks from whichever page is showing (the game pauses meanwhile).</summary>

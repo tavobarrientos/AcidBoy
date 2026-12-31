@@ -220,6 +220,13 @@ internal sealed class OnlinePage : ContentPage
 
         if (Client.Lobby is { } lobby) BuildLobby(lobby, linked);
         else BuildChannels();
+
+        _body.Children.Add(Section("You"));
+        _body.Children.Add(ListRows.Group(
+        [
+            ListRows.Row("Friends", OnlineText.FriendsSummary(Client.Friends), tap: () => Open(() => new FriendsPage(_link)),
+                dot: Client.Friends.Any(f => f is { Status: FriendshipStatus.Pending, Incoming: true })),
+        ]));
         BuildServerRows(signOut: true);
     }
 
@@ -262,6 +269,13 @@ internal sealed class OnlinePage : ContentPage
         _body.Children.Add(Hint("Only players with the invite code can join."));
         _body.Children.Add(ListRows.Group([ListRows.Row("Create a room", "You get an invite code to share", tap: () => Client.CreateRoom(null))]));
         _body.Children.Add(ListRows.InputRow(_inviteCode, ListRows.SmallButton("Join", () => JoinRoom(null))));
+    }
+
+    /// <summary>Joins the room a friend invited this player to.</summary>
+    public void Join(RoomInviteDto invite)
+    {
+        _inviteCode.Text = invite.InviteCode;
+        JoinRoom(null);
     }
 
     /// <summary>Joins the room with the typed code, asking for its password if it has one.</summary>
@@ -316,7 +330,8 @@ internal sealed class OnlinePage : ContentPage
             otherGames |= sameGameRule;
             challenge.IsEnabled = m.Status != PresenceStatus.InMatch && Client.OutgoingChallenge is null && !linked && !sameGameRule;
             if (!challenge.IsEnabled) challenge.Opacity = 0.4;
-            rows.Add(ListRows.Row(member.DisplayName, game, challenge));
+            rows.Add(ListRows.Row(member.DisplayName, game, challenge,
+                tap: () => Open(() => new PlayerPage(new AccountDto(m.AccountId, m.DisplayName, null), _link))));
         }
         rows.Add(ListRows.Row(lobby.InviteCode is null ? "Leave the channel" : "Leave the room", trailing: new ContentView(),
             destructive: true, tap: Client.LeaveLobby));
