@@ -266,7 +266,8 @@ while that link is plugged in (the mobile app's online result tracking). Its tes
 
 The emulator side of AcidBoy Online for both apps, kept out of `AcidBoy.Client` because it needs the SignalR client
 package: `OnlineClient` (namespace `AcidBoy.Online`, like the contracts), `IOAuthBrowser`/`OAuthRequest` (PKCE and the
-start URL; the desktop's `OAuthLoopback` and the phone's `WebAuthBrowser` implement it), `MatchResults` and the result
+start URL; the desktop's `OAuthLoopback` and the phone's `WebAuthBrowser` implement it), `OnlineText` (friend, match and record
+texts for both apps), `UnreadChat`, `MatchResults` and the result
 trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible to `acidboy` (the desktop assembly),
 `AcidBoy.Mobile` and both test projects. Tracker tests live in `tests/AcidBoy.Tests/Client/`.
 
@@ -290,7 +291,10 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
   by `Platforms/Android/WebAuthCallbackActivity` and the iOS `CFBundleURLTypes`), `OnlineMatch` (tracker on the
   emulation thread, reports from the page). `PlayPage` shows the game to the lobby, asks challenges from any page and
   on `MatchReady` calls `LinkManager.StartOnline` at once (the relay ticket lasts 30 s). Pages: `OnlinePage` (pause
-  menu) and `OnlineServersPage` (Settings > Online), built from `ListRows`. `-p:AcidBoyCleartext=true` allows plain
+  menu) and `OnlineServersPage` (Settings > Online), built from `ListRows`. The pages under `OnlinePage` (friends, a
+  player, match history, a match, leaderboards) derive from `OnlineSubPage`, which rebuilds on `OnlineClient.Version`;
+  views typed in go in its `Header`, which isn't rebuilt. `ChatPage` appends lines instead of rebuilding.
+  `OnlineService.Unread` counts unseen chat, and `PlayPage` shows it over the game and asks room invites. `-p:AcidBoyCleartext=true` allows plain
   http to a development server; Release keeps .NET's exception messages (`UseSystemResourceKeys=false`).
 - `Game/Link/`: `LinkManager` (opens local, Wi-Fi, Bluetooth and online relay links on the page's `EmulatorHost`), `IBleLink`/`BleLinks`
   (GATT host and join behind a `PacketStream`; UUIDs in `BleUuids`), `LinkPlatform` (Android multicast lock).
