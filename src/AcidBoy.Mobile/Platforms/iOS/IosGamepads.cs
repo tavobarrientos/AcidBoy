@@ -1,4 +1,4 @@
-using Button = AcidBoy.Core.Button;
+using AcidBoy.Client.Input;
 using AcidBoy.Mobile.Game;
 using Foundation;
 using GameController;
@@ -38,21 +38,30 @@ public static class IosGamepads
     {
         float threshold = Gamepads.StickThreshold;
         float x = pad.LeftThumbstick.XAxis.Value, y = pad.LeftThumbstick.YAxis.Value;
-        Gamepads.Set(device, Button.Left, pad.DPad.Left.IsPressed || x < -threshold);
-        Gamepads.Set(device, Button.Right, pad.DPad.Right.IsPressed || x > threshold);
-        Gamepads.Set(device, Button.Up, pad.DPad.Up.IsPressed || y > threshold);
-        Gamepads.Set(device, Button.Down, pad.DPad.Down.IsPressed || y < -threshold);
-        // By position, like the desktop: east = A, south and west = B.
-        Gamepads.Set(device, Button.A, pad.ButtonB.IsPressed);
-        Gamepads.Set(device, Button.B, pad.ButtonA.IsPressed || pad.ButtonX.IsPressed);
-        Gamepads.Set(device, Button.Start, pad.ButtonMenu.IsPressed);
-        Gamepads.Set(device, Button.Select, pad.ButtonOptions?.IsPressed ?? false);
-
-        // The shoulders are L and R in games that have them, otherwise the right one fast-forwards, as on the desktop;
-        // the right trigger always fast-forwards (see Gamepads.ShouldersAreButtons).
-        Gamepads.SetLeftShoulder(device, pad.LeftShoulder.IsPressed);
-        Gamepads.SetRightShoulder(device, pad.RightShoulder.IsPressed);
-        Gamepads.SetRightTrigger(device, pad.RightTrigger.Value > threshold);
+        int held = 0;
+        void Add(PadControl control, bool down) => held |= down ? PadControls.Bit(control) : 0;
+        Add(PadControl.DpadLeft, pad.DPad.Left.IsPressed);
+        Add(PadControl.DpadRight, pad.DPad.Right.IsPressed);
+        Add(PadControl.DpadUp, pad.DPad.Up.IsPressed);
+        Add(PadControl.DpadDown, pad.DPad.Down.IsPressed);
+        Add(PadControl.LeftStickLeft, x < -threshold);
+        Add(PadControl.LeftStickRight, x > threshold);
+        Add(PadControl.LeftStickUp, y > threshold);
+        Add(PadControl.LeftStickDown, y < -threshold);
+        // By position: GameController names the face buttons as on an Xbox controller.
+        Add(PadControl.South, pad.ButtonA.IsPressed);
+        Add(PadControl.East, pad.ButtonB.IsPressed);
+        Add(PadControl.West, pad.ButtonX.IsPressed);
+        Add(PadControl.North, pad.ButtonY.IsPressed);
+        Add(PadControl.Start, pad.ButtonMenu.IsPressed);
+        Add(PadControl.Select, pad.ButtonOptions?.IsPressed ?? false);
+        Add(PadControl.LeftShoulder, pad.LeftShoulder.IsPressed);
+        Add(PadControl.RightShoulder, pad.RightShoulder.IsPressed);
+        Add(PadControl.LeftTrigger, pad.LeftTrigger.Value > threshold);
+        Add(PadControl.RightTrigger, pad.RightTrigger.Value > threshold);
+        Add(PadControl.LeftStick, pad.LeftThumbstickButton?.IsPressed ?? false);
+        Add(PadControl.RightStick, pad.RightThumbstickButton?.IsPressed ?? false);
+        Gamepads.SetAxes(device, held);
 
         bool menu = pad.ButtonHome?.IsPressed ?? false;
         lock (s_menuDown)
