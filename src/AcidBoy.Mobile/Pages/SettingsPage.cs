@@ -137,7 +137,7 @@ public sealed class SettingsPage : ContentPage
                     Row("Game Boy colors", "For original Game Boy games; color games keep their own.", palette),
                     Row("SGB border", "The Super Game Boy frame around the screen, for SGB games.",
                         MakeSwitch(MobileSettings.SgbBorder, on => MobileSettings.SgbBorder = on)),
-                    Row("Fast-forward speed", "While you hold the fast-forward button, or a controller's right shoulder or trigger.",
+                    Row("Fast-forward speed", "While you hold the fast-forward button, or a controller's (Controls > Controller buttons).",
                         fastForward),
                     Row("Resume where you left off", "Leaving a game saves its state; opening it again offers to continue from there.",
                         MakeSwitch(MobileSettings.AutoResume, on => MobileSettings.AutoResume = on)),
@@ -248,8 +248,14 @@ public sealed class SettingsPage : ContentPage
         return [Row("Sound", null, sound), Row("Volume", null, volume)];
     }
 
-    private static View[] BuildControls()
+    private View[] BuildControls()
     {
+        var buttons = ListRows.SmallButton("Change", async () =>
+        {
+            if (Navigation.NavigationStack.LastOrDefault() is ControllerButtonsPage) return; // a double tap
+            await Navigation.PushAsync(new ControllerButtonsPage());
+        });
+        SemanticProperties.SetDescription(buttons, "Change controller buttons");
         var directions = Enum.GetValues<DirectionControl>();
         var directionPicker = MakePicker(directions.Select(d => d.Describe()).ToList(), MobileSettings.Directions.Describe(),
             index => MobileSettings.Directions = directions[index]);
@@ -264,6 +270,7 @@ public sealed class SettingsPage : ContentPage
             MakeSwitch(MobileSettings.HideControlsWithGamepad, on => MobileSettings.HideControlsWithGamepad = on)),
 
         Section("Controllers"),
+        Row("Controller buttons", "Choose what each button of a controller does.", buttons),
         Row("Rumble", "Rumble cartridges vibrate the phone.",
             MakeSwitch(MobileSettings.Rumble, on => MobileSettings.Rumble = on)),
         Row("Stick sensitivity", "How far a controller's stick or trigger must move to count as pressed.",
