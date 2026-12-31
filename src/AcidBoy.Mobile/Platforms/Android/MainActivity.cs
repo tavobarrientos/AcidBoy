@@ -1,9 +1,9 @@
+using AcidBoy.Client.Input;
 using AcidBoy.Mobile.Game;
 using Android.App;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
-using Button = AcidBoy.Core.Button;
 using DeviceInputManager = Android.Hardware.Input.InputManager;
 
 namespace AcidBoy.Mobile;
@@ -14,8 +14,6 @@ namespace AcidBoy.Mobile;
 public class MainActivity : MauiAppCompatActivity
 {
     private DeviceListener? _listener;
-    // The right trigger as a key (R2) and as an axis, per controller: either one held is the trigger held.
-    private readonly HashSet<int> _r2Down = [], _triggerAxisDown = [];
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -39,17 +37,25 @@ public class MainActivity : MauiAppCompatActivity
         (source & InputSourceType.Gamepad) == InputSourceType.Gamepad
         || (source & InputSourceType.Joystick) == InputSourceType.Joystick;
 
-    /// <summary>Buttons by position, like the desktop: east (B on Android) = A, south (A) and west (X) = B.</summary>
-    private static Button? Map(Keycode key) => key switch
+    /// <summary>Keys by position: Android names the face buttons as on an Xbox controller. A controller's Back is its Select.</summary>
+    private static PadControl? Map(Keycode key) => key switch
     {
-        Keycode.DpadUp => Button.Up,
-        Keycode.DpadDown => Button.Down,
-        Keycode.DpadLeft => Button.Left,
-        Keycode.DpadRight => Button.Right,
-        Keycode.ButtonB => Button.A,
-        Keycode.ButtonA or Keycode.ButtonX => Button.B,
-        Keycode.ButtonStart => Button.Start,
-        Keycode.ButtonSelect or Keycode.Back => Button.Select,
+        Keycode.DpadUp => PadControl.DpadUp,
+        Keycode.DpadDown => PadControl.DpadDown,
+        Keycode.DpadLeft => PadControl.DpadLeft,
+        Keycode.DpadRight => PadControl.DpadRight,
+        Keycode.ButtonA => PadControl.South,
+        Keycode.ButtonB => PadControl.East,
+        Keycode.ButtonX => PadControl.West,
+        Keycode.ButtonY => PadControl.North,
+        Keycode.ButtonStart => PadControl.Start,
+        Keycode.ButtonSelect or Keycode.Back => PadControl.Select,
+        Keycode.ButtonL1 => PadControl.LeftShoulder,
+        Keycode.ButtonR1 => PadControl.RightShoulder,
+        Keycode.ButtonL2 => PadControl.LeftTrigger,
+        Keycode.ButtonR2 => PadControl.RightTrigger,
+        Keycode.ButtonThumbl => PadControl.LeftStick,
+        Keycode.ButtonThumbr => PadControl.RightStick,
         _ => null,
     };
 
@@ -63,30 +69,10 @@ public class MainActivity : MauiAppCompatActivity
                 if (down && e.RepeatCount == 0) Gamepads.Menu();
                 return true;
             }
-            // The shoulders: L and R in games that have them; otherwise R1 fast-forwards, as on the desktop, and L1 is
-            // left to the system. R2 always fast-forwards (see Gamepads.ShouldersAreButtons).
-            if (e.KeyCode == Keycode.ButtonL1 && (Gamepads.ShouldersAreButtons || !down))
-            {
-                Gamepads.SetLeftShoulder(e.DeviceId, down);
-                if (Gamepads.ShouldersAreButtons) return true;
-            }
-            if (e.KeyCode == Keycode.ButtonR1)
-            {
-                Gamepads.SetRightShoulder(e.DeviceId, down);
+            // Inputs the app has no use for are left to the system. A held key's repeats press nothing.
+            if (Map(e.KeyCode) is { } control
+                && (down && e.RepeatCount > 0 ? Gamepads.Uses(control) : Gamepads.SetKey(e.DeviceId, control, down)))
                 return true;
-            }
-            if (e.KeyCode == Keycode.ButtonR2)
-            {
-                if (down) _r2Down.Add(e.DeviceId);
-                else _r2Down.Remove(e.DeviceId);
-                Gamepads.SetRightTrigger(e.DeviceId, _r2Down.Contains(e.DeviceId) || _triggerAxisDown.Contains(e.DeviceId));
-                return true;
-            }
-            if (Map(e.KeyCode) is { } button)
-            {
-                if (!down || e.RepeatCount == 0) Gamepads.Set(e.DeviceId, button, down);
-                return true;
-            }
         }
         return base.DispatchKeyEvent(e);
     }
@@ -95,18 +81,23 @@ public class MainActivity : MauiAppCompatActivity
     {
         if (e is not null && (e.Source & InputSourceType.Joystick) == InputSourceType.Joystick && e.Action == MotionEventActions.Move)
         {
-            // The hat (a d-pad reported as axes) is digital; the stick and trigger use the sensitivity setting.
+            // The hat (a d-pad reported as axes) is digital; the stick and triggers use the sensitivity setting.
             float hatX = e.GetAxisValue(Axis.HatX), hatY = e.GetAxisValue(Axis.HatY);
             float x = e.GetAxisValue(Axis.X), y = e.GetAxisValue(Axis.Y);
             float t = Gamepads.StickThreshold;
-            int device = e.DeviceId;
-            Gamepads.Set(device, Button.Left, hatX < -0.5f || x < -t);
-            Gamepads.Set(device, Button.Right, hatX > 0.5f || x > t);
-            Gamepads.Set(device, Button.Up, hatY < -0.5f || y < -t);
-            Gamepads.Set(device, Button.Down, hatY > 0.5f || y > t);
-            if (Math.Max(e.GetAxisValue(Axis.Rtrigger), e.GetAxisValue(Axis.Gas)) > t) _triggerAxisDown.Add(device);
-            else _triggerAxisDown.Remove(device);
-            Gamepads.SetRightTrigger(device, _r2Down.Contains(device) || _triggerAxisDown.Contains(device));
+            int held = 0;
+            void Add(PadControl control, bool down) => held |= down ? PadControls.Bit(control) : 0;
+            Add(PadControl.DpadLeft, hatX < -0.5f);
+            Add(PadControl.DpadRight, hatX > 0.5f);
+            Add(PadControl.DpadUp, hatY < -0.5f);
+            Add(PadControl.DpadDown, hatY > 0.5f);
+            Add(PadControl.LeftStickLeft, x < -t);
+            Add(PadControl.LeftStickRight, x > t);
+            Add(PadControl.LeftStickUp, y < -t);
+            Add(PadControl.LeftStickDown, y > t);
+            Add(PadControl.LeftTrigger, Math.Max(e.GetAxisValue(Axis.Ltrigger), e.GetAxisValue(Axis.Brake)) > t);
+            Add(PadControl.RightTrigger, Math.Max(e.GetAxisValue(Axis.Rtrigger), e.GetAxisValue(Axis.Gas)) > t);
+            Gamepads.SetAxes(e.DeviceId, held);
             return true;
         }
         return base.DispatchGenericMotionEvent(e);
