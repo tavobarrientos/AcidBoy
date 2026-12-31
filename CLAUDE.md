@@ -229,7 +229,9 @@ app shows once; `InstallAsync` copies a picked stream), `EmulatorSession` (a ROM
 game that never writes a file, for a mirrored link's partner), `GameLibrary` (the mobile app's ROM copies, saves and
 `library.json`, keyed by SHA-1, with play time and No-Intro names; a copy is `roms/<sha1><ext>` with the media's
 `RomExtension` kept in `GameEntry.RomExtension`, null meaning `.gb` for older libraries; takes an optional
-`EmulatorFactory`; `StatesFolder(game)` is `states/<sha1>/`, deleted by `Remove`), `GameDatabase` (looks games up by SHA-1 in libretro's
+`EmulatorFactory`; `StatesFolder(game)` is `states/<sha1>/`, deleted by `Remove`; `ExportSave`/`CheckSave`/`ImportSave`/
+`RestoreReplacedSave` move `.sav` files while the game is closed: `BatterySaveFile` checks the size against the
+cartridge, the save replaced is kept as `.sav.replaced`, and `auto.state` is deleted because it holds the old save), `GameDatabase` (looks games up by SHA-1 in libretro's
 No-Intro DATs, one per console, downloaded only when that console's games are looked up and cached monthly, and builds libretro-thumbnails box-art URLs), `EmulatorHost` (runs a session on its own thread, paced by audio, with per-source button
 masks, fast-forward, a live SGB border switch and a locked copy of the newest frame), `AudioRingBuffer`, `FrameBlender`,
 `DmgPalettes`, and the setting definitions both apps share: `VideoFilter` and `HardwareModels`. `SaveStates/` holds

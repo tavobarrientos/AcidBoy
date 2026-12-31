@@ -52,6 +52,17 @@ Tap **•••** next to a game to give it its own **Skin** (see [Skins](#skins
 lists gain a game, or to retry box art), or to remove it. **Remove game** keeps its battery save, so adding the game again
 picks up where you left off. **Remove game and its save** deletes the save for good, after asking.
 
+The same menu moves battery saves between devices:
+
+- **Export save** shares the game's `.sav` under the ROM's name. Put it next to the ROM to use it with the desktop app
+  or another emulator.
+- **Import save…** replaces the game's save with a `.sav` you pick. The file must have the size of the cartridge's
+  memory, but AcidBoy can't tell which game it came from. The save it replaces is kept.
+- **Restore replaced save** swaps the last replaced save back.
+
+Importing or restoring deletes the game's Auto state, which holds the old save. Slots 1 to 9 stay, but loading one brings
+back the save from that moment.
+
 Files the emulator can't run are refused with the reason, such as an unsupported mapper (see the
 [core's cartridge list](core.md)).
 
