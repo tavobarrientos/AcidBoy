@@ -265,7 +265,7 @@ Android and iOS block plain `http` to the internet. For testing against a server
 
 Bluetooth and USB controllers work on both platforms (on iOS: the controllers Apple's GameController
 framework supports, such as Xbox, PlayStation, Switch Pro and MFi). Buttons map **by position**, as in the
-desktop app:
+desktop app. These are the defaults:
 
 | Button | Controller |
 |---|---|
@@ -281,12 +281,17 @@ desktop app:
 
 In Game Boy games the shoulders work as on the desktop: the right one fast-forwards and the left one does nothing in
 the game. In Game Boy Advance games they are L and R, and only the right trigger fast-forwards. `PlayPage` sets
-`Gamepads.ShouldersAreButtons` from the running game; the platform code reports the raw shoulders and trigger
-(`SetLeftShoulder`, `SetRightShoulder`, `SetRightTrigger`), and `Gamepads` decides what they press.
+`Gamepads.ShouldersAreButtons` from the running game; the platform code reports which inputs are held, by position, and
+`GamepadMapper` decides what they press.
+
+**Settings > Controls > Controller buttons** changes what each button does. Tap an action, then press the button for it;
+an action can have several. Fast-forward can share a button with L or R: games that have L and R get those, and the others
+fast-forward. The menu (home) button always opens the pause menu. The same buttons apply to every controller.
+**Restore default buttons** goes back to the table above.
 
 While a controller is connected the touch buttons are hidden and the picture gets bigger (with two games on one
 phone, once two controllers are connected; controllers take player 1 and 2 in the order they are first used). Turn that off with
-**Settings > Hide with a controller**. Remapping buttons is not possible yet.
+**Settings > Controls > Hide with a controller**.
 
 Rumble cartridges (MBC5 with rumble) vibrate the phone, unless **Rumble** is off. **Stick sensitivity** sets how
 far the stick or trigger must move to count as pressed.
