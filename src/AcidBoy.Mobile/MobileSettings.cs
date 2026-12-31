@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AcidBoy.Client;
+using AcidBoy.Client.Input;
 using AcidBoy.Core;
 
 namespace AcidBoy.Mobile;
@@ -188,6 +189,18 @@ public static class MobileSettings
     {
         get => Math.Clamp(Preferences.Default.Get(nameof(StickThreshold), 0.5), 0.2, 0.9);
         set => Preferences.Default.Set(nameof(StickThreshold), Math.Clamp(value, 0.2, 0.9));
+    }
+
+    /// <summary>What each controller input does; anything unreadable falls back to its default (see <see cref="Client.Input.PadBindings.Parse"/>).</summary>
+    public static PadBindings PadBindings
+    {
+        get => PadBindings.Parse(Preferences.Default.Get(nameof(PadBindings), ""));
+        set
+        {
+            // The defaults aren't stored, so they can change in a later version.
+            if (value.Equals(PadBindings.Default)) Preferences.Default.Remove(nameof(PadBindings));
+            else Preferences.Default.Set(nameof(PadBindings), value.Serialize());
+        }
     }
 
     /// <summary>The TCP port to host a Wi-Fi link on, 1 to 65535 (the desktop's default).</summary>
