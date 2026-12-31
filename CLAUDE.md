@@ -57,7 +57,7 @@ tried in that order; both apps load ROMs through it.
   (`HasShoulders(emulator.Family)`), inputs bound to L or R trigger no hotkey, so the shoulders are L/R and only the
   right trigger (and Tab on the desktop) fast-forwards. On Game Boy games the shoulders work as before (right shoulder
   fast-forwards). Desktop: `InputManager.ShouldersAreButtons`, set by `DesktopApp` each frame. Mobile:
-  `Gamepads.ShouldersAreButtons`, set by `PlayPage`; the platform code reports raw shoulders/trigger. Touch L/R appear only
+  `GamepadMapper.ShouldersAreButtons` through `Gamepads`, set by `PlayPage`. Touch L/R appear only
   on games with L/R (generated layout, or a skin's `l`/`r` elements).
 - **Optional capabilities** are small interfaces a core implements or not, tested with `is`:
   `IHasMonochromePalette`, `IHasBorder` (SGB border), `IMemoryInspector` (`Peek`, for automation), `ISaveStates`,
@@ -244,7 +244,9 @@ atomically without loading it, `Check` does the same for a path without writing,
 `<title> - slot N - yyyy-MM-dd HH.mm.state` safe on every system; both apps move states between devices with them).
 `EmulatorHost.CanUseStates` (an `ISaveStates` core, not linked, no benchmark), `SaveStateAsync(store, slot)` and
 `LoadStateAsync(store, slot)` work between frames under the emulation lock, also while paused, with the file I/O off
-the lock. `Skins/` reads the mobile
+the lock. `Input/` holds the mobile app's controllers: `PadBindings` (`PadControl`s, inputs by position, to `PadAction`s; stored by
+name, tolerant `Parse`) and `GamepadMapper` (what each device holds to an `EmulatorHost`'s buttons and fast-forward, players
+by first use, `CaptureNext` for the settings). `Skins/` reads the mobile
 app's skin packs (`SkinParser` for `skin.json`, `SkinPack` unzipping with limits, `SkinStore` for imported skins,
 `SkinPlacement`, and `SkinChoice` for game, then console, then global; format in `docs/emulator/mobile-skins.md`). `SkinDefinition.CurrentFormat`
 is 2: format 2 added the `l`/`r` inputs, a pack without `format` is format 1, and `l`/`r` in a format-1 pack is refused. `Automation/` holds `AutomationServer`
@@ -257,7 +259,7 @@ search) and `PacketStream` (a stream over small packets, for Bluetooth LE). `Emu
 same family (`AttachPartner`, player 1's buttons) or a `NetworkLink` (`AttachNetwork`), calling the link only on its emulation thread under
 its lock, and keeps polling it every 16 ms while paused. A mirrored `NetworkLink` (`Mode`, below) runs through
 `RunMirroredFrame` there, showing and playing only its own console. The mobile app offers the
-desktop's settings, except window and remapping ones; a setting added to one app belongs in the other too.
+desktop's settings, except window and keyboard ones; a setting added to one app belongs in the other too.
 `AttachNetwork(link, frameDone)` takes an optional per-frame hook (`Action<IEmulator>`), run on the emulation thread after each lockstep frame
 while that link is plugged in (the mobile app's online result tracking). Its tests live in
 `tests/AcidBoy.Tests/Client/`. The desktop project has a global `using AcidBoy.Client`.
@@ -313,8 +315,8 @@ trackers in `Games/` (`AcidBoy.Online.Games`). Its types are internal, visible t
   plus imported ones; resolves a game's skin), `LoadedSkin` (decoded pictures). `TouchControls` lays out, hit-tests and
   draws a list of controls, generated in code for the default look or placed from the skin's layout. `PlayPage` swaps
   skins on its drawing thread's next frame. Settings > Skins is `SkinsPage`.
-- `Game/`: `GameInfoUpdater` (background name and box-art lookups for the library, screenshots as a fallback cover), `TouchControls` (layout per orientation, multi-touch hit testing, Skia drawing), `ScreenEffects` (the desktop shader in SkSL), `Gamepads` (static hub the
-  platform code feeds; buttons by position like the desktop), `IAudioSink`/`AudioSinks`, `Fullscreen`.
+- `Game/`: `GameInfoUpdater` (background name and box-art lookups for the library, screenshots as a fallback cover), `TouchControls` (layout per orientation, multi-touch hit testing, Skia drawing), `ScreenEffects` (the desktop shader in SkSL), `Gamepads` (static wrapper over
+  `GamepadMapper`; the platform code reports inputs by position through `SetKey` and `SetAxes`), `IAudioSink`/`AudioSinks`, `Fullscreen`.
 - `Platforms/Android` (namespace `AcidBoy.Mobile.Droid`; `MainActivity` stays in `AcidBoy.Mobile`): key and motion
   events from controllers (by device id, for two players), an `AudioTrack` writer thread, `AndroidBleLink`.
   `Platforms/iOS` (`AcidBoy.Mobile.Apple`): `AVAudioEngine` source node, GameController, `AppleBleLink` (CoreBluetooth;

@@ -691,7 +691,7 @@ See [Development](docs/development.md) for building, testing and contributing.
 - Online trade and battle results are reported by the players' emulators. They are informational, not tamper-proof. Only the English Pokémon releases are recognized.
 - The online lobby keeps its live state in one server process. It does not scale out to several instances yet.
 - MBC2, MMM01, HuC1/HuC3, MBC6/MBC7 and the Pocket Camera are not supported.
-- Browser sign-in to AcidBoy Online from a phone needs a server newer than 1.0.0. The mobile app has no button remapping yet, and the iOS release is unsigned: install it with a sideloading tool (AltStore, Sideloadly) or build and sign it on your own Mac.
+- Browser sign-in to AcidBoy Online from a phone needs a server newer than 1.0.0. The iOS release is unsigned: install it with a sideloading tool (AltStore, Sideloadly) or build and sign it on your own Mac.
 - The Android app needs a 64-bit phone (arm64); the APK has no 32-bit code.
 - On iPhone, finding Wi-Fi players needs a multicast entitlement Apple grants on request; without it, join by address. iOS suspends apps in the background, so a phone link closes about 20 s after leaving the app.
 
