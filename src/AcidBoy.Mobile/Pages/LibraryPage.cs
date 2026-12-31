@@ -171,7 +171,7 @@ public sealed class LibraryPage : ContentPage
             VerticalOptions = LayoutOptions.Center, WidthRequest = 56, HeightRequest = 44,
         };
         more.SetAppThemeColor(Button.TextColorProperty, Theme.Light.Soft, Theme.Dark.Soft);
-        more.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is Row row) await ShowOptionsAsync(row.Game); };
+        more.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is Row row && !_busy) await ShowOptionsAsync(row.Game); };
         SemanticProperties.SetDescription(more, "Game options");
 
         var grid = new Grid
@@ -184,7 +184,7 @@ public sealed class LibraryPage : ContentPage
         grid.Add(more, 2);
 
         var tap = new TapGestureRecognizer();
-        tap.Tapped += async (s, _) => { if (((BindableObject)s!).BindingContext is Row row) await PlayAsync(row.Game); };
+        tap.Tapped += async (s, _) => { if (((BindableObject)s!).BindingContext is Row row && !_busy) await PlayAsync(row.Game); };
         grid.GestureRecognizers.Add(tap);
 
         var line = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, Margin = new Thickness(106, 0, 0, 0) };
@@ -253,11 +253,15 @@ public sealed class LibraryPage : ContentPage
     private async Task ShowOptionsAsync(GameEntry game)
     {
         const string LookUp = "Look up name and cover again", Remove = "Remove game", RemoveWithSave = "Remove game and its save";
+        const string Export = "Export save", Import = "Import save…", Restore = "Restore replaced save";
         game = App.Library.Find(game.Sha1) ?? game;
         var platform = game.Platform ?? GamePlatform.GameBoy;
         string skin = $"Skin: {Game.Skins.SkinManager.NameOf(Game.Skins.SkinManager.Resolve(game, platform))}…";
         var options = new List<string> { skin };
         if (MobileSettings.FindGameInfo) options.Add(LookUp);
+        if (App.Library.HasSave(game)) options.Add(Export);
+        options.Add(Import);
+        if (App.Library.HasReplacedSave(game)) options.Add(Restore);
         options.Add(Remove);
         if (App.Library.HasSave(game)) options.Add(RemoveWithSave);
         string choice = await DisplayActionSheetAsync(game.DisplayName, "Cancel", null, options.ToArray());
@@ -273,6 +277,16 @@ public sealed class LibraryPage : ContentPage
             await GameInfoUpdater.RunAsync();
             return;
         }
+        if (choice == Export)
+        {
+            await ExportSaveAsync(game);
+            return;
+        }
+        if (choice is Import or Restore)
+        {
+            await ReplaceSaveAsync(game, restore: choice == Restore);
+            return;
+        }
         if (choice == Remove)
         {
             App.Library.Remove(game, deleteSave: false);
@@ -284,6 +298,100 @@ public sealed class LibraryPage : ContentPage
             App.Library.Remove(game, deleteSave: true);
         }
         Refresh();
+    }
+
+    /// <summary>
+    /// Shares a copy of the battery save under the ROM's name, so it works next to the ROM on a computer. The copy is
+    /// in a cache folder emptied before each use.
+    /// </summary>
+    private async Task ExportSaveAsync(GameEntry game)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            string folder = Path.Combine(FileSystem.CacheDirectory, "exported-saves");
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, GameLibrary.SaveFileName(game));
+            await Task.Run(() => App.Library.ExportSave(game, path));
+            await Share.Default.RequestAsync(new ShareFileRequest
+            {
+                Title = $"Export the save of {game.DisplayName}",
+                File = new ShareFile(path, "application/octet-stream"),
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FeatureNotSupportedException)
+        {
+            await DisplayAlertAsync("Can't export the save", ex.Message, "OK");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Replaces the battery save with a picked file, or with the one the last import replaced. The file is checked
+    /// first, then the player is told what goes away. The game isn't open while this page shows.
+    /// </summary>
+    private async Task ReplaceSaveAsync(GameEntry game, bool restore)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            byte[]? data = null;
+            if (!restore)
+            {
+                data = await PickSaveAsync();
+                if (data is null) return;
+                await Task.Run(() => App.Library.CheckSave(game, data));
+            }
+
+            var lost = new List<string>();
+            if (App.Library.HasSave(game))
+                lost.Add("The current save is replaced. It is kept, and \"Restore replaced save\" brings it back.");
+            if (App.Library.HasAutoState(game))
+                lost.Add("The automatic state from when you last left the game is deleted, because it holds the current save.");
+            if (lost.Count > 0 && !await DisplayAlertAsync(restore ? "Restore the replaced save?" : "Replace the save?",
+                    $"{game.DisplayName}: {string.Join(" ", lost)}", restore ? "Restore" : "Replace", "Cancel"))
+                return;
+
+            await Task.Run(() =>
+            {
+                if (data is null) App.Library.RestoreReplacedSave(game);
+                else App.Library.ImportSave(game, data);
+            });
+            await DisplayAlertAsync(restore ? "Save restored" : "Save imported",
+                $"{game.DisplayName} uses it the next time you play. Loading an older save state brings back that state's save.", "OK");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException or UnauthorizedAccessException or PermissionException)
+        {
+            await DisplayAlertAsync(restore ? "Can't restore the save" : "Can't import this file", ex.Message, "OK");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>The bytes of a file the player picks, or null if they pick none.</summary>
+    private static async Task<byte[]?> PickSaveAsync()
+    {
+        // .sav files have no registered type either.
+        var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Choose a save file (.sav)", FileTypes = RomFiles });
+        if (file is null) return null;
+        await using var stream = await file.OpenReadAsync();
+        using var memory = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(buffer)) > 0)
+        {
+            memory.Write(buffer, 0, read);
+            if (memory.Length > GameLibrary.MaxSaveSize) throw new InvalidDataException("This file is too large to be a battery save.");
+        }
+        return memory.ToArray();
     }
 }
 
