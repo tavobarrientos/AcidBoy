@@ -397,6 +397,22 @@ public class NetworkLinkTests
         Assert.InRange(ran, 70224 * 4, 70224 * 4 + desktop.SliceCycles);
     }
 
+    /// <summary>
+    /// Cancelling can come before the link's thread has run at all. An exception that thread doesn't expect would end the
+    /// whole process (here, the test run).
+    /// </summary>
+    [Fact]
+    public void Hosting_Can_Be_Cancelled_At_Once()
+    {
+        // More threads than cores, all creating and cancelling links: a new link's thread often has to wait its turn.
+        var callers = Enumerable.Range(0, Environment.ProcessorCount * 4).Select(_ => new Thread(() =>
+        {
+            for (int i = 0; i < 25; i++) NetworkLink.Host(0, "A", IPAddress.Loopback).Dispose();
+        })).ToList();
+        callers.ForEach(t => t.Start());
+        callers.ForEach(t => t.Join());
+    }
+
     [Fact]
     public void A_Host_Can_Host_Again_On_The_Same_Port_After_Its_Guest_Leaves()
     {

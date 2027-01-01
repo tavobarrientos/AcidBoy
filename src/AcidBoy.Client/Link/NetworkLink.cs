@@ -399,9 +399,11 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
         link._listener = listener;
         link.Port = ((IPEndPoint)listener.LocalEndpoint).Port; // resolves port 0 (tests)
         link.Description = $"Hosting on port {link.Port}";
-        link.Start(async ct =>
+        // Started here, while it surely listens: cancelled before the thread runs, accepting there would throw "Not listening".
+        var accepting = listener.AcceptTcpClientAsync(link._cancel.Token);
+        link.Start(async _ =>
         {
-            var client = await listener.AcceptTcpClientAsync(ct);
+            var client = await accepting;
             listener.Stop();
             return OwnedStream(client);
         });
