@@ -221,4 +221,6 @@ dotnet publish src/AcidBoy.Desktop -c Release -r osx-arm64 --self-contained -p:P
 Raylib-cs ships native libraries for x64 Windows and Linux and both Macs, but not for ARM Windows or ARM Linux,
 so those aren't built.
 
+Linux builds need glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, SteamOS 3.7), because Raylib does.
+
 For SteamOS and the Steam Deck (the AppImage, Gaming Mode, Deck controls), see [SteamOS and Steam Deck](steamos.md).
