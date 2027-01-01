@@ -174,6 +174,39 @@ public class GbMirroredLinkTests
         Assert.NotEqual(0, slave.Bus.Peek(0xC011));
     }
 
+    /// <summary>
+    /// The link's thread says Hello as soon as it connects, while the app's thread plugs the console in and says it
+    /// again: the partner must be left with the newest one.
+    /// </summary>
+    [Fact]
+    public void A_Console_Attached_While_Connecting_Is_Always_Announced()
+    {
+        byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
+        int wrong = 0;
+        // More threads than cores, so the two are often interrupted halfway.
+        var callers = Enumerable.Range(0, Environment.ProcessorCount * 2).Select(_ => new Thread(() =>
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                var (a, b) = DuplexStream.CreatePair();
+                using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "HOST", hash, isHost: true, "test", ConsoleFamily.GameBoy);
+                using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "JOIN", hash, isHost: false, "test", ConsoleFamily.GameBoy);
+                var console = Console();
+                host.MirrorPartnerFactory = () => Console();
+                host.Attach(console);
+                if (!SpinWait.SpinUntil(() => join.PeerOffersMirroring, 2000)) Interlocked.Increment(ref wrong);
+                else
+                {
+                    Thread.Sleep(1); // an older Hello may still follow
+                    if (!join.PeerOffersMirroring) Interlocked.Increment(ref wrong);
+                }
+            }
+        })).ToList();
+        callers.ForEach(t => t.Start());
+        callers.ForEach(t => t.Join());
+        Assert.Equal(0, wrong);
+    }
+
     private static T Field<T>(NetworkLink link, string name) =>
         (T)typeof(NetworkLink).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(link)!;
 }

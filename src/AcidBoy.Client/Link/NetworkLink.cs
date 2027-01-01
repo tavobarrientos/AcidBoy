@@ -273,8 +273,15 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
     /// <summary>Sends <c>Hello</c> again if the flags it would carry changed since the last one.</summary>
     private void AnnounceFlags()
     {
-        if (_state == LinkState.Connected && Volatile.Read(ref _announcedFlags) != Flags()) SendHello();
+        lock (_hello)
+            if (_state == LinkState.Connected && _announcedFlags != Flags()) SendHello();
     }
+
+    /// <summary>
+    /// Held from reading what a <c>Hello</c> says until it is written: the link's thread sends the first one while the
+    /// app's thread may attach a console and send another, and the partner keeps the last it gets.
+    /// </summary>
+    private readonly Lock _hello = new();
 
     private byte Flags() => (byte)((OffersMirroring ? OffersMirroringFlag : 0) | (Volatile.Read(ref _port) is not null ? AttachedFlag : 0));
 
@@ -793,8 +800,8 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                 Volatile.Write(ref _portFamily, (int)emulator.Family);
                 // A Hello may go out again: the partner learns a family it didn't know (or a changed one) and refuses
                 // it if it is the other one, so neither side links two families even when both connected with no game.
-                if (_state == LinkState.Connected && (Volatile.Read(ref _announcedFamily) != (int)emulator.Family ||
-                                                      Volatile.Read(ref _announcedFlags) != Flags())) SendHello();
+                lock (_hello)
+                    if (_state == LinkState.Connected && (_announcedFamily != (int)emulator.Family || _announcedFlags != Flags())) SendHello();
                 if (PeerFamily is { } peer && peer != emulator.Family)
                 {
                     // The other family's clock and words mean nothing to this console: unplug rather than link them.
@@ -991,6 +998,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
 
     private void SendHello()
     {
+        using var _ = _hello.EnterScope();
         byte[] title = Encoding.UTF8.GetBytes(_title);
         if (title.Length > 255) title = title[..255];
         var message = new byte[6 + title.Length + RomHashSize];
