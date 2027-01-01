@@ -197,6 +197,9 @@ no setup screen. If Steam is running, Steam Input may take over a controller. Di
 buttons behave oddly. On a Steam Deck keep it on: it is what hands the Deck's controls to AcidBoy
 ([SteamOS and Steam Deck](docs/emulator/steamos.md#controls)).
 
+**Typing with a controller:** text fields and the online chat show an on-screen keyboard when the last input came from a
+controller. Move with the D-pad and press keys with A; X deletes, Y is Shift and Start is OK.
+
 </details>
 
 ## Menu and settings

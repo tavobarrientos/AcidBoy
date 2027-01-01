@@ -267,7 +267,7 @@ commit to release (default `main`). The workflow:
    |---|---|
    | `AcidBoy-<v>-windows-x64.zip`, `-linux-x64.tar.gz` | `dotnet publish --self-contained -p:PublishSingleFile=true`: one `acidboy` executable next to the raylib and SDL3 libraries |
    | `AcidBoy-<v>-macos-arm64.zip`, `-macos-x64.zip` | the same, wrapped in `AcidBoy.app` (`packaging/macos/Info.plist`, ad-hoc signed, not notarized) |
-   | `AcidBoy-<v>-x86_64.AppImage` | the Linux build with `packaging/linux/` and a pinned `appimagetool` (SteamOS, Steam Deck, any x64 distribution) |
+   | `AcidBoy-<v>-x86_64.AppImage` | the Linux build with `packaging/linux/` and a pinned `appimagetool` (SteamOS, Steam Deck, and other x64 distributions with glibc 2.38 or newer, which Raylib needs: Ubuntu 24.04, not 22.04) |
    | `AcidBoy-<v>-android.apk` | signed with the release keystore |
    | `AcidBoy-<v>-ios-unsigned.ipa` | a Release device build with code signing off, for sideloading tools that sign it |
    | `acidboy-server-<v>-*` and `ghcr.io/<owner>/acidboy-server:<v>` | `server.yml`, called with the version: the image is also tagged `<major>.<minor>` and `latest` (not for prereleases) |
