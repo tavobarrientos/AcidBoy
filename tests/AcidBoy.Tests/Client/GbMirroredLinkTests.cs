@@ -175,6 +175,42 @@ public class GbMirroredLinkTests
     }
 
     /// <summary>
+    /// A side that stops offering a mirrored link just as the partner starts one declines it. The partner dropped the
+    /// word this side had sent by then, so the decline must also answer it, or the game waits for that answer forever.
+    /// </summary>
+    [Fact]
+    public void Declining_A_Session_Answers_The_Word_The_Partner_Dropped()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "HOST", hash, isHost: true, "test", ConsoleFamily.GameBoy);
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "JOIN", hash, isHost: false, "test", ConsoleFamily.GameBoy);
+        GameBoy master = Console(master: true), slave = Console();
+        host.MirrorPartnerFactory = () => Console();
+        host.Attach(master);
+        join.Attach(slave); // no factory yet: it doesn't offer a mirrored link
+        MirroredLinkTests.WaitFor(() => host.PeerRomHash is not null && join.PeerRomHash is not null && join.PeerOffersMirroring, host, join);
+        var clock = Stopwatch.StartNew();
+        while (!master.Serial.WaitingForLink && clock.ElapsedMilliseconds < 5000) host.Run(master, 70224 / 2, 5);
+        Assert.True(master.Serial.WaitingForLink); // its first word is out, and the partner's clock hasn't reached it
+
+        join.MirrorPartnerFactory = () => Console();
+        join.Poll();
+        Assert.Equal(LinkMode.Mirrored, join.Mode);
+        host.AllowMirroring = false;
+
+        clock.Restart();
+        while (master.Serial.TransferRequests < 50 && clock.ElapsedMilliseconds < 5000)
+        {
+            host.Run(master, 70224 / 2, 5);
+            join.Run(slave, 70224 / 2, 5);
+        }
+        Assert.True(master.Serial.TransferRequests >= 50, $"only {master.Serial.TransferRequests} bytes");
+        Assert.Equal((LinkMode.Classic, LinkMode.Classic), (host.Mode, join.Mode));
+        Assert.Equal((LinkState.Connected, null), (host.State, host.Error));
+    }
+
+    /// <summary>
     /// The link's thread says Hello as soon as it connects, while the app's thread plugs the console in and says it
     /// again: the partner must be left with the newest one.
     /// </summary>

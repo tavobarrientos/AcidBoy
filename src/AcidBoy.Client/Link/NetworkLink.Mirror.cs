@@ -324,9 +324,21 @@ public sealed partial class NetworkLink
             while (TakeState() is not null)
                 if (!declined)
                 {
+                    // The partner answered every word it got before its State and dropped the later ones: one still
+                    // unanswered reads as unplugged, or this console would wait for its answer forever.
+                    lock (_emulation)
+                    {
+                        ApplyDue();
+                        if (_awaitingReply != 0)
+                        {
+                            _port?.SetReply(LinkWord.Idle(_awaitingReply));
+                            _awaitingReply = 0;
+                        }
+                    }
                     Send(Message.Decline, 0);
                     declined = true;
                     _declineSent = true;
+                    _mirrorDeclined = true; // the partner won't try again on this connection, so neither does this side
                 }
             if (Volatile.Read(ref _peerDeclined)) _mirrorDeclined = true;
             if (RequiresMirror && _mirrorDeclined | declined) RevertToClassic(); // closes the link
