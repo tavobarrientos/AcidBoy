@@ -590,6 +590,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                     ReadExactly(stream, buffer[..13]);
                     long time = BinaryPrimitives.ReadInt64LittleEndian(buffer);
                     _pendingTransfers.Enqueue((time, ReadWord(buffer[8..])));
+                    _transfersRead++;
                     UpdatePeerTime(time);
                     ApplyBetweenFrames();
                     _arrived.Release();
@@ -638,6 +639,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                     _arrived.Release();
                     break;
                 case Message.Decline:
+                    _transfersBeforeDecline = _transfersRead; // published by the flag
                     Volatile.Write(ref _peerDeclined, true);
                     _arrived.Release();
                     break;
@@ -710,8 +712,14 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
             // The console runs on the mirrored session's cable: words of the classic link still in flight are dropped.
             // Not those that came after the partner's Decline: it is back on the classic link and so will this side be,
             // and its words must find this console there (or the partner waits for their answers forever). The read
-            // thread marks the Decline before it queues anything later, so a word seen while no Decline is is older.
-            while (_pendingTransfers.TryPeek(out _) && !Volatile.Read(ref _peerDeclined)) _pendingTransfers.TryDequeue(out _);
+            // thread marks the Decline before it queues anything later, so a word seen while no Decline is is older. One
+            // queued before the Decline is dropped after it too: the partner gave up on its answer when it declined, and
+            // would take a late one for the next word's.
+            while (_pendingTransfers.TryPeek(out _) && (!Volatile.Read(ref _peerDeclined) || _transfersTaken < _transfersBeforeDecline))
+            {
+                _pendingTransfers.TryDequeue(out _);
+                _transfersTaken++;
+            }
             Interlocked.Exchange(ref _pendingReply, -1);
             return;
         }
@@ -730,6 +738,7 @@ public sealed partial class NetworkLink : ILinkCable, IDisposable
                 if (transfer.Time == _heldWord && _localTime < _heldUntil) break;
             }
             _pendingTransfers.TryDequeue(out _);
+            _transfersTaken++;
             _lastUse = _localTime;
             // A word that finds this console past its time (a long DMA or BIOS call is one step) arrives late. On every
             // console but the Game Boy the partner's clock is then taken to be that much later, as LocalLink does, so the

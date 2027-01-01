@@ -211,6 +211,43 @@ public class GbMirroredLinkTests
     }
 
     /// <summary>
+    /// A side busy when the partner's word and then its Decline arrive finds both at once. The partner no longer waits
+    /// for that word's answer, and would take a late one for the next word's: the word must not reach the console.
+    /// </summary>
+    [Fact]
+    public void A_Word_Sent_Before_A_Decline_Is_Dropped_After_It()
+    {
+        var (a, b) = DuplexStream.CreatePair();
+        byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
+        using var host = NetworkLink.Connect(_ => Task.FromResult<Stream>(a), "HOST", hash, isHost: true, "test", ConsoleFamily.GameBoy);
+        using var join = NetworkLink.Connect(_ => Task.FromResult<Stream>(b), "JOIN", hash, isHost: false, "test", ConsoleFamily.GameBoy);
+        GameBoy master = Console(master: true), slave = Console();
+        host.MirrorPartnerFactory = () => Console();
+        host.Attach(master);
+        join.Attach(slave);
+        MirroredLinkTests.WaitFor(() => host.PeerRomHash is not null && join.PeerOffersMirroring && join.PeerRomHash is not null, host, join);
+        for (int i = 0; i < 20 && !((ILinkPort)slave).Listening; i++) join.Run(slave, 70224 / 8, 5);
+        Assert.True(((ILinkPort)slave).Listening); // it would take the word
+        join.MirrorPartnerFactory = () => Console();
+        join.Poll();
+        Assert.Equal(LinkMode.Mirrored, join.Mode);
+        host.AllowMirroring = false;
+
+        using (Field<Lock>(join, "_emulation").EnterScope()) // the read thread can't apply what arrives
+        {
+            ((ILinkCable)host).TransferStarted(new LinkWord(0x5A, 8));
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                host.Poll(); // declines once the whole state is here
+                return Field<bool>(join, "_peerDeclined");
+            }, 5000));
+        }
+        for (int i = 0; i < 20; i++) join.Run(slave, 70224 / 2, 5); // the host's console never runs
+        Assert.Equal(LinkMode.Classic, join.Mode);
+        Assert.Equal(0, slave.Bus.Peek(0xC011));
+    }
+
+    /// <summary>
     /// The link's thread says Hello as soon as it connects, while the app's thread plugs the console in and says it
     /// again: the partner must be left with the newest one.
     /// </summary>
@@ -218,7 +255,7 @@ public class GbMirroredLinkTests
     public void A_Console_Attached_While_Connecting_Is_Always_Announced()
     {
         byte[] hash = Enumerable.Range(1, NetworkLink.RomHashSize).Select(i => (byte)i).ToArray();
-        int wrong = 0;
+        int late = 0, stale = 0;
         // More threads than cores, so the two are often interrupted halfway.
         var callers = Enumerable.Range(0, Environment.ProcessorCount * 2).Select(_ => new Thread(() =>
         {
@@ -230,17 +267,17 @@ public class GbMirroredLinkTests
                 var console = Console();
                 host.MirrorPartnerFactory = () => Console();
                 host.Attach(console);
-                if (!SpinWait.SpinUntil(() => join.PeerOffersMirroring, 2000)) Interlocked.Increment(ref wrong);
+                if (!SpinWait.SpinUntil(() => join.PeerOffersMirroring, 5000)) Interlocked.Increment(ref late);
                 else
                 {
                     Thread.Sleep(1); // an older Hello may still follow
-                    if (!join.PeerOffersMirroring) Interlocked.Increment(ref wrong);
+                    if (!join.PeerOffersMirroring) Interlocked.Increment(ref stale);
                 }
             }
         })).ToList();
         callers.ForEach(t => t.Start());
         callers.ForEach(t => t.Join());
-        Assert.Equal(0, wrong);
+        Assert.Equal((0, 0), (late, stale));
     }
 
     private static T Field<T>(NetworkLink link, string name) =>

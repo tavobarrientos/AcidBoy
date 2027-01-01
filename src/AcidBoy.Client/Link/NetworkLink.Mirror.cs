@@ -164,6 +164,9 @@ public sealed partial class NetworkLink
     private byte _awaitingReply;
     private bool _peerStateStarted;
     private bool _peerDeclined;  // the partner sent Decline
+    // Classic words read so far and, of those, the ones before the partner's Decline (read thread); and the ones taken
+    // off the queue (under _emulation).
+    private long _transfersRead, _transfersBeforeDecline, _transfersTaken;
 
     /// <summary>The hidden copy of the partner's console once the session's states are loaded (tests).</summary>
     internal ILinkPort? MirrorPartner => _mirror?.Partner;
@@ -560,6 +563,7 @@ public sealed partial class NetworkLink
     private void RevertToClassic()
     {
         bool required = RequiresMirror; // before EndMirror: the family is the attached console's
+        lock (_emulation) ApplyDue();   // while the session still stands: drops the words its partner gave up on
         EndMirror();
         _mirrorDeclined = true;
         if (required)
