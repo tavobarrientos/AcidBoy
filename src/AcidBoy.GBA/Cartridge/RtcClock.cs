@@ -19,6 +19,10 @@ public sealed class RtcClock
     public const int FooterLength = 16;
 
     private TimeSpan _offset;
+
+    /// <summary>While following another clock: the offset from the host's local time, to go back to. Otherwise null.</summary>
+    private TimeSpan? _hostOffset;
+
     private byte _control = Rtc.PowerOnControl;
 
     public RtcClock(TimeProvider time)
@@ -35,18 +39,31 @@ public sealed class RtcClock
 
     /// <summary>
     /// Switches the clock to follow <paramref name="time"/> (a mirrored link's session clock), or the host's clock
-    /// again with null. The offset is rebased so <see cref="Now"/> doesn't jump; the save isn't made
-    /// <see cref="Dirty"/>, as the time the game set hasn't changed. A state saved afterwards holds an offset from the
-    /// new clock, so a console loading it must follow the same clock first.
+    /// again with null. Switching to another clock rebases the offset, so <see cref="Now"/> doesn't jump. Back on the
+    /// host's clock it catches up with the real time that passed: a session runs on emulated time, which falls behind
+    /// when the link is slow or paused. The save isn't made <see cref="Dirty"/>, as the time the game set hasn't
+    /// changed. A state saved afterwards holds an offset from the new clock, so a console loading it must follow the
+    /// same clock first.
     /// </summary>
     public void Follow(TimeProvider? time)
     {
         time ??= HostTime;
         if (ReferenceEquals(time, Time)) return;
+        if (ReferenceEquals(time, HostTime))
+        {
+            Time = time;
+            _offset = _hostOffset!.Value;
+            _hostOffset = null;
+            return;
+        }
+        _hostOffset ??= _offset;
         DateTime now = Now;
         Time = time;
         _offset = now - time.GetLocalNow().DateTime;
     }
+
+    /// <summary>The time the clock shows on the host's clock: <see cref="Now"/>, without the time a session lost.</summary>
+    private DateTime HostNow => HostTime.GetLocalNow().DateTime + (_hostOffset ?? _offset);
 
     /// <summary>What the game set: the clock's time minus the local time of <see cref="Time"/>.</summary>
     public TimeSpan Offset
@@ -56,6 +73,7 @@ public sealed class RtcClock
         {
             if (value == _offset) return;
             _offset = value;
+            if (_hostOffset is not null) _hostOffset = Now - HostTime.GetLocalNow().DateTime; // goes on from here
             Dirty = true;
         }
     }
@@ -85,13 +103,13 @@ public sealed class RtcClock
     /// Writes mGBA's footer: the date and time registers as the chip would answer them (BCD year, month, day, day of
     /// the week, hour, minute, second; src/gba/cart/gpio.c <c>_rtcUpdateClock</c>), the control register, then the
     /// host's time they were taken at in Unix seconds, little-endian (the host's even while the clock follows another
-    /// one, so the file goes on from real time). The hour is always written 0-23 without the PM flag: mGBA reads the
+    /// one, and the time as it would be on it, so the file goes on from real time). The hour is always written 0-23 without the PM flag: mGBA reads the
     /// byte as plain BCD.
     /// </summary>
     public void WriteFooter(Span<byte> footer)
     {
         var host = HostTime.GetLocalNow();
-        var now = Now;
+        var now = HostNow;
         footer[0] = Bcd(now.Year % 100);
         footer[1] = Bcd(now.Month);
         footer[2] = Bcd(now.Day);
@@ -124,7 +142,9 @@ public sealed class RtcClock
             // A timestamp a century away is garbage: the clock then starts from the saved time.
             const long Century = 100L * 366 * 24 * 3600;
             if (elapsed is > Century or < -Century) elapsed = 0;
-            _offset = saved.AddSeconds(elapsed) - Time.GetLocalNow().DateTime;
+            var now = saved.AddSeconds(elapsed);
+            _offset = now - Time.GetLocalNow().DateTime;
+            if (_hostOffset is not null) _hostOffset = now - HostTime.GetLocalNow().DateTime;
         }
         Dirty = false;
     }

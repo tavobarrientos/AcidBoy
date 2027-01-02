@@ -2,7 +2,7 @@ using AcidBoy.GBA;
 
 namespace AcidBoy.Tests.GBA;
 
-/// <summary>The game pak clock's time source: switching it (to a mirrored link's session clock and back) never jumps.</summary>
+/// <summary>The game pak clock's time source: switching it to a mirrored link's session clock never jumps, and back it catches up with the host.</summary>
 public class RtcClockTests
 {
     private sealed class FakeTime(DateTimeOffset now, TimeSpan zone) : TimeProvider
@@ -35,10 +35,39 @@ public class RtcClockTests
 
         clock.Follow(null);
         Assert.Same(_host, clock.Time);
-        Assert.Equal(new DateTime(2031, 1, 1, 0, 0, 5), clock.Now);
+        Assert.Equal(new DateTime(2031, 1, 1, 2, 59, 50), clock.Now); // the 3 real hours, not the session's 15 seconds
         _host.Now += TimeSpan.FromSeconds(1);
-        Assert.Equal(new DateTime(2031, 1, 1, 0, 0, 6), clock.Now);
+        Assert.Equal(new DateTime(2031, 1, 1, 2, 59, 51), clock.Now);
         Assert.False(clock.Dirty);
+    }
+
+    [Fact]
+    public void A_Time_Set_While_Switched_Goes_On_From_There_On_The_Host()
+    {
+        var clock = new RtcClock(_host);
+        clock.Follow(_session);
+        _host.Now += TimeSpan.FromMinutes(10);
+        clock.Set(new DateTime(2004, 6, 1, 12, 0, 0));
+        _host.Now += TimeSpan.FromMinutes(5);
+        _session.Now += TimeSpan.FromMinutes(4); // a slow link
+        clock.Follow(null);
+        Assert.Equal(new DateTime(2004, 6, 1, 12, 5, 0), clock.Now);
+    }
+
+    [Fact]
+    public void The_Footer_Written_During_A_Slow_Link_Loses_No_Time()
+    {
+        var clock = new RtcClock(_host);
+        clock.Set(new DateTime(2004, 6, 1, 12, 0, 0));
+        clock.Follow(_session);
+        _host.Now += TimeSpan.FromMinutes(5);
+        _session.Now += TimeSpan.FromMinutes(4);
+        var footer = new byte[RtcClock.FooterLength];
+        clock.WriteFooter(footer);
+
+        var later = new RtcClock(_host);
+        later.ReadFooter(footer);
+        Assert.Equal(new DateTime(2004, 6, 1, 12, 5, 0), later.Now);
     }
 
     [Fact]
