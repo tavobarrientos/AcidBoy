@@ -507,6 +507,8 @@ public sealed class EmulatorHost : IDisposable
                 {
                     // A half-loaded console's battery RAM must not reach the .sav: no SaveIfDirty before this reset.
                     SaveStateStore.Apply(_session, header, state, () => _session.Reset());
+                    // The cartridge's clock kept going since the state was made, as it does when a .sav is loaded.
+                    (_session.Emulator as ICatchUpClock)?.CatchUpClock(Time.GetUtcNow() - header.SavedAt);
                 }
                 finally
                 {
@@ -522,6 +524,30 @@ public sealed class EmulatorHost : IDisposable
             }
             Audio.Clear();
         });
+    }
+
+    // ------------------------------------------------------------------ time away
+
+    private DateTimeOffset? _leftAt;
+
+    /// <summary>The app went to the background, or the device to sleep: remembers when, for <see cref="Return"/>.</summary>
+    public void Leave()
+    {
+        lock (_emulation) _leftAt ??= Time.GetUtcNow();
+    }
+
+    /// <summary>
+    /// The app is back: the cartridge's clock catches up on the time since <see cref="Leave"/>. Not while linked, where
+    /// both consoles must keep the same time. Does nothing when the app wasn't away.
+    /// </summary>
+    public void Return()
+    {
+        lock (_emulation)
+        {
+            if (_leftAt is not { } leftAt) return;
+            _leftAt = null;
+            if (_running && !Linked) (_session.Emulator as ICatchUpClock)?.CatchUpClock(Time.GetUtcNow() - leftAt);
+        }
     }
 
     // ------------------------------------------------------------------ link cable

@@ -98,12 +98,25 @@ internal sealed class DesktopStates(Settings settings, TimeProvider? time = null
         try
         {
             SaveStateStore.Apply(session, header, state, reset);
+            // The cartridge's clock kept going since the state was made, as it does when a .sav is loaded.
+            (session.Emulator as ICatchUpClock)?.CatchUpClock(_time.GetUtcNow() - header.SavedAt);
             return (true, done);
         }
         catch (StateException e)
         {
             return (true, e.Message);
         }
+    }
+
+    /// <summary>
+    /// The device slept for <paramref name="slept"/>: moves the cartridge's clock forward by as much. Not while linked,
+    /// where both consoles must keep the same time. True when the open game's console has such a clock to move.
+    /// </summary>
+    public bool CatchUpAfterSleep(TimeSpan slept, bool linked)
+    {
+        if (linked || slept <= TimeSpan.Zero || Session?.Emulator is not ICatchUpClock console) return false;
+        console.CatchUpClock(slept);
+        return true;
     }
 
     /// <summary>

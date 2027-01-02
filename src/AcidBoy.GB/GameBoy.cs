@@ -24,7 +24,7 @@ public sealed class GameBoyOptions
 /// A complete Game Boy system for any <see cref="HardwareModel"/> (DMG, MGB, CGB, AGB, SGB, SGB2 or a
 /// custom model). The emulator starts in the state the boot ROM leaves behind (no boot ROM image is required).
 /// </summary>
-public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector, ISaveStates, ILinkPort, ISessionClock
+public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMemoryInspector, ISaveStates, ILinkPort, ISessionClock, ICatchUpClock
 {
     public const int ScreenWidth = Ppu.Width;
     public const int ScreenHeight = Ppu.Height;
@@ -196,6 +196,10 @@ public sealed class GameBoy : IEmulator, IHasMonochromePalette, IHasBorder, IMem
     /// real time that passed.
     /// </summary>
     public void UseSessionClock(SessionClock? clock) { }
+
+    /// <inheritdoc/>
+    public void CatchUpClock(TimeSpan elapsed) =>
+        (Cartridge as Mbc3Cartridge)?.Clock?.AdvanceSeconds((long)elapsed.TotalSeconds);
 
     /// <summary>
     /// Writes a header chunk ("GB  ": model, title, global checksum, cartridge type, RAM size), then one chunk per

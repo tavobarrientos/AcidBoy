@@ -21,6 +21,9 @@ public sealed class App : Application
     /// <summary>The app went to the background (another app, the home screen, the screen turned off).</summary>
     public static event Action? Backgrounded;
 
+    /// <summary>The app is back from the background.</summary>
+    public static event Action? Foregrounded;
+
     protected override Window CreateWindow(IActivationState? activationState)
     {
 #if ACIDBOY_AUTOMATION
@@ -33,7 +36,11 @@ public sealed class App : Application
 
         var window = new Window(navigation) { Title = "AcidBoy" };
         window.Stopped += (_, _) => Backgrounded?.Invoke();
-        window.Resumed += (_, _) => s_online?.OnResumed();
+        window.Resumed += (_, _) =>
+        {
+            Foregrounded?.Invoke();
+            s_online?.OnResumed();
+        };
         return window;
     }
 }

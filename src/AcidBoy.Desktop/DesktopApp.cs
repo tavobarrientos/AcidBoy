@@ -65,6 +65,7 @@ internal sealed class DesktopApp
     // Save states. While the resume question is unanswered the auto state is not overwritten.
     private readonly DesktopStates _states;
     private bool _resumeUnanswered;
+    private readonly SleepWatch _sleep = new();
     private bool _resumeAsked;
 
     private readonly VideoEffects _effects = new();
@@ -183,6 +184,7 @@ internal sealed class DesktopApp
 
         while (!_quit && !Raylib.WindowShouldClose())
         {
+            CatchUpAfterSleep();
             HandleDroppedFiles();
             _input.Update();
             _input.ShouldersAreButtons = _session is { } running && Buttons.HasShoulders(running.Emulator.Family);
@@ -217,6 +219,14 @@ internal sealed class DesktopApp
     }
 
     // ------------------------------------------------------------------ emulation
+
+    /// <summary>First in every loop, also in menus and while paused, so only a loop that stood still counts as sleep.</summary>
+    private void CatchUpAfterSleep()
+    {
+        TimeSpan slept = _sleep.Observe();
+        if (slept > TimeSpan.Zero && _states.CatchUpAfterSleep(slept, NetLinked || _partner is not null))
+            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] stopped for {(long)slept.TotalSeconds} s (sleep?): the game's clock catches up");
+    }
 
     private void Emulate()
     {

@@ -130,6 +130,8 @@ public sealed class PlayPage : ContentPage
         Gamepads.MenuPressed += TogglePause;
         Gamepads.ConnectionChanged += Redraw;
         App.Backgrounded += OnBackgrounded;
+        App.Foregrounded += _host.Return;
+        _host.Return(); // in case the page appears after the app came back
         _timer.Start();
         if (_resumePending)
         {
@@ -151,6 +153,7 @@ public sealed class PlayPage : ContentPage
         Gamepads.MenuPressed -= TogglePause;
         Gamepads.ConnectionChanged -= Redraw;
         App.Backgrounded -= OnBackgrounded;
+        App.Foregrounded -= _host.Return;
         if (Gamepads.Host == _host)
         {
             Gamepads.Host = null;
@@ -164,6 +167,7 @@ public sealed class PlayPage : ContentPage
         // Pause (which writes the save) and show the menu, so the game doesn't jump back in when the app returns.
         ShowPauseMenu();
         SaveScreenshot();
+        _host.Leave(); // paused now: the cartridge's clock catches up on return
         _ = SaveAutoStateAsync(); // started at once: the app may be killed in the background
     }
 
