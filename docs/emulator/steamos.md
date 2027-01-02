@@ -3,6 +3,14 @@
 AcidBoy's desktop app runs on SteamOS as a single AppImage file: no installer, no .NET to set up. Add it to
 Steam and it starts from Gaming Mode like any other game, with the Deck's controls.
 
+## Tested devices
+
+| Device | What was tried |
+|---|---|
+| ROG Ally X (SteamOS 3.9) | Gaming Mode at 1920x1080, the built-in controls through Steam Input, GB, GBC and GBA games, games on the SD card, saves, the on-screen keyboard, and sleep and wake. Rumble was not tried. |
+
+Other handhelds with SteamOS, the Steam Deck included, should work the same way but haven't been tried yet.
+
 ## Install
 
 Do this once, in **Desktop Mode** (Steam button > Power > Switch to Desktop):
