@@ -582,7 +582,7 @@ public sealed partial class NetworkLink
 
     /// <summary>
     /// Ends the session, if any: the partner's copy is dropped and this side's console, unplugged from the local cable,
-    /// goes back to the host's clock (its cartridge clock doesn't jump) and keeps running alone.
+    /// goes back to the host's clock (its cartridge clock catches up with it) and keeps running alone.
     /// </summary>
     private void EndMirror()
     {

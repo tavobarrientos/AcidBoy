@@ -456,9 +456,10 @@ Emerald put a Seiko S-3511 real-time clock on it.
 - **Session clock:** `GameBoyAdvance` is an `ISessionClock`. `UseSessionClock(clock)` makes the clock follow a
   `SessionClock` (a start time plus the console's emulated cycles, in a fixed time zone) instead of the host, so a
   mirrored link's two copies of a console read the same time on two devices; `UseSessionClock(null)` goes back to the
-  host. Either way `RtcClock.Follow` rebases the offset, so the time the game reads doesn't jump, and the save isn't
-  marked dirty. The `.sav` footer's timestamp stays the host's (`RtcClock.HostTime`), so a file written during a
-  session goes on from real time.
+  host. `RtcClock.Follow` rebases the offset onto the session clock, so the time the game reads doesn't jump, and goes
+  back to the offset from the host afterwards, so the clock catches up on the time a slow session lost. Neither marks
+  the save dirty. The `.sav` footer holds the host's time (`RtcClock.HostTime`) and what the clock would show on it, so
+  a file written during a session goes on from real time.
 - **Battery (`RtcClock`, `Cartridge/RtcClock.cs`):** the offset and the control register belong to the cartridge
   (`GbaCartridge.Clock`), not the console, so they survive Reset; `Rtc` keeps only the serial transfer. A change marks
   the save dirty, and a game pak with a clock `HasBattery` even without a save chip.

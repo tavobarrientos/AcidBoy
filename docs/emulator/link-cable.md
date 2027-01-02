@@ -217,10 +217,11 @@ games went out of step". Each player keeps playing their own console, as if the 
 
 **Ending.** A desync, a `Bye`, a lost connection or attaching another console (a reset, another game: the partner's
 copy of this console would no longer match) ends the session: the partner's copy is dropped, and this side's console
-goes back to the host's clock without its cartridge clock jumping, and runs on alone. Resetting or loading another
+goes back to the host's clock and runs on alone. Resetting or loading another
 game while mirrored therefore closes the link. While mirrored, the cartridge clock follows emulated time, so a session
 that ran below full speed leaves it behind real time by the time lost (about 7 seconds over a Cable Club battle at
-150 ms one way, none at Wi-Fi latencies), and it stays that much behind afterwards.
+150 ms one way, none at Wi-Fi latencies). When the session ends, a GBA game's clock catches up with the host's. A
+Game Boy game's clock counts emulated time anyway, so it stays that much behind.
 
 ### Links that require mirroring
 

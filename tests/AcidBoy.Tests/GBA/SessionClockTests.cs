@@ -58,7 +58,7 @@ public class SessionClockTests
     }
 
     [Fact]
-    public void The_Clock_Switches_Without_A_Jump_And_Then_Follows_Emulated_Time()
+    public void The_Clock_Follows_Emulated_Time_And_Then_Catches_Up_With_The_Host()
     {
         var gba = Console(ClockRom(), _ownerHost);
         Frames(gba, 10);
@@ -76,9 +76,27 @@ public class SessionClockTests
         Assert.Equal(new DateTime(2004, 6, 1, 12, 0, 0) + elapsed, gba.Rtc.Now);
 
         gba.UseSessionClock(null);
-        Assert.Equal(new DateTime(2004, 6, 1, 12, 0, 0) + elapsed, gba.Rtc.Now);
+        Assert.Equal(new DateTime(2004, 6, 1, 13, 0, 0), gba.Rtc.Now); // the hour that really passed
         _ownerHost.Now += TimeSpan.FromSeconds(3);
-        Assert.Equal(new DateTime(2004, 6, 1, 12, 0, 3) + elapsed, gba.Rtc.Now);
+        Assert.Equal(new DateTime(2004, 6, 1, 13, 0, 3), gba.Rtc.Now);
+        Assert.False(gba.Cartridge.SaveDirty);
+    }
+
+    [Fact]
+    public void Sleep_And_An_Old_State_Leave_The_Clock_At_The_Hosts_Time()
+    {
+        var gba = Console(ClockRom(), _ownerHost);
+        gba.Cartridge.Clock!.Set(new DateTime(2004, 6, 1, 12, 0, 0));
+        Frames(gba, 10);
+        byte[] state = Save(gba);
+
+        _ownerHost.Now += TimeSpan.FromMinutes(7); // the device slept: no frame ran
+        Assert.Equal(new DateTime(2004, 6, 1, 12, 7, 0), gba.Rtc!.Now);
+
+        _ownerHost.Now += TimeSpan.FromDays(1);
+        var resumed = Console(ClockRom(), _ownerHost);
+        resumed.LoadState(new StateReader(state));
+        Assert.Equal(new DateTime(2004, 6, 2, 12, 7, 0), resumed.Rtc!.Now);
     }
 
     [Fact]

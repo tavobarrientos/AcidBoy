@@ -180,8 +180,8 @@ public sealed class GameBoyAdvance : IEmulator, IMemoryInspector, ISaveStates, I
     internal Rtc? Rtc => _rtc;
 
     /// <summary>
-    /// Switches the game pak's clock, when it has one, to <paramref name="clock"/> or back to the host's time, without
-    /// a jump (<see cref="RtcClock.Follow"/>). The clock's offset in a state is from the clock followed when it was
+    /// Switches the game pak's clock, when it has one, to <paramref name="clock"/> without a jump, or back to the
+    /// host's time, catching up with it (<see cref="RtcClock.Follow"/>). The clock's offset in a state is from the clock followed when it was
     /// saved: switch the console before saving its state, and a console loading that state before loading it.
     /// </summary>
     public void UseSessionClock(SessionClock? clock) => Cartridge.Clock?.Follow(clock);

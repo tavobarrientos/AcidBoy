@@ -51,8 +51,8 @@ public interface ISessionClock
 {
     /// <summary>
     /// Switches the console's clocks to <paramref name="clock"/>, or back to the host's time with null. The time the
-    /// game reads doesn't jump either way: the offset the game set is rebased onto the new clock. Call it between
-    /// frames. A console without such clocks does nothing.
+    /// game reads doesn't jump when switching to it: the offset the game set is rebased onto the new clock. Back on the
+    /// host's time it catches up with the real time that passed. Call it between frames. A console without such clocks does nothing.
     /// </summary>
     void UseSessionClock(SessionClock? clock);
 }
