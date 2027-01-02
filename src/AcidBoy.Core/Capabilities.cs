@@ -56,3 +56,19 @@ public interface ISessionClock
     /// </summary>
     void UseSessionClock(SessionClock? clock);
 }
+
+/// <summary>
+/// An emulator whose cartridge clock runs on emulated time, so it falls behind the real one while the console isn't
+/// running. The apps use it to catch up after loading a save state and after the device slept; the core never does so
+/// by itself, because a state must restore exactly (<see cref="ISaveStates"/>). A clock that follows the host's time
+/// needs none of this.
+/// </summary>
+public interface ICatchUpClock
+{
+    /// <summary>
+    /// Moves the cartridge's clock forward by <paramref name="elapsed"/>, in whole seconds. Does nothing for a game
+    /// without a clock, a clock the game stopped, or a time that isn't positive. Call it between frames, never on a
+    /// linked console.
+    /// </summary>
+    void CatchUpClock(TimeSpan elapsed);
+}

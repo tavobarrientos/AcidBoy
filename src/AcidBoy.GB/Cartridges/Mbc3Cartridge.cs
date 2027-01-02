@@ -107,7 +107,8 @@ public sealed class Mbc3Cartridge : Cartridge
         _rtc?.Save(w);
     }
 
-    /// <summary>The clock comes back exactly as saved: unlike a battery save, a state never catches up on wall-clock time.</summary>
+    /// <summary>The clock comes back exactly as saved: unlike a battery save, a state never catches up on
+    /// wall-clock time here. The apps do that after a load (<see cref="ICatchUpClock"/>).</summary>
     private protected override void LoadMapper(StateReader r)
     {
         _ramEnabled = r.ReadBool();
