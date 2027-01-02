@@ -62,7 +62,7 @@ tried in that order; both apps load ROMs through it.
 - **Optional capabilities** are small interfaces a core implements or not, tested with `is`:
   `IHasMonochromePalette`, `IHasBorder` (SGB border), `IMemoryInspector` (`Peek`, for automation), `ISaveStates`,
   `ISessionClock` (`UseSessionClock(SessionClock?)`: the cartridge clock follows a `SessionClock`, a `TimeProvider`
-  from a start time plus the console's emulated cycles, or the host again with null; never a jump),
+  from a start time plus the console's emulated cycles, or the host again with null; switching to it never jumps),
   `ICatchUpClock` (`CatchUpClock(elapsed)`, Game Boy only: the MBC3 clock runs on emulated time, so the apps move it
   forward after a state load (`DesktopStates`, `EmulatorHost`), after sleep (`SleepWatch` in the desktop's loop) and
   after the phone app's background (`EmulatorHost.Leave`/`Return`); never while linked, and never in `LoadState`).
