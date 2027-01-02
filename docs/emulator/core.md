@@ -145,7 +145,8 @@ differs). `Validate()` rejects inconsistent combinations, such as `TileAttribute
   version, checksums) and creates the right mapper. Unsupported mappers are rejected with a clear error.
 - **Saves:** battery RAM is saved as `<rom>.sav`. MBC3's clock is appended in the common 48-byte
   VBA-M/BGB footer, so saves move between those emulators. The clock runs on emulated time and catches
-  up on the real time that passed since the save was written.
+  up on the real time that passed since the save was written. `GameBoy` is an `ICatchUpClock`: the apps call
+  `CatchUpClock(elapsed)` after loading a save state and after the device slept, never on a linked console.
 - **Rumble** (MBC5 types 0x1C-0x1E) is exposed as `Cartridge.RumbleActive`; the desktop app vibrates player 1's controllers.
 
 ## Serial port and link cable (`Serial.cs`, `Link/`)

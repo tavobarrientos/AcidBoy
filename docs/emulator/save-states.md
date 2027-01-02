@@ -56,6 +56,13 @@ since then.
 To keep that progress safe, the first state loaded in a session copies the game's `.sav` to `.sav.bak` first. Later
 loads in the same session don't touch the backup. To go back, close the game and copy `.sav.bak` over `.sav`.
 
+## The cartridge's clock
+
+Games with a clock, such as Pokémon Crystal, catch up on the real time that passed since the state was made, as they
+do when a `.sav` is loaded. Resume a game the next day and it is the next day there too. A clock the game stopped
+stays stopped. Headless runs (`--headless --load-state`) restore the clock exactly as it was, so they give the same
+result every time.
+
 ## When states are off
 
 States are off while the link cable is plugged in, locally or over the network, and during AcidBoy Online matches.

@@ -130,7 +130,7 @@ over LAN/Wi-Fi (a fast, mirrored link when both players run the same game). Over
 Battery-backed RAM is saved next to the ROM as `<rom>.sav`.
 
 - **MBC3 cartridges with a clock** append the RTC state in the common 48-byte VBA-M/BGB footer format, so saves work in those emulators too.
-- **The clock runs on emulated time.** It pauses and fast-forwards with the game. When a save is loaded, it catches up on the real time that passed since the save was written.
+- **The clock runs on emulated time.** It pauses and fast-forwards with the game. It catches up on the real time that passed when a save or a save state is loaded, and after the device slept or the phone app was in the background (not while linked).
 - **Rumble cartridges** (MBC5 types 0x1C-0x1E) vibrate player 1's controllers. Turn this off in Settings > Controllers.
 - **Game Boy Advance games** save their SRAM, flash or EEPROM as the raw chip image, the layout mGBA and VBA-M use. Their cartridge clock follows your computer's time; a time the game sets is saved at the end of the `.sav` in mGBA's 16-byte RTC footer and moves on while the game is closed.
 
